@@ -2,17 +2,24 @@
  * Media utilities for DevTools Panel.
  */
 
-const VFS_HTTP_BASE_URL = 'http://localhost:8766';
+const DEFAULT_VFS_HTTP_BASE_URL = 'http://localhost:8766';
+
+function vfsHttpBaseUrl(): string {
+  const override = (globalThis as Record<string, unknown>).__VFS_HTTP_BASE_URL__;
+  return typeof override === 'string' && override
+    ? override.replace(/\/+$/, '')
+    : DEFAULT_VFS_HTTP_BASE_URL;
+}
 
 export function buildVfsThumbnailUrl(
   hash: string,
   size: 'small' | 'medium' | 'large' = 'medium'
 ): string {
-  return `${VFS_HTTP_BASE_URL}/files/${hash}/thumbnail?size=${size}`;
+  return `${vfsHttpBaseUrl()}/files/${hash}/thumbnail?size=${size}`;
 }
 
 export function buildVfsFileUrl(hash: string): string {
-  return `${VFS_HTTP_BASE_URL}/files/${hash}`;
+  return `${vfsHttpBaseUrl()}/files/${hash}`;
 }
 
 /** Download URL that asks the server for an attachment disposition. */

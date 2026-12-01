@@ -12,6 +12,9 @@ export default tseslint.config(
       '.wxt/**',
       '*.d.ts',
       'packages/extension/.wxt/**',
+      'packages/desktop/release/**',
+      'packages/desktop/build/**',
+      'packages/desktop/renderer/dist/**',
       'openspec/**',
     ],
   },
@@ -34,12 +37,40 @@ export default tseslint.config(
         console: 'readonly',
         setTimeout: 'readonly',
         clearTimeout: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        AbortController: 'readonly',
+        fetch: 'readonly',
         URL: 'readonly',
         URLSearchParams: 'readonly',
         Buffer: 'readonly',
         __dirname: 'readonly',
         __filename: 'readonly',
+        require: 'readonly',
+        module: 'readonly',
+        exports: 'readonly',
       },
+    },
+  },
+
+  // Browser globals for the desktop renderer and static pages
+  {
+    files: ['packages/desktop/renderer/**/*.js', 'packages/desktop/static/**/*.js'],
+    languageOptions: {
+      globals: {
+        window: 'readonly',
+        document: 'readonly',
+        confirm: 'readonly',
+        location: 'readonly',
+      },
+    },
+  },
+
+  // CommonJS dev scripts need require()
+  {
+    files: ['**/*.cjs'],
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
 

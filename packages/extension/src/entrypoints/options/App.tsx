@@ -130,6 +130,208 @@ function formatModelSize(size?: number): string | undefined {
   return `${(size / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 
+interface DesktopSessionInfo {
+  profile: 'shared' | 'isolated';
+  agentPartition: string;
+}
+
+interface DesktopBackendState {
+  status: string;
+  workspacePath?: string;
+  error?: string;
+}
+
+interface DesktopControlsBridge {
+  sessionGetInfo(): Promise<DesktopSessionInfo | null>;
+  sessionSetProfile(
+    profile: 'shared' | 'isolated'
+  ): Promise<{ ok: boolean; info?: DesktopSessionInfo; error?: string }>;
+  clearSiteData(): Promise<{ ok: boolean; error?: string }>;
+  appGetPreferences(): Promise<{ launchAtLogin?: boolean } | null>;
+  appSetLaunchAtLogin(enabled: boolean): Promise<{ ok: boolean; error?: string }>;
+  backendGetState(): Promise<DesktopBackendState | null>;
+  backendRestart(): Promise<{ ok: boolean; state?: DesktopBackendState | null }>;
+}
+
+declare global {
+  interface Window {
+    __DESKTOP_EMBED__?: boolean;
+    __desktopControls__?: DesktopControlsBridge;
+  }
+}
+
+const BACKEND_STATUS_LABELS: Record<string, string> = {
+  stopped: '已停止',
+  starting: '启动中…',
+  running: '运行中',
+  unavailable: '不可用',
+  restarting: '重启中…',
+};
+
+function formatBackendState(state: DesktopBackendState | null): string {
+  if (!state) return '后端不可用';
+  return [BACKEND_STATUS_LABELS[state.status] || state.status, state.workspacePath, state.error]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function DesktopSettingsCard({
+  notify,
+}: {
+  notify: (kind: 'success' | 'error', text: string) => void;
+}) {
+  const bridge = typeof window !== 'undefined' ? window.__desktopControls__ : undefined;
+  const [profile, setProfile] = useState<'shared' | 'isolated'>('shared');
+  const [agentPartition, setAgentPartition] = useState('');
+  const [launchAtLogin, setLaunchAtLogin] = useState(false);
+  const [backend, setBackend] = useState<DesktopBackendState | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!bridge) return;
+    let cancelled = false;
+    void bridge
+      .sessionGetInfo()
+      .then((info) => {
+        if (cancelled || !info) return;
+        setProfile(info.profile);
+        setAgentPartition(info.agentPartition);
+      })
+      .catch(() => undefined);
+    void bridge
+      .appGetPreferences()
+      .then((prefs) => {
+        if (!cancelled && prefs) setLaunchAtLogin(prefs.launchAtLogin === true);
+      })
+      .catch(() => undefined);
+    void bridge
+      .backendGetState()
+      .then((state) => {
+        if (!cancelled) setBackend(state);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge]);
+
+  if (!bridge) return null;
+
+  const changeProfile = async (next: 'shared' | 'isolated') => {
+    setBusy('profile');
+    try {
+      const result = await bridge.sessionSetProfile(next);
+      if (result?.ok && result.info) {
+        setProfile(result.info.profile);
+        setAgentPartition(result.info.agentPartition);
+        notify('success', next === 'shared' ? '已切换到共享登录' : '已切换到独立会话');
+      } else {
+        notify('error', result?.error || '切换会话失败');
+      }
+    } catch (error) {
+      notify('error', String(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const clearLogin = async () => {
+    if (!window.confirm('清除共享登录、Cookie 和站点数据？')) return;
+    setBusy('clear');
+    try {
+      const result = await bridge.clearSiteData();
+      if (result?.ok) notify('success', '已清除共享登录');
+      else notify('error', result?.error || '清除失败');
+    } catch (error) {
+      notify('error', String(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleLaunchAtLogin = async (enabled: boolean) => {
+    setLaunchAtLogin(enabled);
+    try {
+      const result = await bridge.appSetLaunchAtLogin(enabled);
+      if (!result?.ok) {
+        setLaunchAtLogin(!enabled);
+        notify('error', result?.error || '更新登录启动失败');
+      }
+    } catch (error) {
+      setLaunchAtLogin(!enabled);
+      notify('error', String(error));
+    }
+  };
+
+  const restartBackend = async () => {
+    setBusy('backend');
+    try {
+      const result = await bridge.backendRestart();
+      setBackend(result?.state ?? null);
+      notify(result?.ok ? 'success' : 'error', result?.ok ? '后端已重启' : '重启后端失败');
+    } catch (error) {
+      notify('error', String(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card className="options-card" title="桌面">
+      <Space direction="vertical" size="middle" className="full-width">
+        <div className="status-row">
+          <Space direction="vertical" size={2}>
+            <Text strong>会话</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              共享：手动页与 Agent 共用 persist:web；独立：每次运行使用临时 partition。
+            </Text>
+          </Space>
+          <Space>
+            <Button
+              type={profile === 'shared' ? 'primary' : 'default'}
+              loading={busy === 'profile'}
+              onClick={() => void changeProfile('shared')}
+            >
+              共享登录
+            </Button>
+            <Button
+              type={profile === 'isolated' ? 'primary' : 'default'}
+              loading={busy === 'profile'}
+              onClick={() => void changeProfile('isolated')}
+            >
+              独立会话
+            </Button>
+          </Space>
+        </div>
+        <div className="status-row">
+          <Text code>{agentPartition || '—'}</Text>
+          <Button danger loading={busy === 'clear'} onClick={() => void clearLogin()}>
+            清除共享登录
+          </Button>
+        </div>
+        <div className="status-row">
+          <Text strong>登录时启动 Capture Browser</Text>
+          <Switch
+            checked={launchAtLogin}
+            onChange={(checked) => void toggleLaunchAtLogin(checked)}
+          />
+        </div>
+        <div className="status-row">
+          <Space direction="vertical" size={2}>
+            <Text strong>后端</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {formatBackendState(backend)}
+            </Text>
+          </Space>
+          <Button loading={busy === 'backend'} onClick={() => void restartBackend()}>
+            重启后端
+          </Button>
+        </div>
+      </Space>
+    </Card>
+  );
+}
+
 function App() {
   const [messageApi, contextHolder] = message.useMessage();
   const [modal, modalContextHolder] = Modal.useModal();
@@ -167,6 +369,14 @@ function App() {
 
   const taskQueue = useTaskQueue();
   const { themeMode, systemDark, changeTheme } = useTheme();
+  const embedded = typeof window !== 'undefined' && window.__DESKTOP_EMBED__ === true;
+  const notify = useCallback(
+    (kind: 'success' | 'error', text: string) => {
+      if (kind === 'success') messageApi.success(text);
+      else messageApi.error(text);
+    },
+    [messageApi]
+  );
   const isDark = useMemo(
     () => (themeMode === 'auto' ? systemDark : themeMode === 'dark'),
     [themeMode, systemDark]
@@ -654,38 +864,47 @@ function App() {
     >
       {contextHolder}
       {modalContextHolder}
-      <Layout hasSider className="options-shell" data-theme={isDark ? 'dark' : 'light'}>
-        <aside className={`options-nav ${navCollapsed ? 'options-navCollapsed' : ''}`}>
-          <div className="options-navHeader">
-            <div className="options-brand">
-              <span className="options-brandMark" aria-hidden="true">
-                MR
-              </span>
-              {!navCollapsed && <span className="options-brandText">Media Recorder</span>}
+      <Layout
+        hasSider={!embedded}
+        className={`options-shell${embedded ? ' options-shellEmbedded' : ''}`}
+        data-theme={isDark ? 'dark' : 'light'}
+      >
+        {!embedded && (
+          <aside className={`options-nav ${navCollapsed ? 'options-navCollapsed' : ''}`}>
+            <div className="options-navHeader">
+              <div className="options-brand">
+                <span className="options-brandMark" aria-hidden="true">
+                  MR
+                </span>
+                {!navCollapsed && <span className="options-brandText">Media Recorder</span>}
+              </div>
+              <Tooltip title={navCollapsed ? '展开导航' : '收起导航'} placement="right">
+                <button
+                  type="button"
+                  className="options-navToggle"
+                  aria-label={navCollapsed ? '展开导航' : '收起导航'}
+                  aria-expanded={!navCollapsed}
+                  onClick={() => setNavCollapsed((collapsed) => !collapsed)}
+                >
+                  {navCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                </button>
+              </Tooltip>
             </div>
-            <Tooltip title={navCollapsed ? '展开导航' : '收起导航'} placement="right">
-              <button
-                type="button"
-                className="options-navToggle"
-                aria-label={navCollapsed ? '展开导航' : '收起导航'}
-                aria-expanded={!navCollapsed}
-                onClick={() => setNavCollapsed((collapsed) => !collapsed)}
-              >
-                {navCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              </button>
-            </Tooltip>
-          </div>
-          <Menu
-            mode="inline"
-            inlineCollapsed={navCollapsed}
-            className="options-menu"
-            selectedKeys={[activeTab]}
-            onClick={({ key }) => handleTabChange(key)}
-            items={NAV_ITEMS}
-          />
-        </aside>
+            <Menu
+              mode="inline"
+              inlineCollapsed={navCollapsed}
+              className="options-menu"
+              selectedKeys={[activeTab]}
+              onClick={({ key }) => handleTabChange(key)}
+              items={NAV_ITEMS}
+            />
+          </aside>
+        )}
 
-        <Content className="options-content">
+        <Content
+          className="options-content"
+          style={embedded && activeTab === 'library' ? { padding: 0 } : undefined}
+        >
           {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
 
           <Spin spinning={loading} tip="加载配置中...">
@@ -855,6 +1074,7 @@ function App() {
                 label: '设置',
                 children: (
                   <Space direction="vertical" size="large" className="full-width">
+                    <DesktopSettingsCard notify={notify} />
                     <Card className="options-card" title="视频捕获">
                       <Form layout="vertical">
                         <Form.Item label="启用视频捕获">

@@ -11,9 +11,18 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SQLiteDatabase = void 0;
 exports.normalizeTagName = normalizeTagName;
 exports.ensureWorkspace = ensureWorkspace;
-const better_sqlite3_1 = __importDefault(require("better-sqlite3"));
 const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
+/**
+ * The desktop utility process cannot use a Node-ABI native module. It sets
+ * VFS_SQLITE_MODULE to an Electron-rebuilt better-sqlite3 copy; the Node
+ * backend and tests keep using the default package.
+ */
+/* eslint-disable @typescript-eslint/no-require-imports */
+const DatabaseCtor = process.env.VFS_SQLITE_MODULE
+    ? require(process.env.VFS_SQLITE_MODULE)
+    : require('better-sqlite3');
+/* eslint-enable @typescript-eslint/no-require-imports */
 const MAX_TAG_NAME_LENGTH = 40;
 const SKIPPED_MEDIA_ERROR = 'Media format is not supported by the AI vision pipeline';
 /**
@@ -221,7 +230,7 @@ class SQLiteDatabase {
     constructor(workspacePath) {
         this.dbPath = path_1.default.join(workspacePath, 'vfs.db');
         try {
-            this.db = new better_sqlite3_1.default(this.dbPath);
+            this.db = new DatabaseCtor(this.dbPath);
         }
         catch (error) {
             throw databaseOpenError(this.dbPath, error);

@@ -1,0 +1,87 @@
+# desktop-global-navigation Specification
+
+## Purpose
+The desktop application uses a persistent, collapsible left navigation rail as its single
+application-level navigation. 首页 is the browser; 媒体库 / 下载 / 设置 are trusted section
+destinations selected from the rail. The active destination and rail state persist across
+restarts, while browser page tabs belong to Home only.
+
+## Requirements
+
+### Requirement: Global navigation rail
+
+The desktop application SHALL render a persistent left navigation rail as the sole application-level navigation, presenting 首页, 媒体库, 下载, and 设置 in a stable order. Exactly one destination SHALL be active at a time, and the rail SHALL remain interactive regardless of what content is shown.
+
+#### Scenario: Render the rail on launch
+- **WHEN** the application starts
+- **THEN** the left navigation rail SHALL be visible with the four destinations
+- **AND** 首页 SHALL be the active destination by default
+
+#### Scenario: Switch destination
+- **WHEN** the user selects a destination in the rail
+- **THEN** that destination SHALL become active
+- **AND** the previously active destination's view SHALL be detached, not destroyed
+- **AND** the previously active destination's state SHALL be preserved for when it is shown again
+
+#### Scenario: Collapse and expand the rail
+- **WHEN** the user collapses the rail
+- **THEN** it SHALL show icons only and the content region SHALL widen
+- **WHEN** the user expands the rail
+- **THEN** it SHALL show icons and labels and the content region SHALL narrow
+- **AND** the collapsed state SHALL be persisted
+
+#### Scenario: Content never overlaps the rail
+- **WHEN** any page or section content is displayed
+- **THEN** it SHALL be laid out to the right of the rail and SHALL NOT cover it
+
+### Requirement: Home owns the browser
+
+The 首页 destination SHALL be the only destination that hosts the browser — the page-tab strip, address bar, active page view, and bottom capture panel. Browser tabs SHALL exist only to browse external web pages.
+
+#### Scenario: Browser chrome only on Home
+- **WHEN** a non-Home destination (媒体库 / 下载 / 设置) is active
+- **THEN** the page-tab strip, address bar, and bottom capture panel SHALL be hidden
+
+#### Scenario: Return to Home preserves tabs
+- **WHEN** the user returns to 首页
+- **THEN** the previously open page tabs and the active page SHALL be preserved without reloading
+
+#### Scenario: Page tabs are external browsing only
+- **WHEN** the browser creates a tab
+- **THEN** it SHALL be a page tab
+- **AND** trusted application surfaces SHALL NOT appear in the browser tab strip
+
+#### Scenario: Opening a page from another destination
+- **WHEN** a URL or page tab is opened while a non-Home destination is active
+- **THEN** the application SHALL activate 首页
+- **AND** the requested page SHALL be shown as a page tab in Home
+
+### Requirement: Section destinations render trusted surfaces
+
+媒体库, 下载, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail and the global chat column.
+
+#### Scenario: Open the media library
+- **WHEN** the user selects 媒体库
+- **THEN** the masonry media library SHALL fill the content region
+
+#### Scenario: Open downloads
+- **WHEN** the user selects 下载
+- **THEN** the download manager SHALL fill the content region
+
+#### Scenario: Open settings
+- **WHEN** the user selects 设置
+- **THEN** the merged settings page SHALL fill the content region
+
+### Requirement: Navigation state persistence
+
+The active destination and the rail collapsed state SHALL persist across restarts, and the browser tab session SHALL continue to restore into Home.
+
+#### Scenario: Restart restores destination and rail
+- **WHEN** the application restarts
+- **THEN** the last active destination and the rail collapsed state SHALL be restored
+- **AND** an invalid or missing value SHALL fall back to 首页 and the default rail state
+
+#### Scenario: Browser tabs restore into Home
+- **WHEN** the application restarts
+- **THEN** restored browser page tabs SHALL belong to Home
+- **AND** section views SHALL be recreated on demand rather than restored as browser tabs

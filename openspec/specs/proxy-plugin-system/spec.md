@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+代理服务的插件接口、生命周期钩子、文件处理钩子、路由扩展、发现、配置与隔离规则，供第三方安全扩展代理能力。
+
+## Requirements
 
 ### Requirement: 插件接口定义
 Proxy 服务必须 (SHALL) 提供标准化的插件接口，支持第三方扩展。
@@ -151,7 +155,7 @@ Proxy 服务必须 (SHALL) 提供插件状态查询 API。
   - ◐ loading: 正在加载
 
 ### Requirement: 插件依赖管理
-插件系统应该 (SHOULD) 支持插件依赖声明。
+插件系统必须 (SHALL) 支持插件依赖声明。
 
 #### Scenario: 声明插件依赖
 - **WHEN** 插件定义 dependencies 字段

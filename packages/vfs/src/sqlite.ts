@@ -4,9 +4,20 @@
  * Manages the SQLite index for file metadata and classification queue.
  */
 
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
+
+/**
+ * The desktop utility process cannot use a Node-ABI native module. It sets
+ * VFS_SQLITE_MODULE to an Electron-rebuilt better-sqlite3 copy; the Node
+ * backend and tests keep using the default package.
+ */
+/* eslint-disable @typescript-eslint/no-require-imports */
+const DatabaseCtor: typeof Database = process.env.VFS_SQLITE_MODULE
+  ? (require(process.env.VFS_SQLITE_MODULE) as typeof Database)
+  : (require('better-sqlite3') as typeof Database);
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 const MAX_TAG_NAME_LENGTH = 40;
 const SKIPPED_MEDIA_ERROR = 'Media format is not supported by the AI vision pipeline';
@@ -490,7 +501,7 @@ export class SQLiteDatabase {
   constructor(workspacePath: string) {
     this.dbPath = path.join(workspacePath, 'vfs.db');
     try {
-      this.db = new Database(this.dbPath);
+      this.db = new DatabaseCtor(this.dbPath);
     } catch (error) {
       throw databaseOpenError(this.dbPath, error);
     }

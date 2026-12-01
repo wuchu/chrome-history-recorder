@@ -1,0 +1,272 @@
+import type { AgentProfile } from '../session/profiles';
+import type { AgentRunEvent, AgentRunManager } from '../agent/run-manager';
+import { isTerminalRunStatus, type AgentRun } from '../agent/types';
+import type { ChatMessage, ChatSnapshot, ChatTurn } from './types';
+import type { ChatStore } from './chat-store';
+
+export interface CopilotPrepareRun {
+  targetUrl: string | null;
+  profile: AgentProfile;
+}
+
+export interface CopilotManagerOptions {
+  chat: ChatStore;
+  manager: AgentRunManager;
+  prepareRun: () => Promise<CopilotPrepareRun | { error: string }>;
+  onUpdate?: () => void;
+  onError?: (error: unknown, context: string) => void;
+  now?: () => number;
+}
+
+interface QueuedMessage {
+  message: ChatMessage;
+  turn: ChatTurn;
+}
+
+function countSummary(run: AgentRun): string {
+  return `已完成：保存 ${run.savedCount}，跳过 ${run.skippedCount}，失败 ${run.failedCount}。`;
+}
+
+/**
+ * Chat-first orchestration above AgentRunManager. One global thread, one
+ * blocking run; messages sent while a run is active are queued unless the
+ * caller explicitly interrupts.
+ */
+export class CopilotManager {
+  private readonly chat: ChatStore;
+  private readonly manager: AgentRunManager;
+  private readonly prepareRun: CopilotManagerOptions['prepareRun'];
+  private readonly onUpdate?: () => void;
+  private readonly onError: (error: unknown, context: string) => void;
+  private readonly now: () => number;
+  private readonly queue: QueuedMessage[] = [];
+  private readonly assistantTexts = new Map<string, string>();
+  private readonly finishedTurns = new Set<string>();
+  private startingTurnId: string | null = null;
+
+  constructor(options: CopilotManagerOptions) {
+    this.chat = options.chat;
+    this.manager = options.manager;
+    this.prepareRun = options.prepareRun;
+    this.onUpdate = options.onUpdate;
+    this.onError =
+      options.onError ??
+      ((error, context) => {
+        console.error(`[copilot] ${context}: ${String(error)}`);
+      });
+    this.now = options.now ?? Date.now;
+    this.chat.ensureThread();
+  }
+
+  snapshot(): ChatSnapshot {
+    return this.chat.snapshot();
+  }
+
+  queuedCount(): number {
+    return this.queue.length;
+  }
+
+  async sendMessage(content: string, options: { interrupt?: boolean } = {}): Promise<ChatTurn> {
+    const text = content.trim();
+    if (!text) throw new Error('message is required');
+    const active = this.manager.getActiveRun();
+    if (options.interrupt && active) {
+      this.cancelQueued('被新消息打断，排队消息未执行。');
+      await this.manager.stop(active.id, 'user-interrupt');
+    }
+
+    const message = this.chat.appendMessage({ role: 'user', content: text });
+    const turn = this.chat.createTurn({ userMessageId: message.id, status: 'queued' });
+    this.emit();
+
+    if (this.manager.getActiveRun()) {
+      this.queue.push({ message, turn });
+      return this.chat.listTurns().find((entry) => entry.id === turn.id) ?? turn;
+    }
+
+    return this.startTurn(message, turn);
+  }
+
+  async pause(): Promise<void> {
+    const active = this.manager.getActiveRun();
+    if (active) await this.manager.pause(active.id);
+  }
+
+  async resume(): Promise<void> {
+    const active = this.manager.getActiveRun();
+    if (active) await this.manager.resume(active.id);
+  }
+
+  async stop(): Promise<void> {
+    const active = this.manager.getActiveRun();
+    if (active) await this.manager.stop(active.id);
+  }
+
+  async takeover(): Promise<void> {
+    const active = this.manager.getActiveRun();
+    if (active) await this.manager.requestTakeover(active.id);
+  }
+
+  handleAssistantText(runId: string, text: string): void {
+    const value = text.trim();
+    if (value) this.assistantTexts.set(runId, value);
+  }
+
+  handleRunEvent(event: AgentRunEvent): void {
+    const run = event.run;
+    const turn = this.turnForRun(run);
+    if (turn && !isTerminalRunStatus(run.status)) {
+      const status = run.status;
+      if (
+        (status === 'running' ||
+          status === 'paused' ||
+          status === 'waiting_for_user' ||
+          status === 'interrupted') &&
+        turn.status !== status
+      ) {
+        this.chat.updateTurn(turn.id, { runId: run.id, status });
+      }
+    }
+
+    if (event.type === 'run-completed') {
+      this.finishTurn(run, 'completed', this.assistantTexts.get(run.id) ?? countSummary(run));
+    } else if (event.type === 'run-failed') {
+      this.finishTurn(run, 'failed', `运行失败：${event.error}`);
+    } else if (event.type === 'run-stopped') {
+      this.finishTurn(run, 'stopped', '运行已停止。');
+      this.cancelQueued('运行已停止，排队消息未执行。');
+    } else if (event.type === 'run-limit') {
+      this.finishTurn(
+        run,
+        'completed',
+        `已达到运行上限（${event.limit}）；结果：保存 ${run.savedCount}，跳过 ${run.skippedCount}。`
+      );
+    }
+    this.emit();
+  }
+
+  recoverInterrupted(): void {
+    const blocking = this.manager.getBlockingRun();
+    for (const turn of this.chat.listTurns(200)) {
+      if (turn.status === 'running' || turn.status === 'paused' || turn.status === 'queued') {
+        if (blocking?.id === turn.runId) continue;
+        this.chat.updateTurn(turn.id, { status: 'interrupted' });
+      }
+    }
+    this.queue.splice(0);
+    this.emit();
+  }
+
+  private async startTurn(message: ChatMessage, turn: ChatTurn): Promise<ChatTurn> {
+    this.startingTurnId = turn.id;
+    try {
+      const prepared = await this.prepareRun();
+      if ('error' in prepared) {
+        this.chat.updateTurn(turn.id, { status: 'failed' });
+        this.chat.appendMessage({
+          role: 'assistant',
+          content: `无法开始运行：${prepared.error}`,
+          turnId: turn.id,
+        });
+        this.emit();
+        return this.currentTurn(turn.id);
+      }
+      const history = this.chat
+        .listMessages(12)
+        .filter((entry) => entry.id !== message.id)
+        .slice(-8)
+        .map((entry) => `${entry.role}: ${entry.content}`)
+        .join('\n');
+      const goal = history
+        ? `Conversation so far:\n${history}\n\nCurrent request: ${message.content}`
+        : message.content;
+      const run = await this.manager.start({
+        goal,
+        targetUrl: prepared.targetUrl,
+        profile: prepared.profile,
+        metadata: { turnId: turn.id, chatThreadId: this.chat.threadId },
+      });
+      if (!this.finishedTurns.has(turn.id)) {
+        this.chat.updateTurn(turn.id, { runId: run.id, status: 'running' });
+      }
+      this.emit();
+      return this.currentTurn(turn.id);
+    } catch (error) {
+      if (this.finishedTurns.has(turn.id)) {
+        return this.currentTurn(turn.id);
+      }
+      const text = String(error);
+      this.chat.updateTurn(turn.id, { status: 'failed' });
+      this.chat.appendMessage({
+        role: 'assistant',
+        content: `无法开始运行：${text}`,
+        turnId: turn.id,
+      });
+      this.emit();
+      return this.currentTurn(turn.id);
+    } finally {
+      this.startingTurnId = null;
+    }
+  }
+
+  private turnForRun(run: AgentRun): ChatTurn | null {
+    const linked = this.chat.turnForRun(run.id);
+    if (linked) return linked;
+    if (this.startingTurnId) {
+      return this.chat.listTurns(200).find((turn) => turn.id === this.startingTurnId) ?? null;
+    }
+    const turnId = run.metadata?.turnId;
+    if (typeof turnId === 'string') {
+      return this.chat.listTurns(200).find((turn) => turn.id === turnId) ?? null;
+    }
+    return null;
+  }
+
+  private finishTurn(run: AgentRun, status: ChatTurn['status'], assistantText: string): void {
+    const turn = this.turnForRun(run);
+    if (!turn || this.finishedTurns.has(turn.id)) return;
+    this.finishedTurns.add(turn.id);
+    this.chat.updateTurn(turn.id, { runId: run.id, status, endedAt: this.now() });
+    this.chat.appendMessage({
+      role: 'assistant',
+      content: assistantText.slice(0, 20_000),
+      turnId: turn.id,
+    });
+    this.assistantTexts.delete(run.id);
+    this.emit();
+    if (status === 'completed' || status === 'failed') {
+      void this.startNextQueued();
+    }
+  }
+
+  private cancelQueued(reason: string): void {
+    for (const entry of this.queue.splice(0)) {
+      this.chat.updateTurn(entry.turn.id, { status: 'stopped', endedAt: this.now() });
+      this.chat.appendMessage({
+        role: 'assistant',
+        content: reason,
+        turnId: entry.turn.id,
+      });
+    }
+  }
+
+  private async startNextQueued(): Promise<void> {
+    if (this.manager.getActiveRun()) return;
+    const next = this.queue.shift();
+    if (!next) return;
+    if (this.manager.getBlockingRun()) return;
+    await this.startTurn(next.message, next.turn);
+  }
+
+  private currentTurn(id: string): ChatTurn {
+    return this.chat.listTurns(200).find((turn) => turn.id === id) as ChatTurn;
+  }
+
+  private emit(): void {
+    try {
+      this.onUpdate?.();
+    } catch (error) {
+      this.onError(error, 'broadcast');
+    }
+  }
+}

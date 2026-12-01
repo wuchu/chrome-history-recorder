@@ -1,0 +1,269 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import {
+  EVENTS,
+  IPC,
+  type AgentActionResult,
+  type AgentEventsResult,
+  type AgentPanelState,
+  type AgentProviderStatus,
+  type AppPreferences,
+  type CopilotAction,
+  type CopilotState,
+  type ConfirmRequestState,
+  type PanelState,
+  type AgentRunDetailResult,
+  type AgentRunEvent,
+  type AgentRunListResult,
+  type AgentStartInput,
+  type BackendEvent,
+  type BackendInfo,
+  type BackendRequestResult,
+  type BackendState,
+  type DownloadActionResult,
+  type DownloadsState,
+  type FindResultState,
+  type PermissionRequestState,
+  type ZoomState,
+  type CaptureSessionSnapshot,
+  type MediaCandidate,
+  type NavigationState,
+  type SessionInfo,
+  type SectionActionResult,
+  type SectionId,
+  type SectionState,
+  type TabActionResult,
+  type TabsState,
+} from './ipc/contract';
+
+const api = {
+  navigate: (url: string) => ipcRenderer.invoke(IPC.navigate, url),
+  back: () => ipcRenderer.invoke(IPC.back),
+  forward: () => ipcRenderer.invoke(IPC.forward),
+  reload: () => ipcRenderer.invoke(IPC.reload),
+  stop: () => ipcRenderer.invoke(IPC.stop),
+  getState: () => ipcRenderer.invoke(IPC.getState) as Promise<NavigationState>,
+  openDevTools: () => ipcRenderer.invoke(IPC.openDevTools),
+  captureStart: () => ipcRenderer.invoke(IPC.captureStart),
+  captureStop: () => ipcRenderer.invoke(IPC.captureStop),
+  captureSetVideoMode: (mode: string) => ipcRenderer.invoke(IPC.captureSetVideoMode, mode),
+  captureSetGapFill: (enabled: boolean) => ipcRenderer.invoke(IPC.captureSetGapFill, enabled),
+  captureGetState: () =>
+    ipcRenderer.invoke(IPC.captureGetState) as Promise<CaptureSessionSnapshot | null>,
+  captureScan: () => ipcRenderer.invoke(IPC.captureScan),
+  captureSaveCandidates: (candidates: MediaCandidate[]) =>
+    ipcRenderer.invoke(IPC.captureSaveCandidates, candidates),
+  backendGetState: () => ipcRenderer.invoke(IPC.backendGetState) as Promise<BackendState | null>,
+  backendGetInfo: () => ipcRenderer.invoke(IPC.backendGetInfo) as Promise<BackendInfo | null>,
+  backendRequest: (method: string, params?: Record<string, unknown>) =>
+    ipcRenderer.invoke(IPC.backendRequest, method, params ?? {}) as Promise<{
+      ok: boolean;
+      error?: string;
+      result?: BackendRequestResult;
+    }>,
+  backendRestart: () => ipcRenderer.invoke(IPC.backendRestart),
+  openLibrary: () => ipcRenderer.invoke(IPC.openLibrary),
+  download: (url: string, filename?: string) => ipcRenderer.invoke(IPC.download, { url, filename }),
+  viewSwitch: (view: 'page' | 'agent') => ipcRenderer.invoke(IPC.viewSwitch, view),
+  tabsGetState: () => ipcRenderer.invoke(IPC.tabsGetState) as Promise<TabsState>,
+  tabCreate: (url?: string | null) =>
+    ipcRenderer.invoke(IPC.tabCreate, { url: url ?? null }) as Promise<TabActionResult>,
+  tabClose: (tabId: string) =>
+    ipcRenderer.invoke(IPC.tabClose, { tabId }) as Promise<TabActionResult>,
+  tabActivate: (tabId: string) =>
+    ipcRenderer.invoke(IPC.tabActivate, { tabId }) as Promise<TabActionResult>,
+  downloadsGetState: () => ipcRenderer.invoke(IPC.downloadsGetState) as Promise<DownloadsState>,
+  downloadCancel: (id: string) =>
+    ipcRenderer.invoke(IPC.downloadCancel, { id }) as Promise<DownloadActionResult>,
+  downloadOpen: (id: string) =>
+    ipcRenderer.invoke(IPC.downloadOpen, { id }) as Promise<DownloadActionResult>,
+  downloadShow: (id: string) =>
+    ipcRenderer.invoke(IPC.downloadShow, { id }) as Promise<DownloadActionResult>,
+  downloadClear: () => ipcRenderer.invoke(IPC.downloadClear) as Promise<DownloadActionResult>,
+  permissionRespond: (id: string, allowed: boolean) =>
+    ipcRenderer.invoke(IPC.permissionRespond, { id, allowed }) as Promise<{
+      ok: boolean;
+      error?: string;
+    }>,
+  findStart: (query: string) =>
+    ipcRenderer.invoke(IPC.findStart, { query }) as Promise<{ ok: boolean; error?: string }>,
+  findStop: () => ipcRenderer.invoke(IPC.findStop) as Promise<{ ok: boolean }>,
+  findNext: (query: string) =>
+    ipcRenderer.invoke(IPC.findNext, { query }) as Promise<{ ok: boolean; error?: string }>,
+  findPrevious: (query: string) =>
+    ipcRenderer.invoke(IPC.findPrevious, { query }) as Promise<{ ok: boolean; error?: string }>,
+  zoomGet: () => ipcRenderer.invoke(IPC.zoomGet) as Promise<{ ok: boolean; zoom?: ZoomState }>,
+  zoomSet: (delta: number) =>
+    ipcRenderer.invoke(IPC.zoomSet, { delta }) as Promise<{ ok: boolean; zoom?: ZoomState }>,
+  zoomReset: () => ipcRenderer.invoke(IPC.zoomReset) as Promise<{ ok: boolean; zoom?: ZoomState }>,
+  agentCheckProvider: () =>
+    ipcRenderer.invoke(IPC.agentCheckProvider) as Promise<{
+      ok: boolean;
+      provider?: AgentProviderStatus;
+      error?: string;
+    }>,
+  appGetPreferences: () => ipcRenderer.invoke(IPC.appGetPreferences) as Promise<AppPreferences>,
+  appSetLaunchAtLogin: (enabled: boolean) =>
+    ipcRenderer.invoke(IPC.appSetLaunchAtLogin, { enabled }) as Promise<{
+      ok: boolean;
+      preferences?: AppPreferences;
+      error?: string;
+    }>,
+  appSetPanelState: (panel: 'chat' | 'capture', open: boolean) =>
+    ipcRenderer.invoke(IPC.appSetPanelState, { panel, open }) as Promise<{
+      ok: boolean;
+      panels?: PanelState;
+      preferences?: AppPreferences;
+      error?: string;
+    }>,
+  sectionGetState: () => ipcRenderer.invoke(IPC.sectionGetState) as Promise<SectionState>,
+  sectionActivate: (section: SectionId) =>
+    ipcRenderer.invoke(IPC.sectionActivate, { section }) as Promise<SectionActionResult>,
+  navSetCollapsed: (collapsed: boolean) =>
+    ipcRenderer.invoke(IPC.navSetCollapsed, collapsed) as Promise<SectionActionResult>,
+  copilotGetState: () => ipcRenderer.invoke(IPC.copilotGetState) as Promise<CopilotState>,
+  copilotSend: (content: string, interrupt = false) =>
+    ipcRenderer.invoke(IPC.copilotSend, { content, interrupt }) as Promise<{
+      ok: boolean;
+      state?: CopilotState;
+      error?: string;
+    }>,
+  copilotControl: (action: CopilotAction) =>
+    ipcRenderer.invoke(IPC.copilotControl, { action }) as Promise<{
+      ok: boolean;
+      state?: CopilotState;
+      error?: string;
+    }>,
+  confirmRespond: (id: string, allowed: boolean) =>
+    ipcRenderer.invoke(IPC.confirmRespond, { id, allowed }) as Promise<{
+      ok: boolean;
+      error?: string;
+    }>,
+  sessionGetInfo: () => ipcRenderer.invoke(IPC.sessionGetInfo) as Promise<SessionInfo>,
+  sessionSetProfile: (profile: 'shared' | 'isolated') =>
+    ipcRenderer.invoke(IPC.sessionSetProfile, profile),
+  clearSiteData: () => ipcRenderer.invoke(IPC.clearSiteData),
+  agentGetState: () => ipcRenderer.invoke(IPC.agentGetState) as Promise<AgentPanelState>,
+  agentStart: (input: AgentStartInput) =>
+    ipcRenderer.invoke(IPC.agentStart, input) as Promise<AgentActionResult>,
+  agentPause: (id?: string) => ipcRenderer.invoke(IPC.agentPause, id) as Promise<AgentActionResult>,
+  agentResume: (id?: string) =>
+    ipcRenderer.invoke(IPC.agentResume, id) as Promise<AgentActionResult>,
+  agentStop: (id?: string) => ipcRenderer.invoke(IPC.agentStop, id) as Promise<AgentActionResult>,
+  agentTakeover: (id?: string) =>
+    ipcRenderer.invoke(IPC.agentTakeover, id) as Promise<AgentActionResult>,
+  agentGetEvents: (runId: string, limit = 100) =>
+    ipcRenderer.invoke(IPC.agentGetEvents, { runId, limit }) as Promise<AgentEventsResult>,
+  agentListRuns: (limit = 50) =>
+    ipcRenderer.invoke(IPC.agentListRuns, { limit }) as Promise<AgentRunListResult>,
+  agentGetRunDetail: (runId: string) =>
+    ipcRenderer.invoke(IPC.agentGetRunDetail, { runId }) as Promise<AgentRunDetailResult>,
+  onState: (callback: (state: NavigationState) => void) => {
+    const listener = (_event: unknown, state: NavigationState) => callback(state);
+    ipcRenderer.on(EVENTS.state, listener);
+    return () => ipcRenderer.removeListener(EVENTS.state, listener);
+  },
+  onFocusAddressBar: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on(EVENTS.focusAddressBar, listener);
+    return () => ipcRenderer.removeListener(EVENTS.focusAddressBar, listener);
+  },
+  onCaptureState: (callback: (state: CaptureSessionSnapshot) => void) => {
+    const listener = (_event: unknown, state: CaptureSessionSnapshot) => callback(state);
+    ipcRenderer.on(EVENTS.captureState, listener);
+    return () => ipcRenderer.removeListener(EVENTS.captureState, listener);
+  },
+  onBackendState: (callback: (state: BackendState) => void) => {
+    const listener = (_event: unknown, state: BackendState) => callback(state);
+    ipcRenderer.on(EVENTS.backendState, listener);
+    return () => ipcRenderer.removeListener(EVENTS.backendState, listener);
+  },
+  onBackendEvent: (callback: (event: BackendEvent) => void) => {
+    const listener = (_event: unknown, event: BackendEvent) => callback(event);
+    ipcRenderer.on(EVENTS.backendEvent, listener);
+    return () => ipcRenderer.removeListener(EVENTS.backendEvent, listener);
+  },
+  onTabs: (callback: (state: TabsState) => void) => {
+    const listener = (_event: unknown, state: TabsState) => callback(state);
+    ipcRenderer.on(EVENTS.tabs, listener);
+    return () => ipcRenderer.removeListener(EVENTS.tabs, listener);
+  },
+  onDownloads: (callback: (state: DownloadsState) => void) => {
+    const listener = (_event: unknown, state: DownloadsState) => callback(state);
+    ipcRenderer.on(EVENTS.downloads, listener);
+    return () => ipcRenderer.removeListener(EVENTS.downloads, listener);
+  },
+  onPermissionRequest: (callback: (request: PermissionRequestState) => void) => {
+    const listener = (_event: unknown, request: PermissionRequestState) => callback(request);
+    ipcRenderer.on(EVENTS.permissionRequest, listener);
+    return () => ipcRenderer.removeListener(EVENTS.permissionRequest, listener);
+  },
+  onPermissionResolved: (callback: (result: { id: string; allowed: boolean }) => void) => {
+    const listener = (_event: unknown, result: { id: string; allowed: boolean }) =>
+      callback(result);
+    ipcRenderer.on(EVENTS.permissionResolved, listener);
+    return () => ipcRenderer.removeListener(EVENTS.permissionResolved, listener);
+  },
+  onFindResult: (callback: (result: FindResultState) => void) => {
+    const listener = (_event: unknown, result: FindResultState) => callback(result);
+    ipcRenderer.on(EVENTS.findResult, listener);
+    return () => ipcRenderer.removeListener(EVENTS.findResult, listener);
+  },
+  onFocusFind: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on(EVENTS.focusFind, listener);
+    return () => ipcRenderer.removeListener(EVENTS.focusFind, listener);
+  },
+  onZoom: (callback: (zoom: ZoomState) => void) => {
+    const listener = (_event: unknown, zoom: ZoomState) => callback(zoom);
+    ipcRenderer.on(EVENTS.zoom, listener);
+    return () => ipcRenderer.removeListener(EVENTS.zoom, listener);
+  },
+  onPanels: (callback: (state: PanelState) => void) => {
+    const listener = (_event: unknown, state: PanelState) => callback(state);
+    ipcRenderer.on(EVENTS.panels, listener);
+    return () => ipcRenderer.removeListener(EVENTS.panels, listener);
+  },
+  onSection: (callback: (state: SectionState) => void) => {
+    const listener = (_event: unknown, state: SectionState) => callback(state);
+    ipcRenderer.on(EVENTS.section, listener);
+    return () => ipcRenderer.removeListener(EVENTS.section, listener);
+  },
+  onCopilot: (callback: (state: CopilotState) => void) => {
+    const listener = (_event: unknown, state: CopilotState) => callback(state);
+    ipcRenderer.on(EVENTS.copilot, listener);
+    return () => ipcRenderer.removeListener(EVENTS.copilot, listener);
+  },
+  onCopilotDelta: (callback: (delta: string) => void) => {
+    const listener = (_event: unknown, delta: string) => callback(delta);
+    ipcRenderer.on(EVENTS.copilotDelta, listener);
+    return () => ipcRenderer.removeListener(EVENTS.copilotDelta, listener);
+  },
+  onCopilotThinkingDelta: (callback: (delta: string) => void) => {
+    const listener = (_event: unknown, delta: string) => callback(delta);
+    ipcRenderer.on(EVENTS.copilotThinkingDelta, listener);
+    return () => ipcRenderer.removeListener(EVENTS.copilotThinkingDelta, listener);
+  },
+  onConfirmRequest: (callback: (request: ConfirmRequestState) => void) => {
+    const listener = (_event: unknown, request: ConfirmRequestState) => callback(request);
+    ipcRenderer.on(EVENTS.confirmRequest, listener);
+    return () => ipcRenderer.removeListener(EVENTS.confirmRequest, listener);
+  },
+  onConfirmResolved: (callback: (result: { id: string; allowed: boolean }) => void) => {
+    const listener = (_event: unknown, result: { id: string; allowed: boolean }) =>
+      callback(result);
+    ipcRenderer.on(EVENTS.confirmResolved, listener);
+    return () => ipcRenderer.removeListener(EVENTS.confirmResolved, listener);
+  },
+  onAgentEvent: (callback: (event: AgentRunEvent) => void) => {
+    const listener = (_event: unknown, event: AgentRunEvent) => callback(event);
+    ipcRenderer.on(EVENTS.agentEvent, listener);
+    return () => ipcRenderer.removeListener(EVENTS.agentEvent, listener);
+  },
+  onAgentProvider: (callback: (status: AgentProviderStatus) => void) => {
+    const listener = (_event: unknown, status: AgentProviderStatus) => callback(status);
+    ipcRenderer.on(EVENTS.agentProvider, listener);
+    return () => ipcRenderer.removeListener(EVENTS.agentProvider, listener);
+  },
+};
+
+contextBridge.exposeInMainWorld('desktop', api);

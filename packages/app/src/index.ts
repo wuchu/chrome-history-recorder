@@ -114,6 +114,7 @@ async function main(): Promise<void> {
   const wsServer = createWebSocketServer(api, workspacePath, { port: WEBSOCKET_PORT }, external);
   const httpServer = createHTTPServer(api, {
     port: HTTP_PORT,
+    host: '127.0.0.1',
     maxUploadSize: MAX_UPLOAD_SIZE,
   });
 

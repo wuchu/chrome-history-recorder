@@ -97,6 +97,7 @@ async function main() {
     const wsServer = (0, vfs_1.createWebSocketServer)(api, workspacePath, { port: WEBSOCKET_PORT }, external);
     const httpServer = (0, vfs_1.createHTTPServer)(api, {
         port: HTTP_PORT,
+        host: '127.0.0.1',
         maxUploadSize: MAX_UPLOAD_SIZE,
     });
     // All app events flow to the extension through the vfs transport.

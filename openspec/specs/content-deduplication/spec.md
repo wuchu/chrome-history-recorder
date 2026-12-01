@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+基于内容哈希的媒体命名、重复预防与完整性验证。
+
+## Requirements
 
 ### Requirement: 基于内容的哈希命名
 系统必须 (SHALL) 使用基于内容的哈希为图片文件命名。

@@ -3,6 +3,10 @@ node_modules/
 
 # Build outputs
 packages/extension/.wxt/
+packages/desktop/dist/
+packages/desktop/out/
+packages/desktop/fixtures/*.mp4
+packages/desktop/fixtures/*.m4a
 packages/proxy/dist/
 
 # IDE
@@ -28,3 +32,10 @@ npm-debug.log*
 *.tmp
 *.temp
 
+
+# Generated packaging/test artifacts
+coverage/
+packages/desktop/release/
+packages/desktop/build/backend/
+
+packages/desktop/renderer/dist/

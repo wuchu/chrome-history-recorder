@@ -139,9 +139,7 @@ function normalizeAppConfig(config) {
         enabledVideoTypes: enabledVideoTypes.length > 0 ? enabledVideoTypes : [...exports.DEFAULT_ENABLED_VIDEO_TYPES],
         videoCaptureMode: normalizeVideoCaptureMode(config.videoCaptureMode),
         videoCaptureModeByHost: normalizeVideoCaptureModeByHost(config.videoCaptureModeByHost),
-        videoAssemblyFillGaps: typeof config.videoAssemblyFillGaps === 'boolean'
-            ? config.videoAssemblyFillGaps
-            : true,
+        videoAssemblyFillGaps: typeof config.videoAssemblyFillGaps === 'boolean' ? config.videoAssemblyFillGaps : true,
         mediaArchiveEnabled: config.mediaArchiveEnabled === true,
         mediaArchiveTargetPath: typeof config.mediaArchiveTargetPath === 'string' ? config.mediaArchiveTargetPath.trim() : '',
         mediaArchiveIntervalMinutes,

@@ -1,4 +1,8 @@
-## ADDED Requirements
+## Purpose
+
+本地代理服务的图片存储、检索、删除与元数据 API。
+
+## Requirements
 
 ### Requirement: 图片存储 API
 代理服务必须 (SHALL) 提供用于存储和检索图片的 HTTP API。

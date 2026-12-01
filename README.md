@@ -2,6 +2,34 @@
 
 一个专为 Chrome 浏览器设计的媒体自动捕获系统，使用 Chrome Side Panel 控制捕获，并通过 Background Service Worker 的 debugger/CDP Network 后端拦截网页图片，通过 WebSocket + HTTP 双通道架构保存到本地文件系统。
 
+## Capture Browser（macOS 桌面版，推荐）
+
+`packages/desktop` 是当前的 macOS 主入口：Electron 浏览器壳内置捕获宿主、Agent 和内嵌后端，安装后**不需要手动启动配套服务**。
+
+```bash
+pnpm install
+pnpm dev:desktop        # 构建 app + extension，启动 Electron 桌面版
+
+# 打包（arm64，dmg/zip）
+pnpm --filter desktop dist:mac
+```
+
+- **单窗口**：媒体库/AI 设置/下载/桌面设置以 trusted app tabs 打开，不再弹 Options/Media Library 窗口。
+- 右侧仅保留全局 Copilot 聊天；底部 Capture 面板默认收起，右侧/底部开关统一在全局右上角。
+- 当前构建为**纯对话模式**：聊天不触发浏览器工具/run；执行模式将在 Pi 工具调用能力接入后恢复。
+- 右侧全局 Copilot 聊天：消息/turn、工具卡片、暂停/恢复/接管/停止、排队与中断并发送。
+- AI 操作 active page tab，可 `tabs_list/open/activate/close`；用户标签关闭需确认，AI-owned 标签带图标。
+- 仅导航/观察/媒体（navigate/scroll/wait/observe/history/media），不含 click/type/表单提交/任意 JS。
+- 共享 `persist:web` 登录态；独立运行使用 AI-owned 隔离标签。
+- 多标签、下载、权限提示、页内查找、缩放、右键菜单、崩溃恢复、会话恢复、Dock/Tray 进度。
+- Agent 使用 Pi utilityProcess + 只读工具；run/step/event 与 chat thread/message/turn 持久化。
+- 媒体 UI 使用 `media://`（Range/ETag/HEAD）；本地 HTTP 仅内部使用并绑定 `127.0.0.1`。
+- 包内后端位于 `Resources/backend`，由 Electron 以 utilityProcess 启动。
+- 打包/签名/公证与自动更新说明见 `packages/desktop/README.md`；签名与公证需要 Developer ID 凭据。
+
+独立 Chrome 扩展形态仍保留，二者共用 `vfs` / `ai` / `app`。扩展退役标准见
+`packages/desktop/EXTENSION-RETIREMENT.md`。
+
 ## 项目简介
 
 本项目能够自动捕获和保存用户浏览网页时看到的图片和视频，无需手动保存每个文件。系统集成了 AI 分类功能，自动对捕获的媒体文件进行智能分类和命名。
@@ -23,6 +51,7 @@
 ```
 chrome-history-recorder/
 ├── packages/
+│   ├── desktop/            # macOS Electron 浏览器壳 + 捕获/Agent/后端（推荐）
 │   ├── extension/          # Chrome 扩展（薄 UX 层）→ [详细说明](packages/extension/README.md)
 │   ├── app/                # 长驻后端：启动、调度、配置、事件总线
 │   ├── ai/                 # Ollama 分类 / 重命名 / 健康 / 模型

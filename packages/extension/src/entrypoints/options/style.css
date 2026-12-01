@@ -193,3 +193,14 @@ body {
   cursor: pointer;
   user-select: none;
 }
+
+/* Desktop embed: the global navigation rail replaces the console's own menu. */
+.options-shellEmbedded {
+  height: 100vh;
+  overflow: hidden;
+}
+
+.options-shellEmbedded .options-content {
+  height: 100vh;
+  overflow: auto;
+}

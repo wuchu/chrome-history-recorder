@@ -2,6 +2,55 @@
 
 本文档说明 Chrome Media Recorder 当前的技术架构、设计决策和主要数据流。
 
+## 两个产品面
+
+仓库现在同时服务两个入口，共用 `vfs` / `ai` / `app`：
+
+| 入口                                   | 状态       | 说明                                                                                         |
+| -------------------------------------- | ---------- | -------------------------------------------------------------------------------------------- |
+| **Capture Browser（Electron，macOS）** | 当前主目标 | 自带浏览器壳、捕获宿主、Agent、内置后端；用户安装后无需手动启动服务                          |
+| **Chrome Extension**                   | 兼容保留   | 独立扩展形态；迁移完成后按 [扩展退役标准](packages/desktop/EXTENSION-RETIREMENT.md) 评估退役 |
+
+### Capture Browser 桌面架构
+
+```
+┌──────────────────── Electron BaseWindow ────────────────────┐
+│ chromeView（trusted renderer，覆盖全窗口）                   │
+│   left navigation rail · top bar/地址栏 · global Chat · modal│
+├────────┬──────────────────────────────────┬─────────────────┤
+│ 导航   │ 首页: page WebContentsView ×N    │ global Chat     │
+│ rail   │ 标签条/地址栏/底部 Capture(仅首页)│ 工具卡片        │
+│ 首页   ├──────────────────────────────────┤                 │
+│ 媒体库 │ 媒体库/下载/设置:                │                 │
+│ 下载   │ singleton section WebContentsView│                 │
+│ 设置   │                                  │                 │
+├────────┴──────────────────────────────────┴─────────────────┤
+│ main process                                                │
+│   BrowserTabModel（page-only） · section views              │
+│   capture host (CDP) · CopilotManager · ChatStore            │
+│   AgentRunManager · PiAgentHost · downloads · permissions   │
+│   find · zoom · context menus · media:// · session restore  │
+├─────────────────────────────────────────────────────────────┤
+│ Backend utilityProcess（pnpm-deployed packages/app）         │
+│   VFSAPI · scheduler · Ollama · WS 127.0.0.1:18765          │
+│   HTTP 127.0.0.1:18766（内部上传/健康；UI 媒体走 media://）  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+关键决策：
+
+- **单窗口 + 全局导航**：左侧 rail 是唯一的应用级导航（首页/媒体库/下载/设置）。`BrowserTabModel` 只管理 page tabs；媒体库/下载/设置是 singleton section views，不再创建 BrowserWindow 或 tab-strip app tab；只挂载 active 的 `WebContentsView`。
+- **首页拥有浏览器**：page-tab strip、地址栏、active page 视图和底部 Capture 面板只在首页出现；浏览器标签仅用于浏览外部网页。
+- **可折叠 rail + 全局 Chat**：rail 可折叠（56px ↔ 200px）；右侧 Chat 是全局栏，固定右上角开关，跨分区可用；底部 Capture 面板仅首页显示，切换分区时后台捕获不中断。
+- **共享登录**：AI 默认操作 active tab 的 `persist:web`；独立运行使用 AI-owned 隔离标签并清理分区。
+- **全局 Copilot**：右侧聊天面板全局控制；`CopilotManager` 将消息转成 turn/run，工具步骤以卡片展示；支持排队、中断并发送、暂停/恢复/接管/停止。
+- **Agent 工具**：默认操作 active page tab，支持 tabId；section views 对 AI 不可见，用户标签关闭需确认；仅导航/观察/媒体，不含 click/type/JS。
+- **可观察/可接管**：AgentRunManager 持久化 run/step/event，ChatStore 持久化 thread/message/turn；Dock/Tray 反映进度；登录/验证码或用户输入触发等待接管。
+- **权限/对话框**：App 级全页提示使用 trusted chrome overlay（置于内容 view 之上）；系统文件选择/保存仍用原生对话框。
+- **媒体**：UI 通过 privileged `media://vfs/files/...` 读取文件/缩略图（Range/ETag/HEAD）；本地 HTTP 只服务内部与独立扩展兼容。
+- **打包**：electron-builder 生成 arm64 dmg/zip；后端通过 `pnpm deploy` 放入 `Resources/backend`，Electron 以 utilityProcess 启动。
+- **更新**：打包版通过 `CAPTURE_BROWSER_UPDATE_URL` 指向的 generic feed 使用 electron-updater；开发态不联网。
+
 ## 架构概览
 
 Chrome Media Recorder 使用 **四层**架构：薄 extension UX 层、长驻 app 编排层、ai 域包、vfs 存储与传输层。

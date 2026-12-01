@@ -4,3 +4,9 @@ dist
 *.d.ts
 pnpm-lock.yaml
 openspec
+packages/desktop/release
+packages/desktop/build
+packages/desktop/.wxt
+coverage
+
+packages/desktop/renderer/dist

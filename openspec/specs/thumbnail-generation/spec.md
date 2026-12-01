@@ -88,7 +88,7 @@ Proxy 服务必须 (SHALL) 返回正确格式的缩略图响应。
 - **AND** ETag 应该 (SHOULD) 基于文件哈希和尺寸
 
 ### Requirement: 批量缩略图 API
-Proxy 服务应该 (SHOULD) 支持批量获取缩略图 URL。
+Proxy 服务必须 (SHALL) 支持批量获取缩略图 URL。
 
 #### Scenario: 文件列表包含缩略图 URL
 - **WHEN** GET `/images` 请求包含 `includeThumbnails=true` 参数

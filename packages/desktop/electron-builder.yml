@@ -1,0 +1,47 @@
+appId: com.capturebrowser.desktop
+productName: Capture Browser
+copyright: Copyright © 2026 Capture Browser
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - renderer/**/*
+  - static/**/*
+  - pi-worker/**/*
+  - package.json
+extraResources:
+  - from: ../extension/.wxt/chrome-mv3
+    to: extension/.wxt/chrome-mv3
+  - from: build/backend
+    to: backend
+    filter:
+      - dist/**/*
+      - deps/**/*
+      - package.json
+asar: true
+asarUnpack:
+  - pi-worker/**/*
+  - node_modules/@earendil-works/**/*
+  - node_modules/better-sqlite3*/**/*
+npmRebuild: false
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  notarize: false
+  extendInfo:
+    NSCameraUsageDescription: Capture Browser 需要摄像头权限以支持网页功能。
+    NSMicrophoneUsageDescription: Capture Browser 需要麦克风权限以支持网页功能。
+dmg:
+  artifactName: Capture-Browser-${version}-${arch}.${ext}
+publish: null

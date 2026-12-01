@@ -3,10 +3,7 @@
 ## Purpose
 
 Ensures active project documentation, setup assets, package metadata, and tests describe and validate the currently supported WebSocket + HTTP architecture rather than removed transports.
-
 ## Requirements
-
-
 ### Requirement: Active setup artifacts match supported transport
 The repository SHALL only expose active setup scripts and templates for the currently supported Extension-to-VFS transport.
 
@@ -30,12 +27,19 @@ The VFS Service test suite SHALL only include tests that can run against source 
 - **AND** supported VFS API, dispatcher, WebSocket, HTTP, storage, and integration behavior MUST remain covered by runnable tests
 
 ### Requirement: Architecture documentation matches current implementation
-Active architecture documentation SHALL describe the WebSocket + HTTP dual-channel architecture as the current design.
+
+Active architecture documentation SHALL describe the supported runtime surfaces: the Chrome extension using the WebSocket + HTTP dual-channel transport, and the desktop host using in-process IPC and the media protocol.
 
 #### Scenario: Architecture documentation reviewed
 - **WHEN** developers read `ARCHITECTURE.md`
-- **THEN** it MUST identify WebSocket as the API/event channel and HTTP as the file/thumbnail delivery channel
+- **THEN** it MUST identify WebSocket as the extension API/event channel and HTTP as the extension file/thumbnail delivery channel
+- **AND** it MUST describe the desktop host's view model, capture host, shared session strategy, and media protocol
 - **AND** it MUST NOT instruct users to install or register a Chrome Native Messaging Host for normal operation
+
+#### Scenario: Desktop host documentation reviewed
+- **WHEN** developers read the desktop host documentation
+- **THEN** it MUST explain that the desktop host ports the extension capture logic to the Electron main process using `webContents.debugger`
+- **AND** it MUST explain that the MV3 extension is not loaded into Electron
 
 ### Requirement: Historical planning records remain intact
 Historical OpenSpec change records SHALL remain available to explain prior Native Messaging decisions and the later WebSocket migration.
@@ -43,3 +47,4 @@ Historical OpenSpec change records SHALL remain available to explain prior Nativ
 #### Scenario: Historical context needed
 - **WHEN** developers investigate why Native Messaging existed previously
 - **THEN** they MUST be able to use existing OpenSpec change records rather than active setup scripts or current architecture docs as the historical source
+

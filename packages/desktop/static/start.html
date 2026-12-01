@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>新标签页</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #111111;
+        color: #e8e8e8;
+        font:
+          14px/1.6 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+      main {
+        max-width: 640px;
+        margin: 18vh auto 0;
+        padding: 0 24px;
+      }
+      h1 {
+        font-size: 28px;
+        margin: 0 0 12px;
+      }
+      p {
+        color: #9aa0a6;
+      }
+      kbd {
+        padding: 1px 6px;
+        border: 1px solid #333;
+        border-radius: 4px;
+        background: #1a1a1a;
+        color: #e8e8e8;
+        font: inherit;
+        font-size: 12px;
+      }
+      .shortcuts {
+        margin-top: 32px;
+        padding-top: 16px;
+        border-top: 1px solid #2a2a2a;
+      }
+      .shortcuts h2 {
+        margin: 0 0 8px;
+        color: #e8e8e8;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .shortcuts p {
+        margin: 6px 0;
+        color: #9aa0a6;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Capture Browser</h1>
+      <p>在地址栏输入网址开始浏览。</p>
+      <section class="shortcuts">
+        <h2>快捷键</h2>
+        <p><kbd>⌘L</kbd> 聚焦地址栏 · <kbd>⌘R</kbd> 刷新</p>
+        <p><kbd>⌘[</kbd> 后退 · <kbd>⌘]</kbd> 前进</p>
+        <p><kbd>⌘F</kbd> 页内查找</p>
+        <p><kbd>⌘+</kbd> 放大 · <kbd>⌘−</kbd> 缩小 · <kbd>⌘0</kbd> 重置缩放</p>
+      </section>
+    </main>
+  </body>
+</html>

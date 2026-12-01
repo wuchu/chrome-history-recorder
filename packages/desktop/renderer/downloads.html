@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;"
+    />
+    <title>下载</title>
+    <link rel="stylesheet" href="app-page.css" />
+  </head>
+  <body>
+    <header>
+      <h1>下载</h1>
+      <div class="row">
+        <span id="status" class="muted">加载中…</span>
+        <button id="clear" type="button">清除已完成</button>
+      </div>
+    </header>
+    <main>
+      <p id="error" class="error" hidden></p>
+      <div id="list" class="list"></div>
+    </main>
+    <script src="downloads.js"></script>
+  </body>
+</html>

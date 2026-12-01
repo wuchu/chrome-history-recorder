@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"
+    />
+    <title>Capture Panel</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="capture-panel-page">
+    <section id="capture">
+      <h2>捕获</h2>
+      <div class="capture-controls">
+        <button id="capture-start">开始捕获</button>
+        <button id="capture-stop" disabled>停止</button>
+      </div>
+      <label class="field">
+        <span>视频模式</span>
+        <select id="video-mode">
+          <option value="off">关闭</option>
+          <option value="re-download">re-download</option>
+          <option value="buffer-only">buffer-only</option>
+        </select>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="gap-fill" checked />
+        <span>补齐缺失区间</span>
+      </label>
+      <div id="capture-status" class="muted">未开始</div>
+      <div id="capture-counters" class="counters"></div>
+      <div class="capture-actions">
+        <button id="scan">抓取本页</button>
+        <button id="save-selected" disabled>保存选中</button>
+      </div>
+      <div id="candidates" class="candidates"></div>
+      <div id="capture-log" class="capture-log"></div>
+    </section>
+    <script src="capture-panel.js"></script>
+  </body>
+</html>
