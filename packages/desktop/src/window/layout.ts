@@ -1,7 +1,13 @@
-export type SectionId = 'home' | 'library' | 'downloads' | 'settings';
+export type SectionId = 'home' | 'library' | 'downloads' | 'tags' | 'tasks' | 'settings';
 
+/** Full-width custom title band at the top of the window. */
+export const TITLEBAR_HEIGHT = 44;
+/** Leading space reserved for the native macOS traffic lights. */
+export const TRAFFIC_LIGHT_RESERVE_WIDTH = 80;
+/** Home total chrome height: title band plus address row. */
 export const TOOLBAR_HEIGHT = 96;
-export const SECTION_HEADER_HEIGHT = 44;
+/** @deprecated section titles render in the title band; kept as an alias. */
+export const SECTION_HEADER_HEIGHT = TITLEBAR_HEIGHT;
 export const NAV_WIDTH_COLLAPSED = 56;
 export const NAV_WIDTH_EXPANDED = 200;
 export const CHAT_WIDTH = 360;
@@ -41,7 +47,7 @@ export function resolveNavWidth(options: LayoutOptions = {}): number {
 }
 
 function contentTopFor(section: SectionId): number {
-  return section === 'home' ? TOOLBAR_HEIGHT : SECTION_HEADER_HEIGHT;
+  return section === 'home' ? TOOLBAR_HEIGHT : TITLEBAR_HEIGHT;
 }
 
 export function computeLayout(size: WindowSize, options: LayoutOptions = {}): ViewLayout {

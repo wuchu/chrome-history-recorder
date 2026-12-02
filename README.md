@@ -8,13 +8,16 @@
 
 ```bash
 pnpm install
-pnpm dev:desktop        # 构建 app + extension，启动 Electron 桌面版
+pnpm dev:desktop        # 构建 app + extension + UI，启动 Electron 桌面版
+pnpm dev:desktop:ui     # 启动 UI dev server（热更新）+ Electron，仅开发期
 
 # 打包（arm64，dmg/zip）
 pnpm --filter desktop dist:mac
 ```
 
-- **单窗口**：媒体库/AI 设置/下载/桌面设置以 trusted app tabs 打开，不再弹 Options/Media Library 窗口。
+- **UI 包**：所有桌面 UI 的 HTML/React/TypeScript/样式位于 `packages/ui`，包含媒体库/标签/任务/设置控制台；由 Vite 多页构建到 `packages/desktop/renderer/ui/`；`dev:desktop:ui` 通过本地 dev server 提供 Fast Refresh。桌面控制台由 `ui` 独立实现，不加载扩展 Options 构建产物。
+
+- **单窗口**：媒体库/下载/标签/任务/设置以全局 rail 的 trusted section views 打开，不再弹 Options/Media Library 窗口。
 - 右侧仅保留全局 Copilot 聊天；底部 Capture 面板默认收起，右侧/底部开关统一在全局右上角。
 - 当前构建为**纯对话模式**：聊天不触发浏览器工具/run；执行模式将在 Pi 工具调用能力接入后恢复。
 - 右侧全局 Copilot 聊天：消息/turn、工具卡片、暂停/恢复/接管/停止、排队与中断并发送。
@@ -52,6 +55,7 @@ pnpm --filter desktop dist:mac
 chrome-history-recorder/
 ├── packages/
 │   ├── desktop/            # macOS Electron 浏览器壳 + 捕获/Agent/后端（推荐）
+│   ├── ui/                 # 桌面 UI：React + TypeScript + Ant Design（Vite 多页构建）
 │   ├── extension/          # Chrome 扩展（薄 UX 层）→ [详细说明](packages/extension/README.md)
 │   ├── app/                # 长驻后端：启动、调度、配置、事件总线
 │   ├── ai/                 # Ollama 分类 / 重命名 / 健康 / 模型
@@ -187,12 +191,13 @@ AI 只能处理能产出代表性图像的媒体（视觉模型原生格式，�
 
 ## 子模块文档
 
-| 模块      | 说明                                                          | 文档                                      |
-| --------- | ------------------------------------------------------------- | ----------------------------------------- |
-| extension | Chrome 扩展：Side Panel 捕获驾驶舱、Options 控制台与 CDP 捕获 | [README.md](packages/extension/README.md) |
-| app       | 长驻后端：启动、任务调度、配置真源、事件总线                  | `packages/app/`                           |
-| ai        | Ollama 分类 / 重命名 / 健康 / 模型                            | `packages/ai/`                            |
-| vfs       | 存储与传输（VFSAPI、SQLite/blob、WS/HTTP）                    | `packages/vfs/`                           |
+| 模块      | 说明                                                                                    | 文档                                      |
+| --------- | --------------------------------------------------------------------------------------- | ----------------------------------------- |
+| extension | Chrome 扩展：Side Panel 捕获驾驶舱、Options 控制台与 CDP 捕获                           | [README.md](packages/extension/README.md) |
+| ui        | 桌面 UI：信任壳、媒体库/标签/任务/设置控制台、捕获面板、Copilot 岛（React + TS + antd） | `packages/ui/`                            |
+| app       | 长驻后端：启动、任务调度、配置真源、事件总线                                            | `packages/app/`                           |
+| ai        | Ollama 分类 / 重命名 / 健康 / 模型                                                      | `packages/ai/`                            |
+| vfs       | 存储与传输（VFSAPI、SQLite/blob、WS/HTTP）                                              | `packages/vfs/`                           |
 
 ## VFS Service 端点
 

@@ -1,37 +1,37 @@
 # desktop-copilot-react-island Specification
 
 ## Purpose
-Copilot chat is mounted as a local React island inside the trusted desktop chrome renderer, using Ant Design X for the chat surface while the surrounding browser shell remains plain DOM.
+Copilot chat is mounted inside a global chat column of the trusted desktop chrome renderer, using Ant Design X for the chat surface, with both the chat column and the surrounding browser shell implemented as React components provided by the `ui` package.
 
 ## Requirements
 
 ### Requirement: React Copilot island
 
-The trusted chrome renderer SHALL mount the Copilot chat as a React island inside a global right chat column that is available across all navigation destinations, while the navigation rail, top bar, page tabs, section views, bottom Capture panel, menus, and overlays remain on the existing trusted plain-DOM shell.
+The trusted chrome renderer SHALL mount the Copilot chat inside a global right chat column that is available across all navigation destinations. Both the chat column and the surrounding trusted shell SHALL be React components provided by the `ui` package.
 
-#### Scenario: Mount the island
+#### Scenario: Mount the chat
 - **WHEN** the chrome renderer loads
-- **THEN** it SHALL mount a single React root in the global chat column
-- **AND** the rest of the shell SHALL continue to use its existing renderer
+- **THEN** it SHALL mount the Copilot chat in the global chat column
+- **AND** the shell, navigation rail, top bar, page tabs, section surfaces, capture panel, menus, and overlays SHALL render from the same React application
 - **AND** the chat column SHALL remain available when the user switches between Home and section destinations
 
 #### Scenario: Unmount or reload
 - **WHEN** the trust shell reloads
-- **THEN** the island SHALL clean up Copilot subscriptions before remounting
+- **THEN** the chat component SHALL clean up Copilot subscriptions before remounting
 - **AND** it SHALL NOT leave duplicate send/control listeners
 
 ### Requirement: Local chat bundle
 
-The Copilot React island SHALL be built locally with Vite and bundled into the packaged application. It SHALL NOT load React, Ant Design, Ant Design X, or chat assets from a CDN or remote URL.
+The Copilot chat SHALL be built locally by the `ui` package with Vite and bundled into the packaged application. It SHALL NOT load React, Ant Design, Ant Design X, or chat assets from a CDN or remote URL.
 
 #### Scenario: Packaged launch
 - **WHEN** the packaged app opens the chrome renderer
-- **THEN** the Copilot bundle and styles SHALL load from the app bundle
+- **THEN** the chat bundle and styles SHALL load from the application bundle
 - **AND** chat SHALL remain usable offline
 
 #### Scenario: Build outputs
 - **WHEN** the desktop build runs
-- **THEN** it SHALL produce the Copilot island bundle and stylesheet in the packaged renderer assets
+- **THEN** the `ui` build SHALL produce the chat bundle and styles alongside the other desktop UI assets under the packaged renderer output
 - **AND** electron-builder SHALL include those outputs
 
 ### Requirement: Existing Copilot state ownership

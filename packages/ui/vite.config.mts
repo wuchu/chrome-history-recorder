@@ -1,0 +1,59 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
+import { defineConfig, type Plugin } from 'vite';
+
+const rootDir = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * In development the Vite React preamble is injected as an inline module
+ * script, and HMR needs a WebSocket back to the dev server. Relax those two
+ * directives only while serving; the committed HTML keeps the production CSP.
+ */
+function devCspPlugin(): Plugin {
+  return {
+    name: 'desktop-ui-dev-csp',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html, context) {
+        if (!context.server) return html;
+        return html
+          .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+          .replace(
+            "connect-src 'self'",
+            "connect-src 'self' ws://127.0.0.1:5173 ws://localhost:5173"
+          );
+      },
+    },
+  };
+}
+
+export default defineConfig(({ command }) => ({
+  root: rootDir,
+  base: command === 'build' ? './' : '/',
+  plugins: [react(), devCspPlugin()],
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+  },
+  build: {
+    outDir: path.resolve(rootDir, '..', 'desktop', 'renderer', 'ui'),
+    emptyOutDir: true,
+    target: 'es2022',
+    sourcemap: true,
+    rollupOptions: {
+      input: {
+        shell: path.resolve(rootDir, 'pages/index.html'),
+        library: path.resolve(rootDir, 'pages/library.html'),
+        downloads: path.resolve(rootDir, 'pages/downloads.html'),
+        tags: path.resolve(rootDir, 'pages/tags.html'),
+        tasks: path.resolve(rootDir, 'pages/tasks.html'),
+        settings: path.resolve(rootDir, 'pages/desktop-settings.html'),
+        capture: path.resolve(rootDir, 'pages/capture.html'),
+        start: path.resolve(rootDir, 'pages/static/start.html'),
+        error: path.resolve(rootDir, 'pages/static/error.html'),
+      },
+    },
+  },
+}));

@@ -28,7 +28,8 @@ test/                    layout, IPC, run store, manager, and Pi host tests
 ```bash
 pnpm --filter desktop build          # tsc + Vite Copilot bundle
 pnpm --filter desktop build:renderer # only the React chat island
-pnpm --filter desktop check:renderer # verify the bundle/fallback wiring
+pnpm --filter desktop check:renderer # verify the UI bundle and page wiring
+pnpm --filter desktop check:console-acceptance # CDP acceptance: library, tags, tasks, settings, theme
 pnpm --filter desktop start
 # with remote debugging for inspection
 pnpm --filter desktop start:debug
@@ -90,19 +91,20 @@ The desktop app starts `packages/app` in an Electron `utilityProcess`:
 `BackendClient` offers RPC correlation, events, uploads, health, and file/thumbnail
 URLs. The cockpit shows backend status and events.
 
-The full Options React console is reused without rewriting components:
+The desktop console is owned by `packages/ui` and loaded as trusted section
+pages:
 
-- `options://local/options.html` serves `packages/extension/.wxt/chrome-mv3`
-  (Vite's root-absolute asset paths need a real scheme).
-- `options-preload.ts` installs a `chrome.*` shim (runtime messaging, storage,
-  downloads) and routes messages to `BackendClient`.
-- The console is embedded as a trusted navigation **section**, not a BrowserWindow: `contextIsolation: false`,
-  `nodeIntegration: false`, and navigation is restricted to `options://`.
-- In embed mode (`__DESKTOP_EMBED__`) the console hides its own left menu — the global
-  navigation rail is the sole navigation — and the 媒体库/设置 sections render full-bleed.
-- Build the extension before opening it: `pnpm --filter extension build`.
-- When the extension build is missing, the section falls back to a local trusted page
-  (`library.html` / `desktop-settings.html`).
+- `library.html` (媒体库), `tags.html` (标签), `tasks.html` (任务), and
+  `desktop-settings.html` (设置) are emitted by the `ui` Vite build.
+- Every section uses the main preload (`preload.js`) with `contextIsolation:
+true` and `nodeIntegration: false`.
+- Console code reads and writes through `window.desktop` (`backendRequest`,
+  `onBackendEvent`, `captureGetState`, `download`) and persists local
+  preferences in `localStorage`.
+- The desktop host no longer registers an `options://` scheme or installs a
+  `chrome.*` shim, and it does not load the extension build output for UI.
+- The Chrome extension keeps its own Options implementation; `ui` and
+  `extension` do not import each other.
 
 Native ABI check:
 
@@ -611,13 +613,14 @@ packaged-app smoke launch.
 
 ### Global navigation and sections
 
-- 左侧全局导航 rail:首页 / 媒体库 / 下载 / 设置,可折叠(56px ↔ 200px),是唯一的应用级导航。折叠状态与当前分区持久化。
+- 左侧全局导航 rail:首页 / 媒体库 / 下载 / 标签 / 任务 / 设置,可折叠(56px ↔ 200px),是唯一的应用级导航。折叠状态与当前分区持久化。
 - **首页** 是唯一的浏览器:page-tab strip、地址栏、active page 视图和底部 Capture 面板;浏览器标签只用于浏览外部网页。
-- 媒体库 / 下载 / 设置 是 singleton **section view**,不再是 tab strip 里的 app tab;切换时 detach 不销毁,重复进入复用已有视图。
+- 媒体库 / 下载 / 标签 / 任务 / 设置 是 singleton **section view**,不再是 tab strip 里的 app tab;切换时 detach 不销毁,重复进入复用已有视图。
 - **媒体库** 渲染真实的瀑布流网格(`MediaLibrary` / `VirtualMasonryGrid`),全宽铺满,不显示控制台外壳或它自己的左导航。
 - **设置** 把 AI 设置与桌面设置合并到一页(会话/登录、开机启动、重启后端 + Ollama/视频捕获/外观/工作区/高级诊断)。
 - app-tab 概念已移除:不参与 AI 工具、捕获目标或浏览器会话恢复;地址栏在非首页分区不显示。
-- Chat 是全局右栏,固定右上角按钮切换,在所有分区可用;底部 Capture 面板仅在首页显示(切换到分区时后台捕获不中断)。
+- 窗口使用 macOS 自定义标题栏(`titleBarStyle: hiddenInset`):顶部全宽 title band 左侧预留交通灯,首页标签条、分区标题和 Chat 开关都在 band 内;rail 与 Chat 从 band 下沿开始,原生全屏时交通灯预留区收起。
+- Chat 是全局右栏,由 title band 尾部按钮切换,在所有分区可用;底部 Capture 面板仅在首页显示(切换到分区时后台捕获不中断)。
 - 原生保存/文件对话框和 detached DevTools 仍是 OS/开发例外。
 
 ### Global browser copilot (current)
@@ -658,7 +661,7 @@ The fixed Agent tab has been removed. The right sidebar is now a global chat:
 - [x] CDP capture host, one-shot capture, and session store
 - [x] MSE audio/video pairing + FFmpeg mux
 - [x] backend integration (utilityProcess, VFS upload, events)
-- [x] full Options React UI reuse in a trusted window
+- [x] desktop-owned console UI in trusted section views
 - [x] shared session UI: page/agent switch, shared/isolated profiles, clear login
 - [x] diagnostics redaction for URLs, cookies, and credentials
 - [x] P6.0 Pi harness spike (built-ins disabled, custom tools, sessions)

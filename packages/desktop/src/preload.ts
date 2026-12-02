@@ -10,6 +10,7 @@ import {
   type CopilotAction,
   type CopilotState,
   type ConfirmRequestState,
+  type IpcResult,
   type PanelState,
   type AgentRunDetailResult,
   type AgentRunEvent,
@@ -33,6 +34,7 @@ import {
   type SectionState,
   type TabActionResult,
   type TabsState,
+  type WindowChromeState,
 } from './ipc/contract';
 
 const api = {
@@ -120,6 +122,8 @@ const api = {
     ipcRenderer.invoke(IPC.sectionActivate, { section }) as Promise<SectionActionResult>,
   navSetCollapsed: (collapsed: boolean) =>
     ipcRenderer.invoke(IPC.navSetCollapsed, collapsed) as Promise<SectionActionResult>,
+  getWindowChrome: () => ipcRenderer.invoke(IPC.windowGetChrome) as Promise<WindowChromeState>,
+  toggleWindowZoom: () => ipcRenderer.invoke(IPC.windowToggleZoom) as Promise<IpcResult>,
   copilotGetState: () => ipcRenderer.invoke(IPC.copilotGetState) as Promise<CopilotState>,
   copilotSend: (content: string, interrupt = false) =>
     ipcRenderer.invoke(IPC.copilotSend, { content, interrupt }) as Promise<{
@@ -227,6 +231,11 @@ const api = {
     const listener = (_event: unknown, state: SectionState) => callback(state);
     ipcRenderer.on(EVENTS.section, listener);
     return () => ipcRenderer.removeListener(EVENTS.section, listener);
+  },
+  onWindowChrome: (callback: (state: WindowChromeState) => void) => {
+    const listener = (_event: unknown, state: WindowChromeState) => callback(state);
+    ipcRenderer.on(EVENTS.windowChrome, listener);
+    return () => ipcRenderer.removeListener(EVENTS.windowChrome, listener);
   },
   onCopilot: (callback: (state: CopilotState) => void) => {
     const listener = (_event: unknown, state: CopilotState) => callback(state);

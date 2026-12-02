@@ -7,7 +7,6 @@ directories:
 files:
   - dist/**/*
   - renderer/**/*
-  - static/**/*
   - pi-worker/**/*
   - package.json
 extraResources:

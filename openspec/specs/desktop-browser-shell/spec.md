@@ -23,12 +23,13 @@ The desktop application SHALL launch one browser window containing the trusted a
 
 ### Requirement: View composition
 
-The application SHALL compose its window from a trusted chrome view (left navigation rail, top bar, and global chat column), page content views, trusted section views, and a trusted capture overlay view, and SHALL keep only one content view attached at a time.
+The application SHALL compose its window from a trusted chrome view (full-width title band, left navigation rail, Home toolbar, and global chat column), page content views, trusted section views, and a trusted capture overlay view, and SHALL keep only one content view attached at a time.
 
 #### Scenario: Create the standard views
 
 - **WHEN** the browser window is created
 - **THEN** the application SHALL create a trusted chrome view using the application UI partition
+- **AND** the chrome view SHALL render the title band at the window's top edge
 - **AND** it SHALL create at least one page content view using the shared web partition
 - **AND** section views SHALL be created on demand the first time a navigation destination is opened, using the trusted app partition
 - **AND** the capture overlay view SHALL be created on demand using the trusted application UI partition
@@ -130,7 +131,7 @@ The application SHALL support detaching and reattaching page and section views w
 
 ### Requirement: Collapsible side and bottom panels
 
-The application SHALL provide a global right Chat panel whose visibility is controlled by a fixed top-right control, and a bottom Capture panel that exists only within Home and is controlled from Home's toolbar. The Chat panel SHALL resize the content view, the Capture panel SHALL overlay the Home content view without resizing it, and the Chat and rail state SHALL persist across restarts.
+The application SHALL provide a global right Chat panel whose visibility is controlled by a Chat toggle rendered at the trailing edge of the title band, and a bottom Capture panel that exists only within Home and is controlled from Home's toolbar. The Chat panel SHALL start below the title band and SHALL resize the content view, the Capture panel SHALL overlay the Home content view without resizing it, and the Chat and rail state SHALL persist across restarts.
 
 #### Scenario: Default layout
 - **WHEN** the application starts
@@ -138,7 +139,7 @@ The application SHALL provide a global right Chat panel whose visibility is cont
 - **AND** the bottom Capture panel SHALL be collapsed
 
 #### Scenario: Toggle the Chat panel
-- **WHEN** the user activates the Chat toggle in the fixed top-right control while any destination is active
+- **WHEN** the user activates the Chat toggle in the title band while any destination is active
 - **THEN** the right panel SHALL collapse or expand
 - **AND** the content region of the active destination SHALL expand/contract without overlapping the panel
 

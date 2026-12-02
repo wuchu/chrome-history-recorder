@@ -5,12 +5,19 @@ import {
   NAV_WIDTH_COLLAPSED,
   NAV_WIDTH_EXPANDED,
   SECTION_HEADER_HEIGHT,
+  TITLEBAR_HEIGHT,
   TOOLBAR_HEIGHT,
+  TRAFFIC_LIGHT_RESERVE_WIDTH,
   computeCaptureOverlay,
   computeLayout,
 } from '../src/window/layout';
 
 describe('computeLayout', () => {
+  it('keeps the Home chrome budget at the title band plus address row', () => {
+    expect(TOOLBAR_HEIGHT).toBe(TITLEBAR_HEIGHT + 52);
+    expect(TRAFFIC_LIGHT_RESERVE_WIDTH).toBeGreaterThanOrEqual(80);
+  });
+
   it('lays out Home beside the collapsed rail and chat column', () => {
     const result = computeLayout({ width: 1280, height: 860 });
 
@@ -33,15 +40,16 @@ describe('computeLayout', () => {
     expect(result.content.width).toBe(1280 - NAV_WIDTH_EXPANDED - CHAT_WIDTH);
   });
 
-  it('uses the slim header height for non-Home sections', () => {
+  it('uses the title band height for non-Home sections', () => {
     const result = computeLayout(
       { width: 1280, height: 860 },
       { section: 'library', navCollapsed: true, chatOpen: true }
     );
     expect(result.section).toBe('library');
-    expect(result.contentTop).toBe(SECTION_HEADER_HEIGHT);
-    expect(result.content.y).toBe(SECTION_HEADER_HEIGHT);
-    expect(result.content.height).toBe(860 - SECTION_HEADER_HEIGHT);
+    expect(SECTION_HEADER_HEIGHT).toBe(TITLEBAR_HEIGHT);
+    expect(result.contentTop).toBe(TITLEBAR_HEIGHT);
+    expect(result.content.y).toBe(TITLEBAR_HEIGHT);
+    expect(result.content.height).toBe(860 - TITLEBAR_HEIGHT);
   });
 
   it('expands content when the chat column is closed', () => {

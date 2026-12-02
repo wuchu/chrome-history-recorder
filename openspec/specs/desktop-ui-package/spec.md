@@ -1,0 +1,139 @@
+# desktop-ui-package Specification
+
+## Purpose
+
+Defines the `ui` workspace package as the sole home of desktop UI documents, React/TypeScript front-end code, components, and styles, and the build and packaging contract that delivers those documents to the Electron desktop host.
+
+## Requirements
+
+### Requirement: UI package owns all desktop UI documents
+
+The repository SHALL provide a workspace package `ui` that is the sole source of desktop UI HTML, front-end code, components, and styles. No hand-written desktop UI document SHALL remain under `packages/desktop`.
+
+#### Scenario: UI document inventory
+- **WHEN** developers inspect `packages/ui/pages/`
+- **THEN** it SHALL contain the trusted shell, library, downloads, tags, tasks, settings, and capture entry documents
+- **AND** it SHALL contain the start and error static documents
+- **AND** `packages/desktop` SHALL NOT contain hand-written `.html`, renderer `.js`, or renderer `.css` UI sources after migration completes
+
+#### Scenario: Electron loads UI outputs
+- **WHEN** the desktop main process loads the trusted shell, a section, the capture panel, or a static page
+- **THEN** it SHALL load the HTML emitted by the `ui` package build
+- **AND** the loaded document SHALL reference UI assets with relative paths
+- **AND** it SHALL NOT load a document from the extension build output for any section
+- **AND** it SHALL NOT register or navigate to an `options://` URL
+
+### Requirement: React and TypeScript UI stack
+
+The `ui` package SHALL implement desktop UI with React 18, TypeScript, and Ant Design, compiled by Vite.
+
+#### Scenario: Source conventions
+- **WHEN** developers inspect `packages/ui/src/`
+- **THEN** UI modules SHALL be `.ts`/`.tsx` files with React components
+- **AND** the package SHALL compile with TypeScript strict mode
+- **AND** it SHALL NOT contain frameworkless DOM page controllers written in plain JavaScript
+
+#### Scenario: Ant Design theming
+- **WHEN** a trusted page renders Ant Design components
+- **THEN** the page SHALL provide a dark Ant Design theme consistent with the existing chrome palette
+- **AND** it SHALL load Ant Design and React from the local application bundle rather than a CDN
+
+### Requirement: Typed desktop bridge
+
+The UI package SHALL consume the desktop preload API through TypeScript types and SHALL NOT depend on Electron APIs directly.
+
+#### Scenario: Bridge consumption
+- **WHEN** UI code calls the desktop bridge
+- **THEN** the call SHALL be typed against the shared IPC contract
+- **AND** the UI package SHALL NOT import `electron`
+- **AND** it SHALL NOT re-declare IPC payload types that already exist in the contract
+
+#### Scenario: Preload conformance
+- **WHEN** the desktop preload objects are checked against the UI bridge interface
+- **THEN** the preload implementation SHALL satisfy that interface in a type-level test
+- **AND** a mismatch SHALL fail the test suite
+
+### Requirement: Multi-page build and packaging
+
+The `ui` package SHALL produce all desktop UI documents and assets in one Vite multi-page build whose output is consumed by electron-builder without custom external path mapping.
+
+#### Scenario: Build invocation
+- **WHEN** a developer runs the desktop build
+- **THEN** the `ui` package SHALL build before the Electron main process build
+- **AND** a failed UI build SHALL fail the desktop build
+- **AND** the output SHALL be written under `packages/desktop/renderer/ui/`
+
+#### Scenario: Packaged application
+- **WHEN** the packaged application starts
+- **THEN** every desktop UI page SHALL load from the application bundle
+- **AND** electron-builder SHALL include the UI HTML and assets through its existing renderer rule
+
+#### Scenario: Relative assets
+- **WHEN** a built UI document is opened from `file://`
+- **THEN** its script and stylesheet references SHALL be relative
+- **AND** the trusted pages' CSP SHALL allow the inline styles required by Ant Design while keeping scripts restricted to local sources
+
+### Requirement: Behavior parity during migration
+
+Each migrated desktop page SHALL preserve its existing user-visible behavior and IPC interactions until a later change explicitly alters them.
+
+#### Scenario: Migrated page
+- **WHEN** a page is migrated to the `ui` package
+- **THEN** its navigation, IPC calls, event subscriptions, and visible controls SHALL remain equivalent
+- **AND** the relevant Electron check script SHALL pass against the migrated page
+
+#### Scenario: Incremental rollback
+- **WHEN** a migrated page fails verification
+- **THEN** the desktop main process SHALL be able to point back to the previous page implementation
+- **AND** no other page SHALL require a rollback
+
+### Requirement: Development hot reload
+
+The `ui` package SHALL support a development mode in which a local Vite dev server serves the UI pages and the Electron host loads them over HTTP, enabling React Fast Refresh and hot module replacement without rebuilding static assets.
+
+#### Scenario: Development launch
+- **WHEN** a developer starts the UI dev server and launches the desktop host in development mode
+- **THEN** the Electron host SHALL load UI pages from the configured local dev server origin
+- **AND** editing a React component SHALL update the running page without a full application restart
+- **AND** main-process and preload changes MAY still require a rebuild and restart
+
+#### Scenario: Desktop host without hot reload
+- **WHEN** the desktop host runs without the development switch
+- **THEN** it SHALL load UI pages from the bundled `file://` output as before
+- **AND** it SHALL NOT require an external dev server to start
+
+#### Scenario: Production isolation
+- **WHEN** the application is packaged or the development switch is absent
+- **THEN** the dev server URL SHALL be ignored
+- **AND** the packaged UI artifacts SHALL reference only relative local assets
+
+#### Scenario: Development CSP
+- **WHEN** a trusted UI page is loaded from the dev server
+- **THEN** its CSP SHALL allow the HMR WebSocket connection to the dev server origin
+- **AND** scripts SHALL remain restricted to local sources with no remote code loading
+- **AND** non-trusted static pages SHALL remain on the stricter production CSP
+
+#### Scenario: Dev server unavailable
+- **WHEN** the development switch is set but the dev server is not reachable
+- **THEN** the desktop host SHALL surface a visible error instead of a blank window
+- **AND** it SHALL NOT silently fall back to stale bundled assets
+
+### Requirement: UI package boundary
+
+The Electron preload implementations and main-process orchestration SHALL remain in `packages/desktop`, while the `ui` package owns the browser-side rendering layer. All section views SHALL use the main desktop preload; the embedded `chrome.*` shim and the Options-specific preload SHALL NOT exist.
+
+#### Scenario: Preload ownership
+- **WHEN** developers inspect `packages/desktop/src/preload.ts`
+- **THEN** it SHALL remain the implementation of the desktop bridge used by the shell, capture panel, and every section view
+- **AND** `packages/desktop/src` SHALL NOT contain an Options-specific preload, message router, or `chrome.*` shim
+- **AND** the `ui` package SHALL NOT contain a `chrome.*` shim
+
+#### Scenario: Main-process ownership
+- **WHEN** developers inspect `packages/desktop/src`
+- **THEN** it SHALL continue to own window and view composition, backend lifecycle, capture host, agent runtime, and the `media://` protocol
+- **AND** the `ui` package SHALL NOT contain main-process logic
+
+#### Scenario: Package isolation
+- **WHEN** developers inspect workspace dependencies and imports
+- **THEN** `packages/ui` SHALL NOT depend on or import the `extension` package
+- **AND** `packages/extension` SHALL NOT depend on or import the `ui` package

@@ -11,6 +11,7 @@ import {
   isTerminalRunStatus,
   type AgentRun,
   type AgentRunCounts,
+  type AgentRunEvent,
   type AgentRunEventRecord,
   type AgentRunLimit,
   type AgentRunLimits,
@@ -19,6 +20,8 @@ import {
   type ListAgentRunsOptions,
   type UpdateAgentStepInput,
 } from './types';
+
+export type { AgentRunEvent } from './types';
 
 export type AgentRunDriverOperation = 'start' | 'pause' | 'resume' | 'stop' | 'takeover';
 
@@ -38,19 +41,6 @@ export interface AgentRunScheduler {
   setTimeout(callback: () => void | Promise<void>, delayMs: number): unknown;
   clearTimeout(handle: unknown): void;
 }
-
-export type AgentRunEvent =
-  | { type: 'run-started'; run: AgentRun }
-  | { type: 'run-paused'; run: AgentRun }
-  | { type: 'run-resumed'; run: AgentRun }
-  | { type: 'run-stopped'; run: AgentRun }
-  | { type: 'run-completed'; run: AgentRun }
-  | { type: 'run-failed'; run: AgentRun; error: string }
-  | { type: 'run-limit'; run: AgentRun; limit: AgentRunLimit }
-  | { type: 'run-updated'; run: AgentRun }
-  | { type: 'takeover-requested'; run: AgentRun }
-  | { type: 'step-recorded'; run: AgentRun; step: AgentStep }
-  | { type: 'step-updated'; run: AgentRun; step: AgentStep };
 
 export interface StartAgentRunInput {
   goal: string;

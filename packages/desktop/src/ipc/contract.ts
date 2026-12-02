@@ -5,9 +5,8 @@ import type {
   VideoMode,
 } from '../capture/types';
 import type { AgentProfile } from '../session/profiles';
-import type { AgentRun, AgentRunEventRecord, AgentStep } from '../agent/types';
+import type { AgentRun, AgentRunEvent, AgentRunEventRecord, AgentStep } from '../agent/types';
 import type { ChatSnapshot } from '../copilot/types';
-import type { AgentRunEvent } from '../agent/run-manager';
 import type { SectionId } from '../window/layout';
 
 export type { CaptureSessionSnapshot, MediaCandidate, PageScanResult, VideoMode };
@@ -92,6 +91,8 @@ export const IPC = {
   sectionGetState: 'desktop:section-get-state',
   sectionActivate: 'desktop:section-activate',
   navSetCollapsed: 'desktop:nav-set-collapsed',
+  windowGetChrome: 'desktop:window-get-chrome',
+  windowToggleZoom: 'desktop:window-toggle-zoom',
 } as const;
 
 export const EVENTS = {
@@ -116,6 +117,7 @@ export const EVENTS = {
   focusFind: 'desktop:focus-find',
   zoom: 'desktop:zoom',
   section: 'desktop:section',
+  windowChrome: 'desktop:window-chrome',
 } as const;
 
 export interface NavigationState {
@@ -238,6 +240,11 @@ export interface AppPreferences {
 export interface PanelState {
   chatOpen: boolean;
   captureOpen: boolean;
+}
+
+export interface WindowChromeState {
+  fullscreen: boolean;
+  customTitlebar: boolean;
 }
 
 export interface ConfirmRequestState {

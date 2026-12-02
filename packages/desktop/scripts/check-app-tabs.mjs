@@ -35,7 +35,7 @@ async function waitForTarget() {
       const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) =>
         response.json()
       );
-      const target = list.find((entry) => entry.url.endsWith('/renderer/index.html'));
+      const target = list.find((entry) => entry.url.endsWith('/renderer/ui/pages/index.html'));
       if (target) return target;
     } catch {
       // Electron is still starting.
@@ -95,9 +95,13 @@ try {
 
   const settings = await evaluate(`window.desktop.sectionActivate('settings')`);
   const downloads = await evaluate(`window.desktop.sectionActivate('downloads')`);
-  await sleep(500);
+  const tags = await evaluate(`window.desktop.sectionActivate('tags')`);
+  const tasks = await evaluate(`window.desktop.sectionActivate('tasks')`);
+  await sleep(700);
   result.settingsOk = settings.result?.value?.ok === true;
   result.downloadsOk = downloads.result?.value?.ok === true;
+  result.tagsOk = tags.result?.value?.ok === true;
+  result.tasksOk = tasks.result?.value?.ok === true;
 
   const tabs = await evaluate(`window.desktop.tabsGetState()`);
   result.pageTabsOnly = (tabs.result?.value?.tabs ?? []).every(
@@ -123,6 +127,27 @@ try {
   );
   result.targets = targets.map((entry) => entry.url);
 
+  const sectionTargets = targets.filter((entry) =>
+    /\/(library|tags|tasks|desktop-settings|downloads)\.html$/.test(entry.url)
+  );
+  const pageHealth = {};
+  for (const entry of sectionTargets) {
+    try {
+      const page = await connect(entry);
+      const health = await page.evaluate(
+        `({ rootChildren: document.querySelector('#root')?.childElementCount ?? 0, text: (document.body.innerText || '').slice(0, 120) })`
+      );
+      pageHealth[new URL(entry.url).pathname.split('/').pop()] = health.result?.value ?? null;
+      page.ws.close();
+    } catch (error) {
+      pageHealth[entry.url] = { error: String(error) };
+    }
+  }
+  result.pageHealth = pageHealth;
+  result.pagesRendered = Object.values(pageHealth).every(
+    (entry) => entry && typeof entry === 'object' && entry.rootChildren > 0
+  );
+
   result.ok =
     result.initialSection === 'home' &&
     result.libraryOk === true &&
@@ -130,11 +155,16 @@ try {
     result.bodyClassLibrary === true &&
     result.settingsOk === true &&
     result.downloadsOk === true &&
+    result.tagsOk === true &&
+    result.tasksOk === true &&
     result.pageTabsOnly === true &&
     result.panels?.captureOpen === true &&
     result.navigateSwitchesHome === true &&
     result.navigateOk === true &&
-    result.targets.some((url) => url.startsWith('options://local/options.html')) &&
+    result.pagesRendered === true &&
+    result.targets.some((url) => url.endsWith('/library.html')) &&
+    result.targets.some((url) => url.endsWith('/tags.html')) &&
+    result.targets.some((url) => url.endsWith('/tasks.html')) &&
     result.targets.some((url) => url.endsWith('/downloads.html'));
 
   ws.close();

@@ -15,6 +15,7 @@ export default tseslint.config(
       'packages/desktop/release/**',
       'packages/desktop/build/**',
       'packages/desktop/renderer/dist/**',
+      'packages/desktop/renderer/ui/**',
       'openspec/**',
     ],
   },
@@ -71,6 +72,43 @@ export default tseslint.config(
     files: ['**/*.cjs'],
     rules: {
       '@typescript-eslint/no-require-imports': 'off',
+    },
+  },
+
+  // Package boundary: the desktop UI and the Chrome extension must not share
+  // console code. Each owns its own implementation.
+  {
+    files: ['packages/ui/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['extension', 'extension/*', '**/extension/**'],
+              message:
+                'packages/ui must not import extension code; keep a separate implementation.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['packages/extension/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['ui', 'ui/*', '**/ui/**'],
+              message:
+                'packages/extension must not import ui code; keep a separate implementation.',
+            },
+          ],
+        },
+      ],
     },
   },
 

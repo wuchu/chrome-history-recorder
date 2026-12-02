@@ -10,3 +10,4 @@ packages/desktop/.wxt
 coverage
 
 packages/desktop/renderer/dist
+packages/desktop/renderer/ui

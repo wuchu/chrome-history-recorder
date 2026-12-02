@@ -50,6 +50,7 @@ import {
   type TabActionResult,
   type TabsState,
   type ZoomState,
+  type WindowChromeState,
 } from './ipc/contract';
 import { BrowserTabModel } from './browser/tab-model';
 import { NAV_SECTION_IDS, SECTION_DEFINITIONS, isSectionId } from './browser/app-routes';
@@ -67,7 +68,6 @@ import {
   SHARED_PARTITION,
   type AgentProfile,
 } from './session/profiles';
-import { registerOptionsProtocol } from './options/protocol';
 import { CaptureService } from './capture/capture-service';
 import { FileCaptureSink, VfsCaptureSink } from './capture/sink';
 import { FfmpegMuxer } from './capture/mux';
@@ -115,34 +115,104 @@ import {
 import { installApplicationMenu } from './menu';
 
 const APP_ROOT = path.join(__dirname, '..');
-const RENDERER_HTML = path.join(APP_ROOT, 'renderer', 'index.html');
-const CAPTURE_PANEL_HTML = path.join(APP_ROOT, 'renderer', 'capture.html');
-const LIBRARY_HTML = path.join(APP_ROOT, 'renderer', 'library.html');
-const EXTENSION_OPTIONS_HTML = path.join(
-  APP_ROOT,
-  '..',
-  'extension',
-  '.wxt',
-  'chrome-mv3',
-  'options.html'
-);
-const START_PAGE = path.join(APP_ROOT, 'static', 'start.html');
-const ERROR_PAGE = path.join(APP_ROOT, 'static', 'error.html');
-const BACKEND_WS_PORT = 18765;
-const BACKEND_HTTP_PORT = 18766;
+const UI_DIR = path.join(APP_ROOT, 'renderer', 'ui');
+const UI_PAGES_DIR = path.join(UI_DIR, 'pages');
+const RENDERER_PAGE = 'index.html';
+const CAPTURE_PANEL_PAGE = 'capture.html';
+const START_PAGE = 'static/start.html';
+const ERROR_PAGE = 'static/error.html';
+const BACKEND_WS_PORT = backendPort('CAPTURE_BACKEND_WS_PORT', 18765);
+const BACKEND_HTTP_PORT = backendPort('CAPTURE_BACKEND_HTTP_PORT', 18766);
+const CUSTOM_TITLEBAR = process.platform === 'darwin';
+
+/**
+ * Unpackaged runs may move the backend ports so acceptance checks can start an
+ * isolated backend without colliding with a developer instance. Packaged
+ * builds always use the fixed ports.
+ */
+function backendPort(envKey: string, fallback: number): number {
+  if (app.isPackaged) return fallback;
+  const value = Number.parseInt(process.env[envKey] ?? '', 10);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/**
+ * Development UI server. Only honoured in an unpackaged run with an explicit
+ * environment switch so packaged builds can never depend on a dev server.
+ */
+function uiDevServerUrl(): string | null {
+  if (app.isPackaged) return null;
+  const raw = process.env.CAPTURE_UI_DEV_SERVER?.trim();
+  return raw ? raw.replace(/\/+$/, '') : null;
+}
+
+/** Session restore must not resurrect a dev-server page in a normal run. */
+function isUiDevUrl(url: string): boolean {
+  return /^(?:https?|ws):\/\/(?:127\.0\.0\.1|localhost):5173(?:\/|$)/.test(url);
+}
+
+function uiPageFile(relative: string): string {
+  return path.join(UI_PAGES_DIR, relative);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"]/g,
+    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char
+  );
+}
+
+async function loadDevErrorPage(
+  contents: WebContents,
+  target: string,
+  error: unknown
+): Promise<void> {
+  const html = `<!doctype html><meta charset="utf-8"><title>UI dev server unavailable</title>
+<body style="font:14px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;background:#111;color:#e8e8e8;padding:32px">
+<h1 style="font-size:20px">UI dev server unavailable</h1>
+<p style="color:#9aa0a6">Could not load <code>${escapeHtml(target)}</code>.</p>
+<pre style="white-space:pre-wrap;color:#ff7b72">${escapeHtml(String(error))}</pre>
+<p style="color:#9aa0a6">Start it with <code>pnpm dev:desktop:ui</code> or unset <code>CAPTURE_UI_DEV_SERVER</code>.</p>
+</body>`;
+  await contents
+    .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+    .catch(() => undefined);
+}
+
+function uiPageUrl(relative: string): string {
+  const dev = uiDevServerUrl();
+  if (dev) return `${dev}/pages/${relative}`;
+  return pathToFileURL(uiPageFile(relative)).href;
+}
+
+async function loadUiPage(contents: WebContents, relative: string): Promise<void> {
+  const dev = uiDevServerUrl();
+  if (!dev) {
+    await contents.loadFile(uiPageFile(relative));
+    return;
+  }
+  const target = `${dev}/pages/${relative}`;
+  try {
+    await contents.loadURL(target);
+  } catch (error) {
+    await loadDevErrorPage(contents, target, error);
+    throw error;
+  }
+}
+
+async function loadErrorPage(contents: WebContents, url: string, error: string): Promise<void> {
+  const dev = uiDevServerUrl();
+  if (dev) {
+    const target = new URL(`${dev}/pages/${ERROR_PAGE}`);
+    target.searchParams.set('url', url);
+    target.searchParams.set('error', error);
+    await contents.loadURL(target.href);
+    return;
+  }
+  await contents.loadFile(uiPageFile(ERROR_PAGE), { query: { url, error } });
+}
 
 protocol.registerSchemesAsPrivileged([
-  {
-    scheme: 'options',
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      stream: true,
-      bypassCSP: true,
-      corsEnabled: true,
-    },
-  },
   {
     scheme: 'media',
     privileges: {
@@ -409,6 +479,18 @@ function broadcastToUi(channel: string, payload: unknown): void {
       runtime.view.webContents.send(channel, payload);
     }
   }
+}
+
+function windowChromeState(): WindowChromeState {
+  return {
+    fullscreen: win?.isFullScreen() ?? false,
+    customTitlebar: CUSTOM_TITLEBAR,
+  };
+}
+
+function broadcastWindowChrome(): void {
+  if (!chromeView || chromeView.webContents.isDestroyed()) return;
+  chromeView.webContents.send(EVENTS.windowChrome, windowChromeState());
 }
 
 function copilotState(): CopilotState {
@@ -941,7 +1023,7 @@ function ensureCaptureView(): WebContentsView | null {
   hardenChromeView(view);
   captureView = view;
   captureViewAttached = false;
-  void view.webContents.loadFile(CAPTURE_PANEL_HTML).catch((error) => {
+  void loadUiPage(view.webContents, CAPTURE_PANEL_PAGE).catch((error) => {
     console.warn('[capture-panel] failed to load:', redactText(String(error)));
   });
   return view;
@@ -1079,7 +1161,7 @@ async function showError(tab: TabRuntime, url: string, error: string): Promise<v
     publishTabs();
   }
   try {
-    await tab.view.webContents.loadFile(ERROR_PAGE, { query: { url, error } });
+    await loadErrorPage(tab.view.webContents, url, error);
   } catch {
     // The error page is best-effort; the failed URL stays in the state.
   }
@@ -1479,7 +1561,7 @@ async function recoverTab(tab: TabRuntime, reason: string): Promise<void> {
 
   if (wasActive) {
     attachActiveContent(true);
-    const fallbackTarget = target || START_PAGE;
+    const fallbackTarget = target || uiPageUrl(START_PAGE);
     tab.lastUrl = fallbackTarget;
     publishState({
       view: 'page',
@@ -1491,7 +1573,7 @@ async function recoverTab(tab: TabRuntime, reason: string): Promise<void> {
   } else {
     layout();
     publishTabs();
-    const fallbackTarget = target || START_PAGE;
+    const fallbackTarget = target || uiPageUrl(START_PAGE);
     tab.lastUrl = fallbackTarget;
     if (fallbackTarget) void next.webContents.loadURL(fallbackTarget).catch(() => undefined);
   }
@@ -1611,33 +1693,17 @@ function createTabRuntime(
   return runtime;
 }
 
-function sectionUsesOptions(section: SectionId): boolean {
-  const definition = SECTION_DEFINITIONS[section];
-  return Boolean(definition.optionsHash && fs.existsSync(EXTENSION_OPTIONS_HTML));
-}
-
 function sectionUrl(section: SectionId): string {
-  const definition = SECTION_DEFINITIONS[section];
-  if (definition.optionsHash) {
-    if (sectionUsesOptions(section)) {
-      return `options://local/options.html${definition.optionsHash}`;
-    }
-    return pathToFileURL(
-      section === 'library'
-        ? LIBRARY_HTML
-        : path.join(APP_ROOT, 'renderer', definition.localFile ?? 'downloads.html')
-    ).href;
-  }
-  return pathToFileURL(path.join(APP_ROOT, 'renderer', definition.localFile ?? 'downloads.html'))
-    .href;
+  return uiPageUrl(SECTION_DEFINITIONS[section].localFile ?? 'downloads.html');
 }
 
 function configureSectionView(runtime: SectionViewRuntime): void {
   const contents = runtime.view.webContents;
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', (event, url) => {
-    if (url.startsWith('options://local/options.html')) return;
-    if (url.startsWith(`file://${path.join(APP_ROOT, 'renderer')}`)) return;
+    if (url.startsWith(`file://${UI_DIR}`)) return;
+    const dev = uiDevServerUrl();
+    if (dev && url.startsWith(dev)) return;
     event.preventDefault();
   });
   contents.on('did-finish-load', () => {
@@ -1653,12 +1719,11 @@ function ensureSectionView(section: SectionId): SectionViewRuntime | null {
   const definition = SECTION_DEFINITIONS[section];
   if (!definition.preload) return null;
 
-  const usesOptions = sectionUsesOptions(section);
   const view = new WebContentsView({
     webPreferences: {
       partition: 'persist:ui',
-      preload: path.join(__dirname, usesOptions ? 'options-preload.js' : 'preload.js'),
-      contextIsolation: usesOptions ? definition.contextIsolation : true,
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: definition.contextIsolation,
       nodeIntegration: false,
       sandbox: false,
       webviewTag: false,
@@ -1667,7 +1732,10 @@ function ensureSectionView(section: SectionId): SectionViewRuntime | null {
   const runtime: SectionViewRuntime = { id: section, view, loaded: false };
   sectionRuntime.set(section, runtime);
   configureSectionView(runtime);
-  void view.webContents.loadURL(sectionUrl(section)).catch(() => undefined);
+  const targetUrl = sectionUrl(section);
+  void view.webContents.loadURL(targetUrl).catch((error) => {
+    if (uiDevServerUrl()) void loadDevErrorPage(view.webContents, targetUrl, error);
+  });
   return runtime;
 }
 
@@ -1711,9 +1779,9 @@ async function createPageTab(
 
   try {
     if (target) await navigateTab(tab, target);
-    else await tab.view.webContents.loadFile(START_PAGE);
+    else await loadUiPage(tab.view.webContents, START_PAGE);
   } catch (error) {
-    await showError(tab, target ?? START_PAGE, String(error));
+    await showError(tab, target ?? uiPageUrl(START_PAGE), String(error));
   }
   publishTabs();
   return { ok: true, state: tabState(), info: getSessionInfo() };
@@ -1959,6 +2027,20 @@ function registerIpc(): void {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     if (typeof raw !== 'boolean') return { ok: false, error: 'invalid-value' };
     return setNavCollapsed(raw);
+  });
+
+  ipcMain.handle(IPC.windowGetChrome, (event) => {
+    if (!isTrusted(event)) return { fullscreen: false, customTitlebar: false };
+    return windowChromeState();
+  });
+
+  ipcMain.handle(IPC.windowToggleZoom, (event) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!win) return { ok: false, error: 'window-unavailable' };
+    if (win.isFullScreen()) return { ok: false, error: 'fullscreen' };
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return { ok: true };
   });
 
   ipcMain.handle(IPC.download, async (event, raw: unknown) => {
@@ -2488,7 +2570,18 @@ function registerIpc(): void {
 }
 
 async function createWindow(): Promise<void> {
-  win = new BaseWindow({ width: 1280, height: 860, title: 'Capture Browser' });
+  win = new BaseWindow({
+    width: 1280,
+    height: 860,
+    title: 'Capture Browser',
+    backgroundColor: '#181818',
+    ...(CUSTOM_TITLEBAR
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: { x: 16, y: 16 },
+        }
+      : {}),
+  });
 
   chromeView = new WebContentsView({
     webPreferences: {
@@ -2501,6 +2594,7 @@ async function createWindow(): Promise<void> {
     },
   });
   win.contentView.addChildView(chromeView);
+  chromeView.webContents.on('did-finish-load', broadcastWindowChrome);
   installDownloadHandler(session.fromPartition(SHARED_PARTITION));
   installPermissionHandler(session.fromPartition(SHARED_PARTITION));
 
@@ -2512,8 +2606,12 @@ async function createWindow(): Promise<void> {
   agentPartition = SHARED_PARTITION;
 
   const restoredPages = [firstPage];
+  const restoredUrls =
+    restored && uiDevServerUrl() === null
+      ? restored.pages.filter((url) => !isUiDevUrl(url))
+      : (restored?.pages ?? []);
   if (restored) {
-    for (const url of restored.pages.slice(1)) {
+    for (const url of restoredUrls.slice(1)) {
       const tab = createTabRuntime(SHARED_PARTITION, true);
       restoredPages.push(tab);
       void tab.view.webContents.loadURL(url).catch(() => undefined);
@@ -2554,6 +2652,8 @@ async function createWindow(): Promise<void> {
   attachActiveContent(false);
 
   win.on('resize', layout);
+  win.on('enter-full-screen', broadcastWindowChrome);
+  win.on('leave-full-screen', broadcastWindowChrome);
   win.on('close', () => {
     saveBrowserSessionNow();
   });
@@ -2581,11 +2681,11 @@ async function createWindow(): Promise<void> {
     tabRuntime.clear();
   });
 
-  await chromeView.webContents.loadFile(RENDERER_HTML);
-  if (restored?.pages[0]) {
-    await firstPage.view.webContents.loadURL(restored.pages[0]).catch(() => undefined);
+  await loadUiPage(chromeView.webContents, RENDERER_PAGE);
+  if (restoredUrls[0]) {
+    await firstPage.view.webContents.loadURL(restoredUrls[0]).catch(() => undefined);
   } else {
-    await firstPage.view.webContents.loadFile(START_PAGE);
+    await loadUiPage(firstPage.view.webContents, START_PAGE);
   }
 
   if (activeSection !== 'home') {
@@ -2955,11 +3055,6 @@ if (!app.requestSingleInstanceLock()) {
     }
     hardenWebSession('persist:web');
     applyBrowserIdentity(session.fromPartition('persist:web'));
-    registerOptionsProtocol(
-      session.fromPartition('persist:ui'),
-      path.dirname(EXTENSION_OPTIONS_HTML)
-    );
-
     backendManager = new BackendManager({
       wsPort: BACKEND_WS_PORT,
       httpPort: BACKEND_HTTP_PORT,

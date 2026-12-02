@@ -39,3 +39,4 @@ packages/desktop/release/
 packages/desktop/build/backend/
 
 packages/desktop/renderer/dist/
+packages/desktop/renderer/ui/

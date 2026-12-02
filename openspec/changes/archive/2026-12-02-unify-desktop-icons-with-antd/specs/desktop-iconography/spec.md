@@ -1,0 +1,77 @@
+## ADDED Requirements
+
+### Requirement: Desktop navigation uses Ant Design icons
+
+The desktop UI SHALL render navigation affordances with `@ant-design/icons` components instead of emoji or Unicode glyph substitutes.
+
+#### Scenario: Navigation rail icons
+
+- **WHEN** the left navigation rail renders
+- **THEN** each destination SHALL show an Ant Design icon: `HomeOutlined` (首页), `PictureOutlined` (媒体库), `DownloadOutlined` (下载), `TagsOutlined` (标签), `ThunderboltOutlined` (任务), and `SettingOutlined` (设置)
+- **AND** the collapse/expand control SHALL use `MenuFoldOutlined` / `MenuUnfoldOutlined`
+
+#### Scenario: Home tab strip icons
+
+- **WHEN** the Home tab strip renders
+- **THEN** the new-tab button SHALL use `PlusOutlined`
+- **AND** each closable tab SHALL use `CloseOutlined`
+- **AND** an agent-owned tab SHALL show a `RobotOutlined` marker
+
+### Requirement: Desktop action buttons use Ant Design icons
+
+The desktop UI SHALL replace existing emoji or Unicode glyphs in action buttons with matching `@ant-design/icons` components while preserving button behavior and hit areas.
+
+#### Scenario: Browser toolbar icons
+
+- **WHEN** the Home toolbar renders
+- **THEN** back and forward SHALL use `ArrowLeftOutlined` and `ArrowRightOutlined`
+- **AND** reload and stop SHALL use `ReloadOutlined` and `StopOutlined` according to loading state
+- **AND** find previous, next, and close SHALL use `UpOutlined`, `DownOutlined`, and `CloseOutlined`
+- **AND** zoom out and zoom in SHALL use `ZoomOutOutlined` and `ZoomInOutlined`
+- **AND** the capture toggle SHALL use `VideoCameraOutlined`
+- **AND** the global chat toggle SHALL use `MessageOutlined`
+
+#### Scenario: Media action icons
+
+- **WHEN** media detail, masonry item, or media search chip controls render
+- **THEN** previous, next, favorite, download, more, delete, and close SHALL use the corresponding Ant Design icons
+- **AND** selection and starred overlays SHALL use `CheckOutlined` and `StarFilled`
+
+### Requirement: Icon rendering follows the theme and stays aligned
+
+Ant Design icons SHALL inherit the surrounding text color and remain centered within their existing button hit areas.
+
+#### Scenario: State color changes
+
+- **WHEN** a navigation item becomes active, a button is hovered, or an error style applies
+- **THEN** the icon SHALL inherit the same color as the surrounding control
+
+#### Scenario: Layout dimensions preserved
+
+- **WHEN** an emoji or glyph is replaced by an Ant Design icon
+- **THEN** the navigation rail, tab strip, toolbar rows, and media control hit areas SHALL keep their existing dimensions
+
+### Requirement: Icon-only controls remain accessible
+
+Decorative icons SHALL be hidden from assistive technology, and every icon-only button SHALL expose an accessible name.
+
+#### Scenario: Decorative icons
+
+- **WHEN** an icon accompanies a visible label or a button that already has an accessible name
+- **THEN** the icon SHALL be hidden with `aria-hidden`
+
+#### Scenario: Icon-only buttons
+
+- **WHEN** a button contains only an icon
+- **THEN** the button SHALL expose an `aria-label` or equivalent accessible name
+- **AND** its existing `title` tooltip SHALL be preserved
+
+### Requirement: Non-icon emoji content is preserved
+
+Emoji used as user-visible content or data SHALL NOT be converted to icons as part of this change.
+
+#### Scenario: Tag and suggestion emoji
+
+- **WHEN** tag labels, the pinned marker, or media-search suggestion prefixes render
+- **THEN** their existing emoji SHALL be preserved
+- **AND** placeholder hints and the zoom reset percentage SHALL remain text

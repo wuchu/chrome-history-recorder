@@ -2,9 +2,12 @@
 
 ## Project Structure & Module Organization
 
-`browser-media-recorder` is a pnpm workspace defined in `pnpm-workspace.yaml`. Four packages live under `packages/`:
+`browser-media-recorder` is a pnpm workspace defined in `pnpm-workspace.yaml`. Five packages live under `packages/`:
 
-- `packages/extension` — WXT + React Chrome extension (thin UX layer). Source under `src/`, split into `entrypoints/` (`background`, `sidepanel`, `options`, `offscreen`), reusable `background/` capture services, `shared/` types. Build artifacts land in `.wxt/` (gitignored).
+- `packages/ui` — Desktop UI package (React + TypeScript + Ant Design). Owns every desktop HTML entry (`pages/`), the console sections (library, tags, tasks, settings), shell/capture/chat components, typed preload bridge, and styles. Built by Vite into `packages/desktop/renderer/ui/` (gitignored); `pnpm dev:ui` serves it for Fast Refresh. `ui` and `extension` must not import each other's code; each owns its own console implementation.
+- `packages/desktop` — Electron host: main process, window/view composition, preload bridges, backend lifecycle, capture host, agent runtime, and packaging. Contains no hand-written UI sources.
+
+- `packages/extension` — WXT + React Chrome extension (thin UX layer). Source under `src/`, split into `entrypoints/` (`background`, `sidepanel`, `options`, `offscreen`), reusable `background/` capture services, `shared/` types. Build artifacts land in `.wxt/` (gitignored). Its Options page is independent of the desktop `ui` console; the desktop host does not load its build output.
 - `packages/vfs` — Storage library and transport (formerly `vfs-service`). Exposes `VFSAPI`, SQLite/blob storage, thumbnails, and the WebSocket + HTTP servers. Code in `src/` (library entry `src/lib.ts`), tests in `test/`, build output in `dist/`, templates in `templates/`.
 - `packages/ai` — Ollama vision classification, renaming, translation, health checks, and model listing. Depends on the `vfs` API type only; media is injected through a `MediaReader`.
 - `packages/app` — Long-running composition root: bootstrap, task scheduler, configuration store, event bus, and transport startup. This is the process `pnpm dev` runs. The extension talks to it over WebSocket/HTTP.
@@ -16,9 +19,11 @@ Specifications and proposed changes live in `openspec/` (driven by the OpenSpec 
 Run from the repo root unless noted.
 
 - `pnpm dev` — Concurrently starts the `app` backend and the extension dev build (auto-launches Chromium).
+- `pnpm dev:desktop:ui` — Starts the `ui` Vite dev server and launches Electron against it (UI Fast Refresh; main-process edits still need a rebuild/restart).
 - `pnpm dev:no-browser` — Same as above without launching Chromium.
 - `pnpm dev:extension` / `pnpm dev:app` / `pnpm dev:vfs` — Run a single package in dev mode.
-- `pnpm build` — Builds `vfs` → `ai` → `app` → extension (`packages/extension/.wxt/chrome-mv3`).
+- `pnpm build:ui` / `pnpm --filter ui dev` — Build the desktop UI once / run its Vite dev server.
+- `pnpm build` — Builds `vfs` → `ai` → `app` → `ui` → `desktop` → extension (`packages/extension/.wxt/chrome-mv3`).
 - `pnpm zip` — Packages the built extension for distribution.
 - `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` — Vitest suites.
 - `pnpm lint` / `pnpm lint:fix` — ESLint over the workspace.

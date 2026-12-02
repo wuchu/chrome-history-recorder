@@ -16,6 +16,7 @@
 ```
 ┌──────────────────── Electron BaseWindow ────────────────────┐
 │ chromeView（trusted renderer，覆盖全窗口）                   │
+│   title band（交通灯预留 + 标签/分区标题 + Chat 开关）        │
 │   left navigation rail · top bar/地址栏 · global Chat · modal│
 ├────────┬──────────────────────────────────┬─────────────────┤
 │ 导航   │ 首页: page WebContentsView ×N    │ global Chat     │
@@ -39,9 +40,11 @@
 
 关键决策：
 
-- **单窗口 + 全局导航**：左侧 rail 是唯一的应用级导航（首页/媒体库/下载/设置）。`BrowserTabModel` 只管理 page tabs；媒体库/下载/设置是 singleton section views，不再创建 BrowserWindow 或 tab-strip app tab；只挂载 active 的 `WebContentsView`。
+- **UI 独立成包**：所有桌面 UI HTML、React/TypeScript 组件与样式位于 `packages/ui`，由 Vite 多页构建到 `packages/desktop/renderer/ui/`；`packages/desktop` 只保留主进程与 preload。开发期 `dev:desktop:ui` 让 Electron 加载本地 Vite dev server，获得 Fast Refresh；打包运行只加载 `file://` 产物。
+- **单窗口 + 全局导航**：左侧 rail 是唯一的应用级导航（首页/媒体库/下载/标签/任务/设置）。`BrowserTabModel` 只管理 page tabs；媒体库/下载/设置是 singleton section views，不再创建 BrowserWindow 或 tab-strip app tab；只挂载 active 的 `WebContentsView`。
+- **自定义标题栏**：macOS 窗口使用 `titleBarStyle: 'hiddenInset'` 保留原生交通灯；顶部 44px 全宽 title band 左侧预留 80px 交通灯区，Home 标签条、非 Home 分区标题和 Chat 开关都在 band 内。rail、Chat 列与内容区从 band 下沿开始，全屏时预留区收起。
 - **首页拥有浏览器**：page-tab strip、地址栏、active page 视图和底部 Capture 面板只在首页出现；浏览器标签仅用于浏览外部网页。
-- **可折叠 rail + 全局 Chat**：rail 可折叠（56px ↔ 200px）；右侧 Chat 是全局栏，固定右上角开关，跨分区可用；底部 Capture 面板仅首页显示，切换分区时后台捕获不中断。
+- **可折叠 rail + 全局 Chat**：rail 可折叠（56px ↔ 200px）；右侧 Chat 是全局栏，由 title band 尾部开关控制，跨分区可用；底部 Capture 面板仅首页显示，切换分区时后台捕获不中断。
 - **共享登录**：AI 默认操作 active tab 的 `persist:web`；独立运行使用 AI-owned 隔离标签并清理分区。
 - **全局 Copilot**：右侧聊天面板全局控制；`CopilotManager` 将消息转成 turn/run，工具步骤以卡片展示；支持排队、中断并发送、暂停/恢复/接管/停止。
 - **Agent 工具**：默认操作 active page tab，支持 tabId；section views 对 AI 不可见，用户标签关闭需确认；仅导航/观察/媒体，不含 click/type/JS。
@@ -78,6 +81,14 @@ Chrome Media Recorder 使用 **四层**架构：薄 extension UX 层、长驻 ap
 ```
 
 ## 组件职责
+
+### 0. UI（`packages/ui`）
+
+- **职责**：桌面渲染层的唯一来源——信任壳、媒体库/标签/任务/下载/设置分区页、捕获面板、Copilot 聊天、静态 start/error 页，以及 typed preload bridge。桌面控制台（含媒体库与 AI 设置）完全由 `ui` 实现，不加载扩展 Options 构建产物。
+- **技术**：React 18、TypeScript、Ant Design、Vite 多页构建；信任页允许 antd 的 CSS-in-JS 内联样式，脚本仍限制为本地来源。
+- **边界**：不 import `electron`；preload 实现（`packages/desktop/src/preload.ts`）仍留在 desktop，所有分区页只消费 `window.desktop`。`ui` 与 `extension` 互不 import，各自维护控制台实现。
+- **产物**：`packages/desktop/renderer/ui/pages/*.html` + `assets/*`，由 electron-builder 的 `renderer/**/*` 规则打进应用。
+- **开发**：`pnpm dev:desktop:ui` 启动 Vite dev server（127.0.0.1:5173），Electron 通过 `CAPTURE_UI_DEV_SERVER` 加载并启用 HMR；主进程/preload 改动仍需重启。
 
 ### 1. Chrome Extension（薄 UX 层）
 
@@ -673,6 +684,7 @@ const PROMPTS = {
 
 - [README.md](README.md) - 项目概述和快速开始
 - [Extension README](packages/extension/README.md) - Chrome 扩展说明
+- `packages/ui/` — 桌面 UI 包（React + TS + antd，Vite 多页构建）
 - `packages/vfs/` — 存储与传输库（VFSAPI、WS/HTTP）
 - `packages/ai/` — Ollama 集成
 - `packages/app/` — 长驻后端编排

@@ -10,11 +10,11 @@ restarts, while browser page tabs belong to Home only.
 
 ### Requirement: Global navigation rail
 
-The desktop application SHALL render a persistent left navigation rail as the sole application-level navigation, presenting 首页, 媒体库, 下载, and 设置 in a stable order. Exactly one destination SHALL be active at a time, and the rail SHALL remain interactive regardless of what content is shown.
+The desktop application SHALL render a persistent left navigation rail as the sole application-level navigation, presenting 首页, 媒体库, 下载, 标签, 任务, and 设置 in a stable order. Exactly one destination SHALL be active at a time, and the rail SHALL remain interactive regardless of what content is shown.
 
 #### Scenario: Render the rail on launch
 - **WHEN** the application starts
-- **THEN** the left navigation rail SHALL be visible with the four destinations
+- **THEN** the left navigation rail SHALL be visible with the six destinations
 - **AND** 首页 SHALL be the active destination by default
 
 #### Scenario: Switch destination
@@ -39,7 +39,7 @@ The desktop application SHALL render a persistent left navigation rail as the so
 The 首页 destination SHALL be the only destination that hosts the browser — the page-tab strip, address bar, active page view, and bottom capture panel. Browser tabs SHALL exist only to browse external web pages.
 
 #### Scenario: Browser chrome only on Home
-- **WHEN** a non-Home destination (媒体库 / 下载 / 设置) is active
+- **WHEN** a non-Home destination (媒体库, 下载, 标签, 任务, or 设置) is active
 - **THEN** the page-tab strip, address bar, and bottom capture panel SHALL be hidden
 
 #### Scenario: Return to Home preserves tabs
@@ -58,7 +58,7 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 
 ### Requirement: Section destinations render trusted surfaces
 
-媒体库, 下载, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail and the global chat column.
+媒体库, 下载, 标签, 任务, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail and the global chat column.
 
 #### Scenario: Open the media library
 - **WHEN** the user selects 媒体库
@@ -67,6 +67,14 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 #### Scenario: Open downloads
 - **WHEN** the user selects 下载
 - **THEN** the download manager SHALL fill the content region
+
+#### Scenario: Open tags
+- **WHEN** the user selects 标签
+- **THEN** the tag governance surface SHALL fill the content region
+
+#### Scenario: Open tasks
+- **WHEN** the user selects 任务
+- **THEN** the media archive card and AI task console SHALL fill the content region
 
 #### Scenario: Open settings
 - **WHEN** the user selects 设置

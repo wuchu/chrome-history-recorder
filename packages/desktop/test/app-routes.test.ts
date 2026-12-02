@@ -8,8 +8,8 @@ import {
 
 describe('navigation sections', () => {
   it('defines the rail destinations in order', () => {
-    expect(SECTION_IDS).toEqual(['home', 'library', 'downloads', 'settings']);
-    expect(NAV_SECTION_IDS).toEqual(['library', 'downloads', 'settings']);
+    expect(SECTION_IDS).toEqual(['home', 'library', 'downloads', 'tags', 'tasks', 'settings']);
+    expect(NAV_SECTION_IDS).toEqual(['library', 'downloads', 'tags', 'tasks', 'settings']);
   });
 
   it('declares trusted definitions for each section', () => {
@@ -21,25 +21,26 @@ describe('navigation sections', () => {
         expect(definition.preload).toBeNull();
         expect(definition.optionsHash).toBeNull();
       } else {
-        expect(definition.preload === 'options' || definition.preload === 'main').toBe(true);
+        expect(definition.preload).toBe('main');
+        expect(definition.optionsHash).toBeNull();
       }
     }
   });
 
-  it('routes the library and settings through the Options console', () => {
-    expect(SECTION_DEFINITIONS.library.optionsHash).toBe('#library');
-    expect(SECTION_DEFINITIONS.library.preload).toBe('options');
-    expect(SECTION_DEFINITIONS.settings.optionsHash).toBe('#settings');
-    expect(SECTION_DEFINITIONS.settings.preload).toBe('options');
-  });
-
-  it('routes downloads to a local trusted page', () => {
-    expect(SECTION_DEFINITIONS.downloads.optionsHash).toBeNull();
+  it('loads every console section from a UI-owned page', () => {
+    expect(SECTION_DEFINITIONS.library.localFile).toBe('library.html');
     expect(SECTION_DEFINITIONS.downloads.localFile).toBe('downloads.html');
-    expect(SECTION_DEFINITIONS.downloads.preload).toBe('main');
+    expect(SECTION_DEFINITIONS.tags.localFile).toBe('tags.html');
+    expect(SECTION_DEFINITIONS.tasks.localFile).toBe('tasks.html');
+    expect(SECTION_DEFINITIONS.settings.localFile).toBe('desktop-settings.html');
+    for (const id of NAV_SECTION_IDS) {
+      expect(SECTION_DEFINITIONS[id].contextIsolation).toBe(true);
+    }
   });
 
   it('rejects arbitrary section ids', () => {
+    expect(isSectionId('tags')).toBe(true);
+    expect(isSectionId('tasks')).toBe(true);
     expect(isSectionId('library')).toBe(true);
     expect(isSectionId('settings')).toBe(true);
     expect(isSectionId('https://example.com')).toBe(false);
