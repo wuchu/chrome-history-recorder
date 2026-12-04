@@ -1,7 +1,7 @@
 # desktop-app-tabs Specification
 
 ## Purpose
-Trusted application surfaces (媒体库 / 下载 / 设置) render as singleton navigation sections
+Trusted application surfaces (媒体库 / 标签 / 任务 / 设置) render as singleton navigation sections
 selected from the global rail — not as browser tabs. They use the trusted application
 partition/preload, are isolated from web content, and are excluded from AI tab tools and
 capture targets. Browser tabs remain page-only.
@@ -10,10 +10,10 @@ capture targets. Browser tabs remain page-only.
 
 ### Requirement: Trusted application sections
 
-The application SHALL render the trusted application surfaces 媒体库, 下载, 标签, 任务, and 设置 as singleton section views outside the browser tab strip, using the trusted application partition and an app-approved preload.
+The application SHALL render the trusted application surfaces 媒体库, 标签, 任务, and 设置 as singleton section views outside the browser tab strip, using the trusted application partition and an app-approved preload.
 
 #### Scenario: Open a section
-- **WHEN** the user selects 媒体库, 下载, 标签, 任务, or 设置 in the navigation rail
+- **WHEN** the user selects 媒体库, 标签, 任务, or 设置 in the navigation rail
 - **THEN** the application SHALL create or reuse a trusted section view for that destination
 - **AND** it SHALL NOT create a browser tab or a separate BrowserWindow
 
@@ -84,7 +84,7 @@ Section views SHALL remain alive while detached, SHALL be destroyed only on appl
 
 ### Requirement: Merged settings section
 
-The 设置 section SHALL render a UI-owned settings page that combines AI settings and desktop settings. The global rail SHALL be the sole application navigation, and the page SHALL NOT offer redundant entry buttons for 媒体库 / AI 设置 / 下载.
+The 设置 section SHALL render a UI-owned settings page that combines AI settings and desktop settings. The global rail SHALL be the sole application navigation, and the page SHALL NOT offer redundant entry buttons for 媒体库 / AI 设置.
 
 #### Scenario: AI settings present
 - **WHEN** the user opens 设置
@@ -106,12 +106,12 @@ The 设置 section SHALL render a UI-owned settings page that combines AI settin
 
 ### Requirement: Masonry media library section
 
-The 媒体库 section SHALL render the UI-owned masonry media library surface full-bleed rather than a multi-tab console shell.
+The 媒体库 section SHALL render the UI-owned masonry media library surface with the uniform section page inset rather than a multi-tab console shell.
 
 #### Scenario: Render the masonry library
 - **WHEN** the user opens 媒体库
 - **THEN** media SHALL be presented in the masonry/waterfall grid
-- **AND** the library SHALL fill the content region without the console shell or its left navigation
+- **AND** the library SHALL fill the content region inside the 6px section inset without the console shell or its left navigation
 
 #### Scenario: Backend unavailable
 - **WHEN** the media library section opens and the backend is unavailable

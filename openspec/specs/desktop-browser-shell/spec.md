@@ -23,7 +23,7 @@ The desktop application SHALL launch one browser window containing the trusted a
 
 ### Requirement: View composition
 
-The application SHALL compose its window from a trusted chrome view (full-width title band, left navigation rail, Home toolbar, and global chat column), page content views, trusted section views, and a trusted capture overlay view, and SHALL keep only one content view attached at a time.
+The application SHALL compose its window from a trusted chrome view (full-width title band, left navigation rail, Home toolbar, and global chat column), page content views, trusted section views, a trusted capture overlay view, and a trusted omnibox suggestion overlay view, and SHALL keep only one content view attached at a time.
 
 #### Scenario: Create the standard views
 
@@ -33,11 +33,12 @@ The application SHALL compose its window from a trusted chrome view (full-width 
 - **AND** it SHALL create at least one page content view using the shared web partition
 - **AND** section views SHALL be created on demand the first time a navigation destination is opened, using the trusted app partition
 - **AND** the capture overlay view SHALL be created on demand using the trusted application UI partition
+- **AND** the omnibox suggestion overlay view SHALL be prepared before first use using the trusted application UI partition and reused for subsequent suggestions
 
 #### Scenario: Resize the window
 
 - **WHEN** the window is resized, the navigation rail is collapsed or expanded, or a Chat/Capture panel is toggled
-- **THEN** the application SHALL recompute the active content view and capture overlay bounds from the current destination, rail state, and panel state
+- **THEN** the application SHALL recompute the active content view, capture overlay, and omnibox suggestion overlay bounds from the current destination, rail state, panel state, and address-field rectangle
 
 #### Scenario: Switch between page tabs and sections
 
@@ -45,10 +46,11 @@ The application SHALL compose its window from a trusted chrome view (full-width 
 - **THEN** the application SHALL detach the previous content view and attach the requested view
 - **AND** the detached view SHALL retain its state
 - **AND** an open capture overlay SHALL remain above the newly attached content view and SHALL be shown only while Home is active
+- **AND** the omnibox suggestion overlay SHALL be hidden while a non-Home destination is active
 
 ### Requirement: Navigation identity and controls
 
-The application SHALL keep the address bar in sync with the active page tab while Home is active, and SHALL hide the address bar and page-history controls while a non-Home section is active.
+The application SHALL keep the address bar in sync with the active page tab while Home is active, SHALL resolve user submissions into either a URL or a search query, and SHALL hide the address bar, omnibox suggestion overlay, and page-history controls while a non-Home section is active.
 
 #### Scenario: Page navigates
 
@@ -61,11 +63,44 @@ The application SHALL keep the address bar in sync with the active page tab whil
 - **WHEN** the user enters an address and confirms while a page tab is active
 - **THEN** the active page tab SHALL navigate to that address
 
+#### Scenario: User submits a search phrase
+
+- **WHEN** the user enters a value that does not resolve to a URL and confirms while a page tab is active
+- **THEN** the active page tab SHALL navigate to the configured search engine's results for that value
+
+#### Scenario: Suggestion overlay on Home
+
+- **WHEN** the address field is focused on Home and suggestions are available
+- **THEN** the omnibox suggestion overlay SHALL appear below the address field
+- **AND** the page content view bounds SHALL remain unchanged
+
 #### Scenario: A non-Home section is active
 
-- **WHEN** the active destination is 媒体库, 下载, or 设置
-- **THEN** the address bar, page-tab strip, and back/forward/reload/stop controls SHALL NOT be shown
+- **WHEN** the active destination is 媒体库 or 设置
+- **THEN** the address bar, omnibox suggestion overlay, page-tab strip, and back/forward/reload/stop controls SHALL NOT be shown
 - **AND** the section surface SHALL own its own internal controls
+
+### Requirement: Web downloads use the platform save dialog
+
+The desktop application SHALL NOT maintain an in-application download manager, download list, or download history. Downloads initiated by web content, including link downloads, context-menu save actions, and `webContents.downloadURL`, SHALL use the platform save dialog and SHALL NOT be recorded in application state.
+
+#### Scenario: Page initiates a download
+
+- **WHEN** a page view initiates a file download
+- **THEN** the application SHALL present the platform save dialog
+- **AND** the selected file SHALL be written to the chosen path
+- **AND** cancelling the dialog SHALL leave no file and no download entry
+
+#### Scenario: Context-menu save action
+
+- **WHEN** the user chooses 保存图片 or 保存媒体 from a page context menu
+- **THEN** the application SHALL present the platform save dialog for the media URL
+- **AND** it SHALL NOT add an entry to any application download list
+
+#### Scenario: No download destination in the rail
+
+- **WHEN** the user inspects the navigation rail
+- **THEN** 下载 SHALL NOT be presented as a destination
 
 ### Requirement: Untrusted content isolation
 

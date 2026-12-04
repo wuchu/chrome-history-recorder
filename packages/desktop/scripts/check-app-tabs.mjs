@@ -94,12 +94,10 @@ try {
   ).then((value) => value.result?.value === true);
 
   const settings = await evaluate(`window.desktop.sectionActivate('settings')`);
-  const downloads = await evaluate(`window.desktop.sectionActivate('downloads')`);
   const tags = await evaluate(`window.desktop.sectionActivate('tags')`);
   const tasks = await evaluate(`window.desktop.sectionActivate('tasks')`);
   await sleep(700);
   result.settingsOk = settings.result?.value?.ok === true;
-  result.downloadsOk = downloads.result?.value?.ok === true;
   result.tagsOk = tags.result?.value?.ok === true;
   result.tasksOk = tasks.result?.value?.ok === true;
 
@@ -128,7 +126,7 @@ try {
   result.targets = targets.map((entry) => entry.url);
 
   const sectionTargets = targets.filter((entry) =>
-    /\/(library|tags|tasks|desktop-settings|downloads)\.html$/.test(entry.url)
+    /\/(library|tags|tasks|desktop-settings)\.html$/.test(entry.url)
   );
   const pageHealth = {};
   for (const entry of sectionTargets) {
@@ -154,7 +152,6 @@ try {
     result.libraryActive === 'library' &&
     result.bodyClassLibrary === true &&
     result.settingsOk === true &&
-    result.downloadsOk === true &&
     result.tagsOk === true &&
     result.tasksOk === true &&
     result.pageTabsOnly === true &&
@@ -164,8 +161,7 @@ try {
     result.pagesRendered === true &&
     result.targets.some((url) => url.endsWith('/library.html')) &&
     result.targets.some((url) => url.endsWith('/tags.html')) &&
-    result.targets.some((url) => url.endsWith('/tasks.html')) &&
-    result.targets.some((url) => url.endsWith('/downloads.html'));
+    result.targets.some((url) => url.endsWith('/tasks.html'));
 
   ws.close();
 } catch (error) {

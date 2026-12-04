@@ -12,7 +12,7 @@ The repository SHALL provide a workspace package `ui` that is the sole source of
 
 #### Scenario: UI document inventory
 - **WHEN** developers inspect `packages/ui/pages/`
-- **THEN** it SHALL contain the trusted shell, library, downloads, tags, tasks, settings, and capture entry documents
+- **THEN** it SHALL contain the trusted shell, library, tags, tasks, settings, and capture entry documents
 - **AND** it SHALL contain the start and error static documents
 - **AND** `packages/desktop` SHALL NOT contain hand-written `.html`, renderer `.js`, or renderer `.css` UI sources after migration completes
 

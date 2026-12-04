@@ -20,8 +20,8 @@ import {
   message,
 } from 'antd';
 import { useDesktopEvent } from '../../bridge/hooks';
-import type { BackendState, SessionInfo } from '../../bridge/types';
-import { ConsolePage, ConsoleSectionHeader } from '../../console/ConsolePage';
+import type { BackendState, SearchEngineId, SessionInfo } from '../../bridge/types';
+import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
 import { useConsoleTheme } from '../../console/theme';
 import {
@@ -53,6 +53,13 @@ const VIDEO_TYPE_OPTIONS = SUPPORTED_VIDEO_MIME_TYPES.map((type) => ({
   value: type,
   label: type,
 }));
+
+const SEARCH_ENGINE_OPTIONS: Array<{ value: SearchEngineId; label: string }> = [
+  { value: 'google', label: 'Google' },
+  { value: 'bing', label: 'Bing' },
+  { value: 'duckduckgo', label: 'DuckDuckGo' },
+  { value: 'baidu', label: '百度' },
+];
 
 const MIN_VIDEO_SIZE_MB = MIN_VIDEO_SIZE_LIMIT / (1024 * 1024);
 const MAX_VIDEO_SIZE_MB = MAX_VIDEO_SIZE_LIMIT / (1024 * 1024);
@@ -335,7 +342,6 @@ function SettingsSurface() {
     <>
       {contextHolder}
       {modalContextHolder}
-      <ConsoleSectionHeader title="设置" description="AI、视频捕获、工作区与桌面运行设置。" />
       <Spin spinning={loading} tip="加载配置中...">
         <Space direction="vertical" size="large" className="full-width">
           <DesktopSettingsCard notify={(kind, text) => messageApi[kind](text)} />
@@ -771,6 +777,7 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
   const [profile, setProfile] = useState<'shared' | 'isolated'>('shared');
   const [agentPartition, setAgentPartition] = useState('');
   const [launchAtLogin, setLaunchAtLogin] = useState(false);
+  const [searchEngine, setSearchEngine] = useState<SearchEngineId>('google');
   const [backend, setBackend] = useState<BackendState | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -787,7 +794,9 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
     void api
       .appGetPreferences()
       .then((prefs) => {
-        if (!cancelled && prefs) setLaunchAtLogin(prefs.launchAtLogin === true);
+        if (cancelled || !prefs) return;
+        setLaunchAtLogin(prefs.launchAtLogin === true);
+        setSearchEngine(prefs.searchEngine ?? 'google');
       })
       .catch(() => undefined);
     void api
@@ -849,6 +858,36 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
     }
   };
 
+  const changeSearchEngine = async (engine: SearchEngineId) => {
+    const previous = searchEngine;
+    setSearchEngine(engine);
+    try {
+      const result = await api.omniboxSetSearchEngine(engine);
+      if (result?.ok) notify('success', '搜索引擎已保存');
+      else {
+        setSearchEngine(previous);
+        notify('error', result?.error || '保存搜索引擎失败');
+      }
+    } catch (error) {
+      setSearchEngine(previous);
+      notify('error', String(error));
+    }
+  };
+
+  const clearBrowsingHistory = async () => {
+    if (!window.confirm('清除全部浏览历史？此操作不可撤销。')) return;
+    setBusy('history');
+    try {
+      const result = await api.omniboxClearHistory();
+      if (result?.ok) notify('success', '浏览历史已清除');
+      else notify('error', result?.error || '清除浏览历史失败');
+    } catch (error) {
+      notify('error', String(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const restartBackend = async () => {
     setBusy('backend');
     try {
@@ -901,6 +940,31 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
             checked={launchAtLogin}
             onChange={(checked) => void toggleLaunchAtLogin(checked)}
           />
+        </div>
+        <div className="status-row">
+          <Space direction="vertical" size={2}>
+            <Text strong>地址栏搜索引擎</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              输入非网址内容时使用该引擎搜索。
+            </Text>
+          </Space>
+          <Select
+            value={searchEngine}
+            options={SEARCH_ENGINE_OPTIONS}
+            style={{ width: 140 }}
+            onChange={(value) => void changeSearchEngine(value as SearchEngineId)}
+          />
+        </div>
+        <div className="status-row">
+          <Space direction="vertical" size={2}>
+            <Text strong>浏览历史</Text>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              仅保存在本机，用于地址栏补全。
+            </Text>
+          </Space>
+          <Button danger loading={busy === 'history'} onClick={() => void clearBrowsingHistory()}>
+            清除浏览历史
+          </Button>
         </div>
         <div className="status-row">
           <Space direction="vertical" size={2}>

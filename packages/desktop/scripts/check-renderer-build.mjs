@@ -11,7 +11,6 @@ const expectedPages = [
   'index.html',
   'capture.html',
   'library.html',
-  'downloads.html',
   'tags.html',
   'tasks.html',
   'desktop-settings.html',

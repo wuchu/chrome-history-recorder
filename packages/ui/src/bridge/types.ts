@@ -17,14 +17,24 @@ import type {
   ConfirmRequestState,
   CopilotAction,
   CopilotState,
-  DownloadActionResult,
-  DownloadsState,
   FindResultState,
+  LibraryToolbarCommand,
+  LibraryToolbarState,
   MediaCandidate,
   NavigationState,
+  OmniboxAcceptInput,
+  OmniboxPreferenceResult,
+  OmniboxQueryInput,
+  OmniboxQueryResult,
+  OmniboxRect,
+  OmniboxResults,
+  OmniboxSnapshotResult,
+  OmniboxSuggestion,
+  OmniboxSuggestionKind,
   PanelState,
   PageScanResult,
   PermissionRequestState,
+  SearchEngineId,
   SectionActionResult,
   SectionId,
   SectionState,
@@ -55,14 +65,24 @@ export type {
   ConfirmRequestState,
   CopilotAction,
   CopilotState,
-  DownloadActionResult,
-  DownloadsState,
   FindResultState,
+  LibraryToolbarCommand,
+  LibraryToolbarState,
   MediaCandidate,
   NavigationState,
+  OmniboxAcceptInput,
+  OmniboxPreferenceResult,
+  OmniboxQueryInput,
+  OmniboxQueryResult,
+  OmniboxRect,
+  OmniboxResults,
+  OmniboxSnapshotResult,
+  OmniboxSuggestion,
+  OmniboxSuggestionKind,
   PanelState,
   PageScanResult,
   PermissionRequestState,
+  SearchEngineId,
   SectionActionResult,
   SectionId,
   SectionState,
@@ -142,7 +162,7 @@ export interface ConfirmResolved {
  * `packages/desktop/src/preload.ts`; the desktop test suite asserts conformance.
  */
 export interface DesktopApi {
-  navigate(url: string): Promise<unknown>;
+  navigate(url: string, options?: { newTab?: boolean; forceUrl?: boolean }): Promise<unknown>;
   back(): Promise<unknown>;
   forward(): Promise<unknown>;
   reload(): Promise<unknown>;
@@ -172,12 +192,6 @@ export interface DesktopApi {
   tabClose(tabId: string): Promise<TabActionResult>;
   tabActivate(tabId: string): Promise<TabActionResult>;
 
-  downloadsGetState(): Promise<DownloadsState>;
-  downloadCancel(id: string): Promise<DownloadActionResult>;
-  downloadOpen(id: string): Promise<DownloadActionResult>;
-  downloadShow(id: string): Promise<DownloadActionResult>;
-  downloadClear(): Promise<DownloadActionResult>;
-
   permissionRespond(id: string, allowed: boolean): Promise<IpcResult>;
   findStart(query: string): Promise<FindActionResult>;
   findStop(): Promise<IpcResult>;
@@ -195,9 +209,21 @@ export interface DesktopApi {
 
   sectionGetState(): Promise<SectionState>;
   sectionActivate(section: SectionId): Promise<SectionActionResult>;
+  libraryToolbarGet(): Promise<LibraryToolbarState>;
+  libraryToolbarPublish(state: LibraryToolbarState): Promise<IpcResult>;
+  libraryToolbarCommand(command: LibraryToolbarCommand): Promise<IpcResult>;
   navSetCollapsed(collapsed: boolean): Promise<SectionActionResult>;
   getWindowChrome(): Promise<WindowChromeState>;
   toggleWindowZoom(): Promise<IpcResult>;
+
+  omniboxQuery(input: OmniboxQueryInput): Promise<OmniboxQueryResult>;
+  omniboxSnapshot(): Promise<OmniboxSnapshotResult>;
+  omniboxAccept(input: OmniboxAcceptInput): Promise<IpcResult>;
+  omniboxHighlight(index: number): Promise<IpcResult>;
+  omniboxClose(): Promise<IpcResult>;
+  omniboxRemoveHistory(url: string): Promise<OmniboxQueryResult>;
+  omniboxClearHistory(): Promise<OmniboxQueryResult>;
+  omniboxSetSearchEngine(engine: SearchEngineId): Promise<OmniboxPreferenceResult>;
 
   copilotGetState(): Promise<CopilotState>;
   copilotSend(content: string, interrupt?: boolean): Promise<CopilotActionResult>;
@@ -225,7 +251,6 @@ export interface DesktopApi {
   onBackendState(callback: (state: BackendState) => void): () => void;
   onBackendEvent(callback: (event: BackendEvent) => void): () => void;
   onTabs(callback: (state: TabsState) => void): () => void;
-  onDownloads(callback: (state: DownloadsState) => void): () => void;
   onPermissionRequest(callback: (request: PermissionRequestState) => void): () => void;
   onPermissionResolved(callback: (result: PermissionResolved) => void): () => void;
   onFindResult(callback: (result: FindResultState) => void): () => void;
@@ -233,7 +258,12 @@ export interface DesktopApi {
   onZoom(callback: (zoom: ZoomState) => void): () => void;
   onPanels(callback: (state: PanelState) => void): () => void;
   onSection(callback: (state: SectionState) => void): () => void;
+  onLibraryToolbar(callback: (state: LibraryToolbarState) => void): () => void;
+  onLibraryToolbarCommand(callback: (command: LibraryToolbarCommand) => void): () => void;
   onWindowChrome(callback: (state: WindowChromeState) => void): () => void;
+  onOmniboxResults(callback: (results: OmniboxResults) => void): () => void;
+  onOmniboxHighlight(callback: (index: number) => void): () => void;
+  onOmniboxClosed(callback: () => void): () => void;
   onCopilot(callback: (state: CopilotState) => void): () => void;
   onCopilotDelta(callback: (delta: string) => void): () => void;
   onCopilotThinkingDelta(callback: (delta: string) => void): () => void;

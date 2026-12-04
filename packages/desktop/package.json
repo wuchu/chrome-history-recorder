@@ -33,6 +33,7 @@
     "spike:pi:cloud:mock-server": "node spike/pi-agent/mock-cloud-main.mjs",
     "rebuild:electron": "electron-rebuild -f -w better-sqlite3-electron",
     "check:native": "electron scripts/check-native.cjs",
+    "check:identity": "pnpm build && electron scripts/check-identity.cjs",
     "check:pi-host": "pnpm build && electron scripts/check-pi-host.cjs",
     "check:pi-host:resume": "pnpm build && PI_HOST_CHECK_MODE=resume electron scripts/check-pi-host.cjs",
     "check:pi-host:browser": "pnpm build && PI_HOST_CHECK_MODE=browser electron scripts/check-pi-host.cjs",
@@ -45,6 +46,7 @@
     "check:dock": "pnpm build && electron scripts/check-dock.cjs",
     "check:tabs": "pnpm build && electron scripts/check-tabs.cjs",
     "check:app-tabs": "pnpm build && node scripts/check-app-tabs.mjs",
+    "check:omnibox": "pnpm build && node scripts/check-omnibox.mjs",
     "check:console-acceptance": "pnpm -w build:app && pnpm build && node scripts/check-console-acceptance.mjs",
     "test": "vitest",
     "lint": "eslint src"

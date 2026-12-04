@@ -17,14 +17,15 @@ pnpm --filter desktop dist:mac
 
 - **UI 包**：所有桌面 UI 的 HTML/React/TypeScript/样式位于 `packages/ui`，包含媒体库/标签/任务/设置控制台；由 Vite 多页构建到 `packages/desktop/renderer/ui/`；`dev:desktop:ui` 通过本地 dev server 提供 Fast Refresh。桌面控制台由 `ui` 独立实现，不加载扩展 Options 构建产物。
 
-- **单窗口**：媒体库/下载/标签/任务/设置以全局 rail 的 trusted section views 打开，不再弹 Options/Media Library 窗口。
+- **单窗口**：媒体库/标签/任务/设置以全局 rail 的 trusted section views 打开，不再弹 Options/Media Library 窗口。
 - 右侧仅保留全局 Copilot 聊天；底部 Capture 面板默认收起，右侧/底部开关统一在全局右上角。
 - 当前构建为**纯对话模式**：聊天不触发浏览器工具/run；执行模式将在 Pi 工具调用能力接入后恢复。
 - 右侧全局 Copilot 聊天：消息/turn、工具卡片、暂停/恢复/接管/停止、排队与中断并发送。
 - AI 操作 active page tab，可 `tabs_list/open/activate/close`；用户标签关闭需确认，AI-owned 标签带图标。
 - 仅导航/观察/媒体（navigate/scroll/wait/observe/history/media），不含 click/type/表单提交/任意 JS。
 - 共享 `persist:web` 登录态；独立运行使用 AI-owned 隔离标签。
-- 多标签、下载、权限提示、页内查找、缩放、右键菜单、崩溃恢复、会话恢复、Dock/Tray 进度。
+- 多标签、权限提示、页内查找、缩放、右键菜单、崩溃恢复、会话恢复、Dock/Tray 进度。
+- Chrome 风格地址栏（omnibox）：URL/搜索自动判定（默认 Google）、内联补全、已打开标签与本地浏览历史候选；候选渲染在独立的浮层视图，不缩放页面；历史保存在本机 `userData/omnibox-history.db`。
 - Agent 使用 Pi utilityProcess + 只读工具；run/step/event 与 chat thread/message/turn 持久化。
 - 媒体 UI 使用 `media://`（Range/ETag/HEAD）；本地 HTTP 仅内部使用并绑定 `127.0.0.1`。
 - 包内后端位于 `Resources/backend`，由 Electron 以 utilityProcess 启动。

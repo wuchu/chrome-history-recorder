@@ -13,7 +13,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { ConsolePage, ConsoleSectionHeader } from '../../console/ConsolePage';
+import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
 import type { TagDefinition, VFSTagRecord } from '../../console/types';
 
@@ -142,11 +142,6 @@ function TagsSurface() {
     <>
       {contextHolder}
       {modalContextHolder}
-      <ConsoleSectionHeader
-        title="标签"
-        description="系统标签只读；AI 标签词表由分类任务自动创建和归并。"
-        actions={<Button onClick={() => void handleRefreshTags()}>刷新标签</Button>}
-      />
       {error ? <Text type="danger">{error}</Text> : null}
       <Spin spinning={loading} tip="加载标签中...">
         <Space direction="vertical" size="large" className="full-width">
@@ -160,7 +155,11 @@ function TagsSurface() {
             </Space>
           </Card>
 
-          <Card className="options-card" title="AI 标签词表">
+          <Card
+            className="options-card"
+            title="AI 标签词表"
+            extra={<Button onClick={() => void handleRefreshTags()}>刷新标签</Button>}
+          >
             <Paragraph type="secondary" style={{ marginBottom: 8 }}>
               标签由 AI 分类时自动创建和归并。点击标签可置顶、重命名或合并；点击 × 删除。
             </Paragraph>

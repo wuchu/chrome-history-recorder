@@ -12,7 +12,6 @@ import {
   ArrowRightOutlined,
   CloseOutlined,
   DownOutlined,
-  DownloadOutlined,
   HomeOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -33,7 +32,10 @@ import {
 import type {
   BrowserTabState,
   ConfirmRequestState,
+  LibraryToolbarState,
   NavigationState,
+  OmniboxRect,
+  OmniboxSuggestion,
   PanelState,
   PermissionRequestState,
   SectionState,
@@ -43,13 +45,14 @@ import type {
 } from '../bridge/types';
 import { useDesktopEvent } from '../bridge/hooks';
 import { ChatPanel } from '../chat/ChatPanel';
+import { shouldApplyInlineCompletion, shouldKeepAddressDraft } from './omnibox-state';
+import { elideUrl } from './url-display';
 
 const api = window.desktop;
 
 const SECTION_TITLES: Record<string, string> = {
   home: '首页',
   library: '媒体库',
-  downloads: '下载',
   tags: '标签',
   tasks: '任务',
   settings: '设置',
@@ -58,7 +61,6 @@ const SECTION_TITLES: Record<string, string> = {
 const NAV_ITEMS: Array<{ id: string; icon: ReactNode; label: string }> = [
   { id: 'home', icon: <HomeOutlined aria-hidden="true" />, label: '首页' },
   { id: 'library', icon: <PictureOutlined aria-hidden="true" />, label: '媒体库' },
-  { id: 'downloads', icon: <DownloadOutlined aria-hidden="true" />, label: '下载' },
   { id: 'tags', icon: <TagsOutlined aria-hidden="true" />, label: '标签' },
   { id: 'tasks', icon: <ThunderboltOutlined aria-hidden="true" />, label: '任务' },
   { id: 'settings', icon: <SettingOutlined aria-hidden="true" />, label: '设置' },
@@ -88,11 +90,24 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function formatSize(bytes: number): string {
+  if (!bytes) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  return `${value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
+}
+
 export function Shell() {
   const [nav, setNav] = useState<NavigationState | null>(null);
   const [tabs, setTabs] = useState<TabsState>({ tabs: [], activeTabId: null });
   const [panels, setPanels] = useState<PanelState>({ chatOpen: true, captureOpen: false });
   const [section, setSection] = useState<SectionState>(INITIAL_SECTION);
+  const [libraryToolbar, setLibraryToolbar] = useState<LibraryToolbarState | null>(null);
   const [zoom, setZoom] = useState<ZoomState | null>(null);
   const [chrome, setChrome] = useState<WindowChromeState>({
     fullscreen: false,
@@ -106,7 +121,18 @@ export function Shell() {
   const [confirm, setConfirm] = useState<ConfirmRequestState | null>(null);
 
   const [address, setAddress] = useState('');
+  const [addressFocused, setAddressFocused] = useState(false);
+  const addressFocusedRef = useRef(false);
+  const [suggestions, setSuggestions] = useState<OmniboxSuggestion[]>([]);
+  const [selectedSuggestion, setSelectedSuggestion] = useState(-1);
   const addressRef = useRef<HTMLInputElement>(null);
+  const typedPrefix = useRef('');
+  const inlineValue = useRef<{ base: string; full: string } | null>(null);
+  const inlineSuppressed = useRef(false);
+  const suggestionMoved = useRef(false);
+  const omniboxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const omniboxBlurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const omniboxRequest = useRef(0);
   const findInputRef = useRef<HTMLInputElement>(null);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -135,12 +161,7 @@ export function Shell() {
   }
 
   useEffect(() => {
-    document.body.classList.remove(
-      'section-home',
-      'section-library',
-      'section-downloads',
-      'section-settings'
-    );
+    document.body.classList.remove('section-home', 'section-library', 'section-settings');
     document.body.classList.add(`section-${section.activeSection}`);
     document.body.classList.toggle('nav-collapsed', section.navCollapsed);
     document.body.classList.toggle('nav-expanded', !section.navCollapsed);
@@ -160,6 +181,7 @@ export function Shell() {
   useDesktopEvent(api.onTabs, setTabs);
   useDesktopEvent(api.onPanels, applyPanelState);
   useDesktopEvent(api.onSection, applySectionState);
+  useDesktopEvent(api.onLibraryToolbar, setLibraryToolbar);
   useDesktopEvent(api.onPermissionRequest, (request) => {
     if (!request?.id) return;
     setPermission(request);
@@ -236,8 +258,47 @@ export function Shell() {
   }, [applyPanelState, applySectionState]);
 
   useEffect(() => {
-    if (document.activeElement !== addressRef.current) setAddress(nav?.url || '');
-  }, [nav?.url]);
+    if (!addressFocused) setAddress(elideUrl(nav?.url || ''));
+  }, [nav?.url, addressFocused]);
+
+  useEffect(() => {
+    if (section.activeSection === 'home') return;
+    addressFocusedRef.current = false;
+    setSuggestions([]);
+    setSelectedSuggestion(-1);
+    inlineValue.current = null;
+    inlineSuppressed.current = false;
+    suggestionMoved.current = false;
+    void api.omniboxClose().catch(() => undefined);
+  }, [section.activeSection]);
+
+  useEffect(() => {
+    if (!addressFocused) return;
+    const element = addressRef.current;
+    if (!element) return;
+    const report = () => runOmniboxQuery(typedPrefix.current, true);
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    window.addEventListener('resize', report);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', report);
+    };
+  }, [addressFocused]);
+
+  useEffect(() => {
+    if (section.activeSection !== 'library') return;
+    let active = true;
+    api
+      .libraryToolbarGet()
+      .then((state) => {
+        if (active && state) setLibraryToolbar(state);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [section.activeSection]);
 
   const closeFindBar = useCallback(() => {
     if (findTimer.current) clearTimeout(findTimer.current);
@@ -294,6 +355,19 @@ export function Shell() {
       }
     },
     [applySectionState]
+  );
+
+  const changeLibraryView = useCallback(
+    (view: LibraryToolbarState['view']) => {
+      setLibraryToolbar((current) => (current ? { ...current, view } : current));
+      api
+        .libraryToolbarCommand({ type: 'set-view', view })
+        .then((result) => {
+          if (!result?.ok) showError(result?.error || '切换视图失败');
+        })
+        .catch((err) => showError(errorText(err)));
+    },
+    [showError]
   );
 
   const createBrowserTab = useCallback(async () => {
@@ -380,6 +454,7 @@ export function Shell() {
     function onKeyDown(event: KeyboardEvent) {
       const modifier = event.metaKey || event.ctrlKey;
       if (event.key === 'Escape') {
+        if (document.activeElement === addressRef.current) return;
         if (confirm || permission) {
           event.preventDefault();
           void respond(false);
@@ -402,10 +477,8 @@ export function Shell() {
           event.preventDefault();
           void closeBrowserTab(active.id);
         }
-      } else if (key >= '1' && key <= '6') {
-        const target = ['home', 'library', 'downloads', 'tags', 'tasks', 'settings'][
-          Number(key) - 1
-        ];
+      } else if (key >= '1' && key <= '5') {
+        const target = ['home', 'library', 'tags', 'tasks', 'settings'][Number(key) - 1];
         if (target) {
           event.preventDefault();
           void activateSection(target);
@@ -429,10 +502,254 @@ export function Shell() {
   const isHome = section.activeSection === 'home';
   const errorMessage = shellError || nav?.error || '';
 
-  function submitAddress() {
-    const value = address.trim();
+  function currentAddressRect(): OmniboxRect | null {
+    const element = addressRef.current;
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  }
+
+  function applyOmniboxResults(
+    result: { suggestions?: OmniboxSuggestion[]; inline?: string | null } | null
+  ): void {
+    const element = addressRef.current;
+    if (!element || document.activeElement !== element) return;
+    const list = Array.isArray(result?.suggestions) ? result.suggestions : [];
+    const inline = result?.inline ?? null;
+    const base = typedPrefix.current;
+
+    if (
+      shouldApplyInlineCompletion({
+        inline,
+        value: element.value,
+        base,
+        selectionStart: element.selectionStart,
+        suppressed: inlineSuppressed.current,
+      })
+    ) {
+      const full = base + (inline ?? '');
+      setAddress(full);
+      inlineValue.current = { base, full };
+      requestAnimationFrame(() => {
+        const input = addressRef.current;
+        if (input && input.value === full) input.setSelectionRange(base.length, full.length);
+      });
+    } else {
+      if (element.value !== base) setAddress(base);
+      inlineValue.current = null;
+    }
+
+    setSuggestions(list);
+    const next = list.length > 0 ? 0 : -1;
+    setSelectedSuggestion(next);
+    suggestionMoved.current = false;
+    if (next >= 0) void api.omniboxHighlight(next).catch(() => undefined);
+  }
+
+  function runOmniboxQuery(query: string, immediate = false): void {
+    const rect = currentAddressRect();
+    if (!rect) return;
+    if (omniboxTimer.current) clearTimeout(omniboxTimer.current);
+    const execute = () => {
+      const request = ++omniboxRequest.current;
+      void api
+        .omniboxQuery({ query, rect })
+        .then((result) => {
+          if (request !== omniboxRequest.current || !result?.ok) return;
+          applyOmniboxResults(result);
+        })
+        .catch((error) => showError(errorText(error)));
+    };
+    if (immediate) execute();
+    else omniboxTimer.current = setTimeout(execute, 100);
+  }
+
+  function closeOmnibox(): void {
+    if (omniboxTimer.current) clearTimeout(omniboxTimer.current);
+    if (omniboxBlurTimer.current) clearTimeout(omniboxBlurTimer.current);
+    omniboxTimer.current = null;
+    omniboxBlurTimer.current = null;
+    setSuggestions([]);
+    setSelectedSuggestion(-1);
+    inlineValue.current = null;
+    inlineSuppressed.current = false;
+    suggestionMoved.current = false;
+    void api.omniboxClose().catch(() => undefined);
+  }
+
+  function onAddressFocus(): void {
+    if (omniboxBlurTimer.current) {
+      clearTimeout(omniboxBlurTimer.current);
+      omniboxBlurTimer.current = null;
+    }
+    if (addressFocusedRef.current) return;
+
+    const url = nav?.url || '';
+    const keepDraft = shouldKeepAddressDraft(typedPrefix.current, url);
+
+    addressFocusedRef.current = true;
+    setAddressFocused(true);
+
+    // The omnibox overlay is a separate view and can briefly move focus on
+    // macOS. Never overwrite a draft just because focus bounced back.
+    if (keepDraft) return;
+
+    inlineSuppressed.current = false;
+    suggestionMoved.current = false;
+    typedPrefix.current = url;
+    inlineValue.current = null;
+    setAddress(url);
+    requestAnimationFrame(() => {
+      const input = addressRef.current;
+      if (input && document.activeElement === input) input.select();
+    });
+    runOmniboxQuery('', true);
+  }
+
+  function onAddressBlur(): void {
+    addressFocusedRef.current = false;
+    setAddressFocused(false);
+    setSelectedSuggestion(-1);
+    if (omniboxBlurTimer.current) clearTimeout(omniboxBlurTimer.current);
+    omniboxBlurTimer.current = setTimeout(() => {
+      omniboxBlurTimer.current = null;
+      if (!addressFocusedRef.current) {
+        setAddress(elideUrl(nav?.url || ''));
+        typedPrefix.current = '';
+        inlineValue.current = null;
+        setSuggestions([]);
+      }
+      void api.omniboxClose().catch(() => undefined);
+    }, 150);
+  }
+
+  function changeAddress(value: string, composing = false): void {
+    typedPrefix.current = value;
+    inlineValue.current = null;
+    suggestionMoved.current = false;
+    setAddress(value);
+    setSelectedSuggestion(-1);
+    if (composing) {
+      setSuggestions([]);
+      return;
+    }
+    runOmniboxQuery(value);
+  }
+
+  function moveSuggestion(delta: number): boolean {
+    if (suggestions.length === 0) return false;
+    const start = selectedSuggestion >= 0 ? selectedSuggestion : delta > 0 ? -1 : 0;
+    const next = (start + delta + suggestions.length) % suggestions.length;
+    suggestionMoved.current = true;
+    setSelectedSuggestion(next);
+    void api.omniboxHighlight(next).catch(() => undefined);
+    return true;
+  }
+
+  function acceptSuggestion(suggestion: OmniboxSuggestion, newTab = false): void {
+    setSuggestions([]);
+    setSelectedSuggestion(-1);
+    inlineValue.current = null;
+    inlineSuppressed.current = false;
+    suggestionMoved.current = false;
+    void api
+      .omniboxAccept({ id: suggestion.id, newTab })
+      .then((result) => {
+        if (result && !result.ok) showError(result.error || '打开失败');
+      })
+      .catch((error) => showError(errorText(error)));
+  }
+
+  async function submitAddress(options: { newTab?: boolean; forceUrl?: boolean } = {}) {
+    const value = (addressRef.current?.value ?? address).trim();
     if (!value) return;
-    void api.navigate(value);
+    setSuggestions([]);
+    setSelectedSuggestion(-1);
+    inlineValue.current = null;
+    void api.omniboxClose().catch(() => undefined);
+    try {
+      const result = (await api.navigate(value, options)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (result && result.ok === false) {
+        showError(
+          result.error === 'blocked-scheme' ? '不支持的地址格式' : result.error || '无法打开该地址'
+        );
+        return;
+      }
+      addressRef.current?.blur();
+    } catch (error) {
+      showError(errorText(error));
+    }
+  }
+
+  function onAddressKeyDown(event: ReactKeyboardEvent<HTMLInputElement>): void {
+    if (event.nativeEvent.isComposing) return;
+
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      inlineSuppressed.current = true;
+    } else if (event.key.length === 1) {
+      inlineSuppressed.current = false;
+    }
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (moveSuggestion(event.key === 'ArrowDown' ? 1 : -1)) event.preventDefault();
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const newTab = event.altKey;
+      if (suggestionMoved.current && suggestions.length > 0 && selectedSuggestion >= 0) {
+        acceptSuggestion(suggestions[selectedSuggestion]!, newTab);
+      } else {
+        void submitAddress({ newTab, forceUrl: event.metaKey || event.ctrlKey });
+      }
+      return;
+    }
+
+    if (event.key === 'Tab' && !event.shiftKey) {
+      if (inlineValue.current) {
+        event.preventDefault();
+        void submitAddress();
+        return;
+      }
+      if (suggestions.length > 0 && selectedSuggestion >= 0) {
+        event.preventDefault();
+        acceptSuggestion(suggestions[selectedSuggestion]!, false);
+      }
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      const current = nav?.url || '';
+      const value = addressRef.current?.value ?? address;
+      closeOmnibox();
+      if (value && current && value !== current) {
+        typedPrefix.current = current;
+        setAddress(current);
+        requestAnimationFrame(() => addressRef.current?.select());
+      } else {
+        addressRef.current?.blur();
+      }
+      return;
+    }
+
+    if (event.key === 'Delete' && event.shiftKey) {
+      const suggestion = suggestions[selectedSuggestion];
+      if (suggestion?.kind === 'history' && suggestion.url) {
+        event.preventDefault();
+        void api
+          .omniboxRemoveHistory(suggestion.url)
+          .then((result) => {
+            if (result?.ok) applyOmniboxResults(result);
+          })
+          .catch((error) => showError(errorText(error)));
+      }
+    }
   }
 
   function onTitleBandDoubleClick(event: ReactMouseEvent<HTMLElement>) {
@@ -587,6 +904,42 @@ export function Shell() {
             <h1 id="section-title">{sectionTitleFor(section.activeSection)}</h1>
           </div>
         )}
+        {section.activeSection === 'library' && libraryToolbar?.ready && (
+          <div id="library-toolbar" aria-label="媒体库状态">
+            <div className="library-view-switch" role="tablist" aria-label="媒体库视图">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={libraryToolbar.view === 'active'}
+                className={libraryToolbar.view === 'active' ? 'active' : undefined}
+                onClick={() => changeLibraryView('active')}
+              >
+                媒体库
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={libraryToolbar.view === 'trash'}
+                className={libraryToolbar.view === 'trash' ? 'active' : undefined}
+                onClick={() => changeLibraryView('trash')}
+              >
+                回收站
+                {libraryToolbar.trashCount > 0 ? ` (${libraryToolbar.trashCount})` : ''}
+              </button>
+            </div>
+            <span className="library-meta">共 {libraryToolbar.total} 个</span>
+            {libraryToolbar.view === 'trash' && libraryToolbar.trashSize > 0 && (
+              <span className="library-meta">占用 {formatSize(libraryToolbar.trashSize)}</span>
+            )}
+            <span
+              className={`library-vfs ${libraryToolbar.vfsConnected ? 'ok' : 'off'}`}
+              title={libraryToolbar.vfsConnected ? 'VFS 已连接' : 'VFS 未连接'}
+            >
+              <span className="library-vfs-dot" aria-hidden="true" />
+              VFS {libraryToolbar.vfsConnected ? '已连接' : '未连接'}
+            </span>
+          </div>
+        )}
         <div id="global-controls">
           <button
             id="toggle-chat"
@@ -687,12 +1040,26 @@ export function Shell() {
             id="address"
             ref={addressRef}
             spellCheck={false}
-            placeholder="输入网址…"
+            autoComplete="off"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={suggestions.length > 0}
+            aria-controls="omnibox-overlay"
+            placeholder="搜索或输入网址…"
             value={address}
-            onChange={(event) => setAddress(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') submitAddress();
+            onChange={(event) =>
+              changeAddress(
+                event.target.value,
+                (event.nativeEvent as InputEvent).isComposing === true
+              )
+            }
+            onCompositionEnd={(event) => {
+              inlineSuppressed.current = false;
+              runOmniboxQuery(event.currentTarget.value);
             }}
+            onFocus={onAddressFocus}
+            onBlur={onAddressBlur}
+            onKeyDown={onAddressKeyDown}
           />
           {findOpen && (
             <div id="find-bar" className="find-bar">
@@ -733,7 +1100,7 @@ export function Shell() {
               </button>
             </div>
           )}
-          <button id="go" onClick={submitAddress}>
+          <button id="go" onClick={() => void submitAddress()}>
             打开
           </button>
           <button id="zoom-out" title="缩小" aria-label="缩小" onClick={() => changeZoom(-0.5)}>
@@ -768,7 +1135,12 @@ export function Shell() {
         </section>
       </aside>
 
-      <p id="error" className="error shell-error" hidden={!errorMessage}>
+      <p
+        id="error"
+        className="error shell-error"
+        hidden={!errorMessage}
+        title={errorMessage || undefined}
+      >
         {errorMessage}
       </p>
 

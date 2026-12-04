@@ -10,6 +10,10 @@ import {
   TRAFFIC_LIGHT_RESERVE_WIDTH,
   computeCaptureOverlay,
   computeLayout,
+  computeOmniboxOverlayRect,
+  OMNIBOX_MAX_ROWS,
+  OMNIBOX_PANEL_PADDING,
+  OMNIBOX_ROW_HEIGHT,
 } from '../src/window/layout';
 
 describe('computeLayout', () => {
@@ -162,5 +166,48 @@ describe('computeCaptureOverlay', () => {
       width: 1280 - NAV_WIDTH_COLLAPSED,
       height: CAPTURE_HEIGHT,
     });
+  });
+});
+
+describe('computeOmniboxOverlayRect', () => {
+  it('positions the overlay directly below the address field', () => {
+    const rect = computeOmniboxOverlayRect({ x: 120, y: 60, width: 480, height: 32 }, 4, {
+      width: 1280,
+      height: 860,
+    });
+
+    expect(rect).toEqual({
+      x: 120,
+      y: 92,
+      width: 480,
+      height: 4 * OMNIBOX_ROW_HEIGHT + OMNIBOX_PANEL_PADDING,
+    });
+  });
+
+  it('caps the overlay at the maximum number of rows', () => {
+    const rect = computeOmniboxOverlayRect({ x: 120, y: 60, width: 480, height: 32 }, 20, {
+      width: 1280,
+      height: 860,
+    });
+    expect(rect.height).toBe(OMNIBOX_MAX_ROWS * OMNIBOX_ROW_HEIGHT + OMNIBOX_PANEL_PADDING);
+  });
+
+  it('clamps the rectangle inside the window', () => {
+    const rect = computeOmniboxOverlayRect({ x: 1100, y: 700, width: 400, height: 32 }, 8, {
+      width: 1280,
+      height: 760,
+    });
+    expect(rect.x).toBe(1100);
+    expect(rect.y).toBe(732);
+    expect(rect.width).toBe(180);
+    expect(rect.height).toBe(28);
+  });
+
+  it('returns a zero-height rectangle without rows', () => {
+    const rect = computeOmniboxOverlayRect({ x: 120, y: 60, width: 480, height: 32 }, 0, {
+      width: 1280,
+      height: 860,
+    });
+    expect(rect.height).toBe(OMNIBOX_PANEL_PADDING);
   });
 });

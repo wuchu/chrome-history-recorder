@@ -197,36 +197,15 @@ body {
 .console-page {
   box-sizing: border-box;
   min-height: 100vh;
-  padding: 24px 32px 48px;
+  padding: 6px;
   background: var(--options-shell-gradient);
 }
 
 .console-pageBleed {
-  padding: 0;
+  padding: 6px;
   overflow: hidden;
 }
 
 .console-page > .ant-space {
   width: 100%;
-}
-
-.console-section-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-.console-section-header h1 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--options-strong);
-}
-
-.console-section-header p {
-  margin: 4px 0 0;
-  color: var(--options-text);
-  font-size: 13px;
 }

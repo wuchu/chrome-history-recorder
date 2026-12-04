@@ -5,11 +5,11 @@ TBD - created by archiving change add-global-browser-copilot. Update Purpose aft
 ## Requirements
 ### Requirement: Global copilot chat panel
 
-The desktop application SHALL provide a global copilot chat panel as the sole right-side panel, rendered with the reusable component-based chat surface. The panel SHALL be available across all navigation destinations (首页 / 媒体库 / 下载 / 设置), SHALL be collapsible through a fixed top-right control, and SHALL NOT contain secondary 捕获/下载/设置 sections.
+The desktop application SHALL provide a global copilot chat panel as the sole right-side panel, rendered with the reusable component-based chat surface. The panel SHALL be available across all navigation destinations (首页 / 媒体库 / 设置), SHALL be collapsible through a fixed top-right control, and SHALL NOT contain secondary 捕获/下载/设置 sections.
 
 #### Scenario: Chat across destinations
 
-- **WHEN** the user switches between Home page tabs or between navigation destinations (媒体库 / 下载 / 设置)
+- **WHEN** the user switches between Home page tabs or between navigation destinations (媒体库 / 设置)
 - **THEN** the copilot chat history and composer SHALL remain available
 - **AND** the application SHALL NOT show a dedicated Agent tab or sidebar secondary sections
 
@@ -62,7 +62,7 @@ Copilot browser and media tools SHALL operate on the active page tab by default 
 
 #### Scenario: A non-Home section is active
 
-- **WHEN** a non-Home destination (媒体库 / 下载 / 设置) is active and the assistant calls a browser tool without a tab ID
+- **WHEN** a non-Home destination (媒体库 / 设置) is active and the assistant calls a browser tool without a tab ID
 - **THEN** the tool SHALL target the last active page tab or return a structured request for the user to choose
 - **AND** it SHALL NOT target the section view
 
@@ -166,7 +166,7 @@ The copilot SHALL know the current page-tab list, active tab, and when the activ
 
 #### Scenario: User switches to a section
 
-- **WHEN** the user activates 媒体库/设置/下载 during a conversation
+- **WHEN** the user activates 媒体库/设置 during a conversation
 - **THEN** the chat context SHALL identify the last active page tab as the AI target
 - **AND** AI tab tools SHALL continue to operate only on page tabs
 

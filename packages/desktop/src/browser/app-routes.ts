@@ -37,15 +37,6 @@ export const SECTION_DEFINITIONS: Record<SectionId, SectionDefinition> = {
     optionsHash: null,
     localFile: 'library.html',
   },
-  downloads: {
-    id: 'downloads',
-    title: '下载',
-    order: 2,
-    preload: 'main',
-    contextIsolation: true,
-    optionsHash: null,
-    localFile: 'downloads.html',
-  },
   tags: {
     id: 'tags',
     title: '标签',

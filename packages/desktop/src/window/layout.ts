@@ -1,4 +1,4 @@
-export type SectionId = 'home' | 'library' | 'downloads' | 'tags' | 'tasks' | 'settings';
+export type SectionId = 'home' | 'library' | 'tags' | 'tasks' | 'settings';
 
 /** Full-width custom title band at the top of the window. */
 export const TITLEBAR_HEIGHT = 44;
@@ -14,6 +14,9 @@ export const CHAT_WIDTH = 360;
 export const CAPTURE_HEIGHT = 200;
 /** @deprecated kept as an alias for the global chat column width. */
 export const SIDEBAR_WIDTH = CHAT_WIDTH;
+export const OMNIBOX_ROW_HEIGHT = 36;
+export const OMNIBOX_PANEL_PADDING = 8;
+export const OMNIBOX_MAX_ROWS = 8;
 
 export interface Rect {
   x: number;
@@ -70,6 +73,24 @@ export function computeLayout(size: WindowSize, options: LayoutOptions = {}): Vi
       height: Math.max(0, height - contentTop),
     },
   };
+}
+
+/**
+ * Position the omnibox suggestion overlay directly below the address field.
+ * `input` is the address field's rectangle in window coordinates; the result is
+ * clamped to the window and sized by the number of suggestion rows.
+ */
+export function computeOmniboxOverlayRect(input: Rect, rows: number, size: WindowSize): Rect {
+  const windowWidth = Math.max(0, Math.floor(size.width));
+  const windowHeight = Math.max(0, Math.floor(size.height));
+  const x = Math.max(0, Math.round(input.x));
+  const y = Math.max(0, Math.round(input.y + input.height));
+  const availableWidth = Math.max(0, windowWidth - x);
+  const width = Math.min(Math.max(160, Math.round(input.width)), availableWidth);
+  const rowCount = Math.max(0, Math.min(OMNIBOX_MAX_ROWS, Math.floor(rows)));
+  const desired = rowCount * OMNIBOX_ROW_HEIGHT + OMNIBOX_PANEL_PADDING;
+  const height = Math.max(0, Math.min(desired, windowHeight - y));
+  return { x, y, width, height };
 }
 
 export function computeCaptureOverlay(size: WindowSize, options: LayoutOptions = {}): Rect | null {

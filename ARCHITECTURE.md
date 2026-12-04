@@ -22,14 +22,15 @@
 │ 导航   │ 首页: page WebContentsView ×N    │ global Chat     │
 │ rail   │ 标签条/地址栏/底部 Capture(仅首页)│ 工具卡片        │
 │ 首页   ├──────────────────────────────────┤                 │
-│ 媒体库 │ 媒体库/下载/设置:                │                 │
-│ 下载   │ singleton section WebContentsView│                 │
+│ 媒体库 │ 媒体库/标签/任务/设置:           │                 │
+│ 标签   │ singleton section WebContentsView│                 │
+│ 任务   │                                  │                 │
 │ 设置   │                                  │                 │
 ├────────┴──────────────────────────────────┴─────────────────┤
 │ main process                                                │
 │   BrowserTabModel（page-only） · section views              │
 │   capture host (CDP) · CopilotManager · ChatStore            │
-│   AgentRunManager · PiAgentHost · downloads · permissions   │
+│   AgentRunManager · PiAgentHost · permissions                │
 │   find · zoom · context menus · media:// · session restore  │
 ├─────────────────────────────────────────────────────────────┤
 │ Backend utilityProcess（pnpm-deployed packages/app）         │
@@ -41,9 +42,11 @@
 关键决策：
 
 - **UI 独立成包**：所有桌面 UI HTML、React/TypeScript 组件与样式位于 `packages/ui`，由 Vite 多页构建到 `packages/desktop/renderer/ui/`；`packages/desktop` 只保留主进程与 preload。开发期 `dev:desktop:ui` 让 Electron 加载本地 Vite dev server，获得 Fast Refresh；打包运行只加载 `file://` 产物。
-- **单窗口 + 全局导航**：左侧 rail 是唯一的应用级导航（首页/媒体库/下载/标签/任务/设置）。`BrowserTabModel` 只管理 page tabs；媒体库/下载/设置是 singleton section views，不再创建 BrowserWindow 或 tab-strip app tab；只挂载 active 的 `WebContentsView`。
+- **单窗口 + 全局导航**：左侧 rail 是唯一的应用级导航（首页/媒体库/标签/任务/设置）。`BrowserTabModel` 只管理 page tabs；媒体库/标签/任务/设置是 singleton section views，不再创建 BrowserWindow 或 tab-strip app tab；只挂载 active 的 `WebContentsView`。
 - **自定义标题栏**：macOS 窗口使用 `titleBarStyle: 'hiddenInset'` 保留原生交通灯；顶部 44px 全宽 title band 左侧预留 80px 交通灯区，Home 标签条、非 Home 分区标题和 Chat 开关都在 band 内。rail、Chat 列与内容区从 band 下沿开始，全屏时预留区收起。
 - **首页拥有浏览器**：page-tab strip、地址栏、active page 视图和底部 Capture 面板只在首页出现；浏览器标签仅用于浏览外部网页。
+- **地址栏是 omnibox**：用户输入先经 `resolveOmniboxInput` 判定为 URL 或搜索（默认 Google；`localhost`/IP 使用 http；`Cmd/Ctrl+Enter` 强制 URL，`Alt+Enter` 新标签）。候选来自已打开的用户标签与本地 SQLite 历史，由独立的 trusted overlay `WebContentsView` 渲染在地址栏正下方，只覆盖自身矩形，页面不缩放、不重排。
+- **本地浏览历史**：`userData/omnibox-history.db` 记录用户页面标签的主框架 http(s) 导航、标题和输入次数，上限 5000 条，仅保存在本机；历史用于地址栏排序与内联补全，可在设置中清除。
 - **可折叠 rail + 全局 Chat**：rail 可折叠（56px ↔ 200px）；右侧 Chat 是全局栏，由 title band 尾部开关控制，跨分区可用；底部 Capture 面板仅首页显示，切换分区时后台捕获不中断。
 - **共享登录**：AI 默认操作 active tab 的 `persist:web`；独立运行使用 AI-owned 隔离标签并清理分区。
 - **全局 Copilot**：右侧聊天面板全局控制；`CopilotManager` 将消息转成 turn/run，工具步骤以卡片展示；支持排队、中断并发送、暂停/恢复/接管/停止。
@@ -84,7 +87,7 @@ Chrome Media Recorder 使用 **四层**架构：薄 extension UX 层、长驻 ap
 
 ### 0. UI（`packages/ui`）
 
-- **职责**：桌面渲染层的唯一来源——信任壳、媒体库/标签/任务/下载/设置分区页、捕获面板、Copilot 聊天、静态 start/error 页，以及 typed preload bridge。桌面控制台（含媒体库与 AI 设置）完全由 `ui` 实现，不加载扩展 Options 构建产物。
+- **职责**：桌面渲染层的唯一来源——信任壳、媒体库/标签/任务/设置分区页、捕获面板、Copilot 聊天、静态 start/error 页，以及 typed preload bridge。桌面控制台（含媒体库与 AI 设置）完全由 `ui` 实现，不加载扩展 Options 构建产物。
 - **技术**：React 18、TypeScript、Ant Design、Vite 多页构建；信任页允许 antd 的 CSS-in-JS 内联样式，脚本仍限制为本地来源。
 - **边界**：不 import `electron`；preload 实现（`packages/desktop/src/preload.ts`）仍留在 desktop，所有分区页只消费 `window.desktop`。`ui` 与 `extension` 互不 import，各自维护控制台实现。
 - **产物**：`packages/desktop/renderer/ui/pages/*.html` + `assets/*`，由 electron-builder 的 `renderer/**/*` 规则打进应用。

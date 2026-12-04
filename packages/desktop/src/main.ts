@@ -10,12 +10,10 @@ import {
   nativeImage,
   protocol,
   session,
-  shell,
   Tray,
 } from 'electron';
 import type {
   ContextMenuParams,
-  DownloadItem,
   IpcMainInvokeEvent,
   MenuItemConstructorOptions,
   NativeImage,
@@ -25,22 +23,33 @@ import type {
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { computeCaptureOverlay, computeLayout, type SectionId } from './window/layout';
+import {
+  computeCaptureOverlay,
+  computeLayout,
+  computeOmniboxOverlayRect,
+  OMNIBOX_MAX_ROWS,
+  type SectionId,
+} from './window/layout';
 import {
   EVENTS,
   IPC,
+  isSearchEngineId,
   isVideoMode,
   normalizeNavigationUrl,
   sanitizeCandidates,
+  sanitizeLibraryToolbarCommand,
+  sanitizeLibraryToolbarState,
   type AgentProviderStatus,
   type AppPreferences,
   type BrowserTabState,
   type ConfirmRequestState,
   type CopilotAction,
   type CopilotState,
-  type DownloadItemState,
+  type LibraryToolbarState,
+  type OmniboxRect,
+  type OmniboxResults,
+  type OmniboxSuggestion,
   type PanelState,
-  type DownloadsState,
   type IpcResult,
   type NavigationState,
   type PermissionRequestState,
@@ -53,6 +62,19 @@ import {
   type WindowChromeState,
 } from './ipc/contract';
 import { BrowserTabModel } from './browser/tab-model';
+import {
+  isHttpUrl,
+  isValidSearchTemplate,
+  resolveOmniboxInput,
+  type OmniboxTarget,
+} from './browser/omnibox';
+import { rankOmniboxSuggestions, type OmniboxTabCandidate } from './browser/omnibox-suggestions';
+import { HistoryStore, type HistoryEntry } from './browser/history-store';
+import {
+  DEFAULT_SEARCH_ENGINE,
+  normalizeSearchEngine,
+  searchTemplateFor,
+} from './browser/search-engines';
 import { NAV_SECTION_IDS, SECTION_DEFINITIONS, isSectionId } from './browser/app-routes';
 import {
   parseBrowserSession,
@@ -105,7 +127,6 @@ import { createWebContentsMediaPage } from './agent/tools/web-contents-media-pag
 import { createWebContentsSignInPage } from './agent/tools/web-contents-signin-page';
 import type { MediaCandidate } from './capture/types';
 import { redactText } from './diagnostics/redact';
-import { applyBrowserIdentity, USER_AGENT, userAgentDataScript } from './browser-identity';
 import {
   contentWebPreferences,
   hardenChromeView,
@@ -119,6 +140,7 @@ const UI_DIR = path.join(APP_ROOT, 'renderer', 'ui');
 const UI_PAGES_DIR = path.join(UI_DIR, 'pages');
 const RENDERER_PAGE = 'index.html';
 const CAPTURE_PANEL_PAGE = 'capture.html';
+const OMNIBOX_PAGE = 'omnibox.html';
 const START_PAGE = 'static/start.html';
 const ERROR_PAGE = 'static/error.html';
 const BACKEND_WS_PORT = backendPort('CAPTURE_BACKEND_WS_PORT', 18765);
@@ -226,13 +248,21 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-app.userAgentFallback = USER_AGENT;
 app.commandLine.appendSwitch('lang', 'zh-CN');
 
 let win: BaseWindow | null = null;
 let chromeView: WebContentsView | null = null;
 let captureView: WebContentsView | null = null;
 let captureViewAttached = false;
+let omniboxView: WebContentsView | null = null;
+let omniboxViewAttached = false;
+let omniboxReady = false;
+let omniboxRect: OmniboxRect | null = null;
+let omniboxSuggestions: OmniboxSuggestion[] = [];
+let omniboxInline: string | null = null;
+let omniboxSelectedIndex = -1;
+let lastOmniboxQuery = '';
+let historyStore: HistoryStore | null = null;
 let lastPageTabId: string | null = null;
 let agentRunTargetTabId: string | null = null;
 let ipcRegistered = false;
@@ -262,6 +292,7 @@ let appPreferences: AppPreferences = {
   captureOpen: false,
   activeSection: 'home',
   navCollapsed: true,
+  searchEngine: DEFAULT_SEARCH_ENGINE,
 };
 let panelState: PanelState = { chatOpen: true, captureOpen: false };
 let tray: Tray | null = null;
@@ -285,6 +316,15 @@ interface SectionViewRuntime {
 }
 
 const sectionRuntime = new Map<SectionId, SectionViewRuntime>();
+
+let libraryToolbarState: LibraryToolbarState = {
+  ready: false,
+  view: 'active',
+  total: 0,
+  trashCount: 0,
+  trashSize: 0,
+  vfsConnected: false,
+};
 
 const tabModel = new BrowserTabModel();
 const tabRuntime = new Map<string, TabRuntime>();
@@ -537,6 +577,7 @@ function loadAppPreferences(): AppPreferences {
       captureOpen: raw.captureOpen === true,
       activeSection: isSectionId(raw.activeSection) ? raw.activeSection : 'home',
       navCollapsed: raw.navCollapsed !== false,
+      searchEngine: normalizeSearchEngine(raw.searchEngine),
     };
   } catch {
     return {
@@ -545,6 +586,7 @@ function loadAppPreferences(): AppPreferences {
       captureOpen: false,
       activeSection: 'home',
       navCollapsed: true,
+      searchEngine: DEFAULT_SEARCH_ENGINE,
     };
   }
 }
@@ -747,102 +789,6 @@ function createDockAdapter(): DockAdapter {
   };
 }
 
-const downloadStates = new Map<string, DownloadItemState>();
-const downloadItems = new Map<string, DownloadItem>();
-const downloadSessions = new WeakSet<Session>();
-let downloadCounter = 0;
-
-function downloadsState(): DownloadsState {
-  return {
-    items: [...downloadStates.values()].sort((a, b) => b.startedAt - a.startedAt),
-  };
-}
-
-function broadcastDownloads(): void {
-  broadcastToUi(EVENTS.downloads, downloadsState());
-}
-
-function sanitizeDownloadFilename(raw: string): string {
-  // eslint-disable-next-line no-control-regex
-  const cleaned = raw.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
-  return cleaned || 'download';
-}
-
-function uniqueDownloadPath(directory: string, filename: string): string {
-  const extension = path.extname(filename);
-  const base = filename.slice(0, filename.length - extension.length) || 'download';
-  let candidate = path.join(directory, filename);
-  let index = 1;
-  while (fs.existsSync(candidate)) {
-    candidate = path.join(directory, `${base} (${index})${extension}`);
-    index += 1;
-  }
-  return candidate;
-}
-
-function updateDownload(id: string, patch: Partial<DownloadItemState>): void {
-  const currentItem = downloadStates.get(id);
-  if (!currentItem) return;
-  downloadStates.set(id, { ...currentItem, ...patch });
-  broadcastDownloads();
-}
-
-function beginDownload(item: DownloadItem): void {
-  const id = `download-${++downloadCounter}`;
-  const filename = sanitizeDownloadFilename(item.getFilename() || 'download');
-  const directory = app.getPath('downloads');
-  fs.mkdirSync(directory, { recursive: true });
-  const savePath = uniqueDownloadPath(directory, filename);
-  item.setSavePath(savePath);
-
-  downloadStates.set(id, {
-    id,
-    filename,
-    url: item.getURL(),
-    mimeType: item.getMimeType() || 'application/octet-stream',
-    status: 'progressing',
-    receivedBytes: 0,
-    totalBytes: item.getTotalBytes(),
-    savePath,
-    startedAt: Date.now(),
-    completedAt: null,
-    error: null,
-  });
-  downloadItems.set(id, item);
-  broadcastDownloads();
-
-  item.on('updated', (_event, state) => {
-    updateDownload(id, {
-      status: state === 'interrupted' ? 'interrupted' : 'progressing',
-      receivedBytes: item.getReceivedBytes(),
-      totalBytes: item.getTotalBytes(),
-      savePath: item.getSavePath() || savePath,
-    });
-  });
-
-  item.once('done', (_event, state) => {
-    updateDownload(id, {
-      status: state,
-      receivedBytes: item.getReceivedBytes(),
-      totalBytes: item.getTotalBytes(),
-      savePath: item.getSavePath() || savePath,
-      completedAt: Date.now(),
-      error: state === 'interrupted' ? 'download-interrupted' : null,
-    });
-    downloadItems.delete(id);
-  });
-}
-
-function installDownloadHandler(target: Session): void {
-  if (downloadSessions.has(target)) return;
-  downloadSessions.add(target);
-  target.on('will-download', (_event, item) => beginDownload(item));
-}
-
-function downloadById(id: string): DownloadItemState | null {
-  return downloadStates.get(id) ?? null;
-}
-
 interface PendingPermission {
   callback: (allowed: boolean) => void;
   key: string;
@@ -871,6 +817,7 @@ function permissionOrigin(rawUrl: string): string {
 
 function bringChromeToFront(): void {
   if (!win || !chromeView) return;
+  hideOmniboxOverlay();
   try {
     win.contentView.removeChildView(chromeView);
   } catch {
@@ -1062,6 +1009,207 @@ function raiseCaptureOverlay(): void {
   raiseChildView(captureView);
 }
 
+function openHistoryStore(): HistoryStore | null {
+  try {
+    return new HistoryStore({
+      databasePath: path.join(app.getPath('userData'), 'omnibox-history.db'),
+      Database: loadElectronDatabaseConstructor(),
+    });
+  } catch (error) {
+    console.warn('[omnibox] history unavailable:', redactText(String(error)));
+    return null;
+  }
+}
+
+function recordHistoryVisit(tab: TabRuntime, url: string): void {
+  if (!historyStore || tab.owner !== 'user' || tab.loadingErrorPage) return;
+  if (!isHttpUrl(url) || isUiDevUrl(url)) return;
+  try {
+    const title = tab.view.webContents.getTitle() || '';
+    historyStore.recordVisit(url, title);
+  } catch (error) {
+    console.warn('[omnibox] failed to record visit:', redactText(String(error)));
+  }
+}
+
+function recordHistoryTitle(tab: TabRuntime, url: string, title: string): void {
+  if (!historyStore || tab.owner !== 'user' || tab.loadingErrorPage) return;
+  if (!isHttpUrl(url) || isUiDevUrl(url)) return;
+  try {
+    historyStore.recordTitle(url, title);
+  } catch (error) {
+    console.warn('[omnibox] failed to record title:', redactText(String(error)));
+  }
+}
+
+function configureOmniboxView(view: WebContentsView): void {
+  const contents = view.webContents;
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', (event, url) => {
+    if (url.startsWith(`file://${UI_DIR}`)) return;
+    const dev = uiDevServerUrl();
+    if (dev && url.startsWith(dev)) return;
+    event.preventDefault();
+  });
+}
+
+function ensureOmniboxView(): WebContentsView | null {
+  if (!win) return null;
+  if (omniboxView && !omniboxView.webContents.isDestroyed()) return omniboxView;
+
+  const view = new WebContentsView({
+    webPreferences: {
+      partition: 'persist:ui',
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webviewTag: false,
+    },
+  });
+  configureOmniboxView(view);
+  view.setBackgroundColor('#00000000');
+  omniboxView = view;
+  omniboxViewAttached = false;
+  omniboxReady = false;
+  view.webContents.on('did-finish-load', () => {
+    omniboxReady = true;
+    if (!omniboxViewAttached) return;
+    view.webContents.send(EVENTS.omniboxResults, {
+      suggestions: omniboxSuggestions,
+      inline: omniboxInline,
+      query: lastOmniboxQuery,
+    } satisfies OmniboxResults);
+    view.webContents.send(EVENTS.omniboxHighlight, omniboxSelectedIndex);
+  });
+  void loadUiPage(view.webContents, OMNIBOX_PAGE).catch((error) => {
+    console.warn('[omnibox] failed to load:', redactText(String(error)));
+    if (omniboxView === view) omniboxView = null;
+    try {
+      view.webContents.close();
+    } catch {
+      // Already destroyed.
+    }
+    hideOmniboxOverlay();
+  });
+  return view;
+}
+
+function positionOmniboxOverlay(): void {
+  if (!win || !omniboxView || !omniboxRect) return;
+  const [width, height] = win.getContentSize();
+  const next = computeOmniboxOverlayRect(omniboxRect, omniboxSuggestions.length, {
+    width,
+    height,
+  });
+  const current = omniboxView.getBounds();
+  if (
+    current.x !== next.x ||
+    current.y !== next.y ||
+    current.width !== next.width ||
+    current.height !== next.height
+  ) {
+    omniboxView.setBounds(next);
+  }
+}
+
+function prepareOmniboxOverlay(): void {
+  if (!win) return;
+  const view = ensureOmniboxView();
+  if (!view) return;
+  view.setVisible(false);
+  win.contentView.addChildView(view);
+  omniboxViewAttached = false;
+}
+
+function showOmniboxOverlay(): void {
+  if (!win || activeSection !== 'home' || !omniboxRect || omniboxSuggestions.length === 0) {
+    hideOmniboxOverlay();
+    return;
+  }
+  const view = ensureOmniboxView();
+  if (!view) return;
+  positionOmniboxOverlay();
+  if (omniboxReady) {
+    view.webContents.send(EVENTS.omniboxResults, {
+      suggestions: omniboxSuggestions,
+      inline: omniboxInline,
+      query: lastOmniboxQuery,
+    } satisfies OmniboxResults);
+    view.webContents.send(EVENTS.omniboxHighlight, omniboxSelectedIndex);
+  }
+  const children = win.contentView.children;
+  if (children[children.length - 1] !== view) win.contentView.addChildView(view);
+  view.setVisible(true);
+  omniboxViewAttached = true;
+}
+
+function raiseOmniboxOverlay(): void {
+  if (!win || !omniboxView || !omniboxViewAttached) return;
+  const children = win.contentView.children;
+  if (children[children.length - 1] !== omniboxView) {
+    win.contentView.addChildView(omniboxView);
+  }
+}
+
+function hideOmniboxOverlay(): void {
+  if (omniboxView && !omniboxView.webContents.isDestroyed()) {
+    omniboxView.setVisible(false);
+  }
+  omniboxViewAttached = false;
+  omniboxSelectedIndex = -1;
+  omniboxSuggestions = [];
+  omniboxInline = null;
+  omniboxView?.webContents.send(EVENTS.omniboxClosed);
+}
+
+function buildOmniboxResults(query: string): OmniboxResults {
+  const trimmed = query.trim();
+  const target = resolveOmniboxInput(trimmed, {
+    searchEngine: appPreferences.searchEngine,
+    searchTemplate: searchEngineTemplate(),
+  });
+  let history: HistoryEntry[] = [];
+  try {
+    history = historyStore
+      ? trimmed
+        ? historyStore.search(trimmed, 50)
+        : historyStore.recent(OMNIBOX_MAX_ROWS)
+      : [];
+  } catch (error) {
+    console.warn('[omnibox] history query failed:', redactText(String(error)));
+  }
+  const tabs: OmniboxTabCandidate[] = pageTabs()
+    .filter((tab) => tab.owner === 'user')
+    .map((tab) => ({
+      id: tab.id,
+      title: tab.view.webContents.getTitle() || '',
+      url: tab.loadingErrorPage ? tab.lastFailedUrl : displayUrl(tab.view.webContents),
+      active: isActiveTab(tab),
+    }))
+    .filter((tab) => isHttpUrl(tab.url) && !isUiDevUrl(tab.url));
+
+  return rankOmniboxSuggestions({
+    query: trimmed,
+    target,
+    engine: appPreferences.searchEngine,
+    history,
+    tabs,
+  });
+}
+
+function refreshOmnibox(query: string, rect?: OmniboxRect): OmniboxResults {
+  lastOmniboxQuery = query;
+  if (rect) omniboxRect = rect;
+  const results = buildOmniboxResults(query);
+  omniboxSuggestions = results.suggestions;
+  omniboxInline = results.inline;
+  omniboxSelectedIndex = results.suggestions.length > 0 ? 0 : -1;
+  if (results.suggestions.length > 0) showOmniboxOverlay();
+  else hideOmniboxOverlay();
+  return results;
+}
+
 function layout(): void {
   if (!win || !chromeView) return;
   const [width, height] = win.getContentSize();
@@ -1087,6 +1235,10 @@ function layout(): void {
     runtime?.view.setBounds(sectionLayout.content);
   }
   layoutCaptureOverlay(size);
+  if (omniboxViewAttached) {
+    positionOmniboxOverlay();
+    raiseOmniboxOverlay();
+  }
 }
 
 function detachAllContentViews(): void {
@@ -1127,6 +1279,7 @@ function attachActiveContent(focus = true): void {
 function activateTab(id: string, focus = true): boolean {
   const tab = tabById(id);
   if (!tab || !tabModel.activate(id)) return false;
+  hideOmniboxOverlay();
   if (tab.owner === 'user') lastPageTabId = id;
   if (captureService?.isActive() && captureTabId !== null && captureTabId !== tab.id) {
     void captureService.stop();
@@ -1187,6 +1340,13 @@ async function navigateTab(tab: TabRuntime, raw: string): Promise<IpcResult> {
     // Keep the original error instead of reporting the abort.
     if (tab.loadingErrorPage) return { ok: false, error: 'navigation-failed' };
     const message = String(error);
+    // ERR_ABORTED (-3) is a superseded or cancelled navigation (redirects,
+    // popups, rapid link clicks), not a page failure. Mirror the did-fail-load
+    // handler and keep it out of the user-facing error banner.
+    if (message.includes('ERR_ABORTED')) {
+      if (isActiveTab(tab)) publishState({ loading: false });
+      return { ok: true };
+    }
     tab.error = message;
     if (isActiveTab(tab)) {
       publishState({ error: message, loading: false });
@@ -1197,14 +1357,54 @@ async function navigateTab(tab: TabRuntime, raw: string): Promise<IpcResult> {
   }
 }
 
-async function navigate(raw: string): Promise<IpcResult> {
+interface NavigateOptions {
+  newTab?: boolean;
+  typed?: boolean;
+  forceUrl?: boolean;
+}
+
+function searchEngineTemplate(): string {
+  const template = searchTemplateFor(appPreferences.searchEngine);
+  return isValidSearchTemplate(template) ? template : searchTemplateFor(DEFAULT_SEARCH_ENGINE);
+}
+
+async function executeOmniboxTarget(
+  target: OmniboxTarget,
+  options: { typed?: boolean } = {}
+): Promise<IpcResult> {
+  if (target.kind === 'invalid') {
+    return {
+      ok: false,
+      error: target.reason === 'empty' ? 'empty-input' : 'blocked-scheme',
+    };
+  }
+
+  if (target.kind === 'url' && options.typed !== false) {
+    try {
+      historyStore?.recordTyped(target.url);
+    } catch (error) {
+      console.warn('[omnibox] failed to record typed URL:', redactText(String(error)));
+    }
+  }
+
   const tab = activeTab();
-  if (!tab) return { ok: false, error: 'no-active-view' };
-  if (activeSection !== 'home') {
-    const created = await createPageTab(raw, 'user');
+  if (target.disposition === 'newTab' || activeSection !== 'home' || !tab) {
+    const created = await createPageTab(target.url, 'user');
     return created.ok ? { ok: true } : { ok: false, error: created.error };
   }
-  return navigateTab(tab, raw);
+  const result = await navigateTab(tab, target.url);
+  if (result.ok) tab.view.webContents.focus();
+  return result;
+}
+
+async function navigate(raw: string, options: NavigateOptions = {}): Promise<IpcResult> {
+  const target = resolveOmniboxInput(raw, {
+    searchEngine: appPreferences.searchEngine,
+    searchTemplate: searchEngineTemplate(),
+    newTab: options.newTab,
+    forceUrl: options.forceUrl,
+  });
+  return executeOmniboxTarget(target, { typed: options.typed });
 }
 
 function back(): void {
@@ -1408,7 +1608,12 @@ function wireShortcuts(view: WebContentsView): void {
 function wireContentEvents(tab: TabRuntime): void {
   const contents = tab.view.webContents;
 
+  contents.on('focus', () => {
+    hideOmniboxOverlay();
+  });
+
   contents.on('did-start-loading', () => {
+    if (isActiveTab(tab)) hideOmniboxOverlay();
     if (tab.loadingErrorPage) {
       publishTabs();
       return;
@@ -1436,6 +1641,7 @@ function wireContentEvents(tab: TabRuntime): void {
       publishTabs();
       return;
     }
+    recordHistoryVisit(tab, url);
     if (isActiveTab(tab)) {
       publishState({ url });
       refreshNavigationState();
@@ -1456,6 +1662,7 @@ function wireContentEvents(tab: TabRuntime): void {
   });
 
   contents.on('page-title-updated', (_event, title) => {
+    recordHistoryTitle(tab, tab.lastUrl || contents.getURL(), title);
     if (isActiveTab(tab)) publishState({ title });
     else publishTabs();
   });
@@ -1466,7 +1673,6 @@ function wireContentEvents(tab: TabRuntime): void {
   });
 
   contents.on('dom-ready', () => {
-    void contents.executeJavaScript(userAgentDataScript(), false).catch(() => undefined);
     void contents
       .executeJavaScript(
         `(() => {
@@ -1642,8 +1848,6 @@ async function setAgentProfile(profile: AgentProfile): Promise<void> {
 
   if (profile === 'isolated') {
     hardenWebSession(agentPartition);
-    applyBrowserIdentity(session.fromPartition(agentPartition));
-    installDownloadHandler(session.fromPartition(agentPartition));
     installPermissionHandler(session.fromPartition(agentPartition));
     registerMediaProtocol(session.fromPartition(agentPartition).protocol, () => {
       return backendManager?.getInfo().workspacePath;
@@ -1694,7 +1898,7 @@ function createTabRuntime(
 }
 
 function sectionUrl(section: SectionId): string {
-  return uiPageUrl(SECTION_DEFINITIONS[section].localFile ?? 'downloads.html');
+  return uiPageUrl(SECTION_DEFINITIONS[section].localFile ?? 'library.html');
 }
 
 function configureSectionView(runtime: SectionViewRuntime): void {
@@ -1731,6 +1935,10 @@ function ensureSectionView(section: SectionId): SectionViewRuntime | null {
   });
   const runtime: SectionViewRuntime = { id: section, view, loaded: false };
   sectionRuntime.set(section, runtime);
+  if (section === 'library') {
+    libraryToolbarState = { ...libraryToolbarState, ready: false };
+    chromeView?.webContents.send(EVENTS.libraryToolbar, libraryToolbarState);
+  }
   configureSectionView(runtime);
   const targetUrl = sectionUrl(section);
   void view.webContents.loadURL(targetUrl).catch((error) => {
@@ -1741,6 +1949,7 @@ function ensureSectionView(section: SectionId): SectionViewRuntime | null {
 
 function activateSection(section: SectionId, focus = true): SectionActionResult {
   if (!isSectionId(section)) return { ok: false, error: 'invalid-section' };
+  hideOmniboxOverlay();
   if (section !== 'home') ensureSectionView(section);
 
   activeSection = section;
@@ -1863,10 +2072,157 @@ function registerIpc(): void {
     return false;
   };
 
+  const isOmniboxSender = (event: IpcMainInvokeEvent): boolean =>
+    event.sender === chromeView?.webContents || event.sender === omniboxView?.webContents;
+
+  const readOmniboxRect = (raw: unknown): OmniboxRect | null => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const value = raw as Record<string, unknown>;
+    const { x, y, width, height } = value;
+    if (
+      typeof x !== 'number' ||
+      typeof y !== 'number' ||
+      typeof width !== 'number' ||
+      typeof height !== 'number' ||
+      ![x, y, width, height].every((item) => Number.isFinite(item))
+    ) {
+      return null;
+    }
+    return { x, y, width, height };
+  };
+
   ipcMain.handle(IPC.navigate, async (event, raw: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    if (typeof raw !== 'string') return { ok: false, error: 'invalid-url' };
-    return navigate(raw);
+    if (typeof raw === 'string') return navigate(raw);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, error: 'invalid-url' };
+    }
+    const record = raw as Record<string, unknown>;
+    if (typeof record.url !== 'string') return { ok: false, error: 'invalid-url' };
+    return navigate(record.url, {
+      newTab: record.newTab === true,
+      forceUrl: record.forceUrl === true,
+    });
+  });
+
+  ipcMain.handle(IPC.omniboxQuery, (event, raw: unknown) => {
+    if (event.sender !== chromeView?.webContents) {
+      return { ok: false, error: 'untrusted', suggestions: [], inline: null };
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, error: 'invalid-input', suggestions: [], inline: null };
+    }
+    const record = raw as Record<string, unknown>;
+    const rect = readOmniboxRect(record.rect);
+    if (typeof record.query !== 'string' || !rect) {
+      return { ok: false, error: 'invalid-input', suggestions: [], inline: null };
+    }
+    const results = refreshOmnibox(record.query, rect);
+    return { ok: true, ...results };
+  });
+
+  ipcMain.handle(IPC.omniboxSnapshot, (event) => {
+    if (!isOmniboxSender(event)) {
+      return {
+        ok: false,
+        error: 'untrusted',
+        suggestions: [],
+        inline: null,
+        selectedIndex: -1,
+        visible: false,
+      };
+    }
+    const children = win?.contentView.children ?? [];
+    return {
+      ok: true,
+      suggestions: omniboxSuggestions,
+      inline: omniboxInline,
+      query: lastOmniboxQuery,
+      selectedIndex: omniboxSelectedIndex,
+      visible: omniboxViewAttached,
+      bounds: omniboxView?.getBounds(),
+      topmost: Boolean(omniboxView && children[children.length - 1] === omniboxView),
+    };
+  });
+
+  ipcMain.handle(IPC.omniboxAccept, async (event, raw: unknown) => {
+    if (!isOmniboxSender(event)) return { ok: false, error: 'untrusted' };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, error: 'invalid-input' };
+    }
+    const record = raw as Record<string, unknown>;
+    const id = typeof record.id === 'string' ? record.id : '';
+    const index = typeof record.index === 'number' ? Math.trunc(record.index) : -1;
+    const suggestion = id
+      ? omniboxSuggestions.find((entry) => entry.id === id)
+      : omniboxSuggestions[index];
+    if (!suggestion) return { ok: false, error: 'suggestion-not-found' };
+    const newTab = record.newTab === true;
+    hideOmniboxOverlay();
+
+    if (suggestion.kind === 'tab' && suggestion.tabId) {
+      return activateTab(suggestion.tabId, true)
+        ? { ok: true }
+        : { ok: false, error: 'tab-not-found' };
+    }
+    if (!suggestion.url) return { ok: false, error: 'invalid-suggestion' };
+    const typed = suggestion.kind === 'url' && suggestion.id === 'default';
+    return navigate(suggestion.url, { newTab, typed });
+  });
+
+  ipcMain.handle(IPC.omniboxHighlight, (event, raw: unknown) => {
+    if (event.sender !== chromeView?.webContents) return { ok: false, error: 'untrusted' };
+    const index =
+      raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? (raw as Record<string, unknown>).index
+        : null;
+    if (typeof index !== 'number' || !Number.isInteger(index)) {
+      return { ok: false, error: 'invalid-input' };
+    }
+    if (index < 0 || index >= omniboxSuggestions.length) {
+      return { ok: false, error: 'invalid-index' };
+    }
+    omniboxSelectedIndex = index;
+    omniboxView?.webContents.send(EVENTS.omniboxHighlight, index);
+    return { ok: true };
+  });
+
+  ipcMain.handle(IPC.omniboxClose, (event) => {
+    if (!isOmniboxSender(event)) return { ok: false, error: 'untrusted' };
+    hideOmniboxOverlay();
+    return { ok: true };
+  });
+
+  ipcMain.handle(IPC.omniboxRemoveHistory, (event, raw: unknown) => {
+    if (event.sender !== chromeView?.webContents) return { ok: false, error: 'untrusted' };
+    const url =
+      raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? (raw as Record<string, unknown>).url
+        : null;
+    if (typeof url !== 'string') return { ok: false, error: 'invalid-input' };
+    historyStore?.remove(url);
+    const results = refreshOmnibox(lastOmniboxQuery, omniboxRect ?? undefined);
+    return { ok: true, ...results };
+  });
+
+  ipcMain.handle(IPC.omniboxClearHistory, (event) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    historyStore?.clear();
+    const results = refreshOmnibox(lastOmniboxQuery, omniboxRect ?? undefined);
+    return { ok: true, ...results };
+  });
+
+  ipcMain.handle(IPC.omniboxSetSearchEngine, (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    const engine =
+      raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? (raw as Record<string, unknown>).engine
+        : null;
+    if (!isSearchEngineId(engine)) return { ok: false, error: 'invalid-engine' };
+    appPreferences = { ...appPreferences, searchEngine: engine };
+    persistAppPreferences();
+    refreshOmnibox(lastOmniboxQuery, omniboxRect ?? undefined);
+    return { ok: true, preferences: appPreferences };
   });
 
   ipcMain.handle(IPC.back, (event) => {
@@ -2023,6 +2379,44 @@ function registerIpc(): void {
     return activateSection(section);
   });
 
+  ipcMain.handle(IPC.libraryToolbarGet, (event) => {
+    if (!isTrusted(event)) {
+      return {
+        ready: false,
+        view: 'active',
+        total: 0,
+        trashCount: 0,
+        trashSize: 0,
+        vfsConnected: false,
+      } satisfies LibraryToolbarState;
+    }
+    return libraryToolbarState;
+  });
+
+  ipcMain.handle(IPC.libraryToolbarPublish, (event, raw: unknown) => {
+    const libraryRuntime = sectionRuntime.get('library');
+    if (!libraryRuntime || event.sender !== libraryRuntime.view.webContents) {
+      return { ok: false, error: 'untrusted' };
+    }
+    const next = sanitizeLibraryToolbarState(raw);
+    if (!next) return { ok: false, error: 'invalid-state' };
+    libraryToolbarState = next;
+    chromeView?.webContents.send(EVENTS.libraryToolbar, next);
+    return { ok: true };
+  });
+
+  ipcMain.handle(IPC.libraryToolbarCommand, (event, raw: unknown) => {
+    if (event.sender !== chromeView?.webContents) return { ok: false, error: 'untrusted' };
+    const command = sanitizeLibraryToolbarCommand(raw);
+    if (!command) return { ok: false, error: 'invalid-command' };
+    const libraryRuntime = sectionRuntime.get('library');
+    if (!libraryRuntime || libraryRuntime.view.webContents.isDestroyed()) {
+      return { ok: false, error: 'unavailable' };
+    }
+    libraryRuntime.view.webContents.send(EVENTS.libraryToolbarCommand, command);
+    return { ok: true };
+  });
+
   ipcMain.handle(IPC.navSetCollapsed, (event, raw: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     if (typeof raw !== 'boolean') return { ok: false, error: 'invalid-value' };
@@ -2126,61 +2520,6 @@ function registerIpc(): void {
       return { ok: false, error: 'tab-not-found' };
     }
     return { ok: true, state: tabState(), info: getSessionInfo() };
-  });
-
-  ipcMain.handle(IPC.downloadsGetState, (event) => {
-    if (!isTrusted(event)) return { items: [] };
-    return downloadsState();
-  });
-
-  ipcMain.handle(IPC.downloadCancel, (event, raw: unknown) => {
-    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    const id =
-      raw && typeof raw === 'object' && !Array.isArray(raw)
-        ? (raw as Record<string, unknown>).id
-        : null;
-    if (typeof id !== 'string') return { ok: false, error: 'invalid-download-id' };
-    const item = downloadItems.get(id);
-    if (!item) return { ok: false, error: 'download-not-active' };
-    item.cancel();
-    return { ok: true, state: downloadsState() };
-  });
-
-  ipcMain.handle(IPC.downloadOpen, async (event, raw: unknown) => {
-    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    const id =
-      raw && typeof raw === 'object' && !Array.isArray(raw)
-        ? (raw as Record<string, unknown>).id
-        : null;
-    if (typeof id !== 'string') return { ok: false, error: 'invalid-download-id' };
-    const entry = downloadById(id);
-    if (!entry) return { ok: false, error: 'download-not-found' };
-    if (!fs.existsSync(entry.savePath)) return { ok: false, error: 'file-missing' };
-    const errorText = await shell.openPath(entry.savePath);
-    return errorText ? { ok: false, error: errorText } : { ok: true };
-  });
-
-  ipcMain.handle(IPC.downloadShow, (event, raw: unknown) => {
-    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    const id =
-      raw && typeof raw === 'object' && !Array.isArray(raw)
-        ? (raw as Record<string, unknown>).id
-        : null;
-    if (typeof id !== 'string') return { ok: false, error: 'invalid-download-id' };
-    const entry = downloadById(id);
-    if (!entry) return { ok: false, error: 'download-not-found' };
-    if (!fs.existsSync(entry.savePath)) return { ok: false, error: 'file-missing' };
-    shell.showItemInFolder(entry.savePath);
-    return { ok: true };
-  });
-
-  ipcMain.handle(IPC.downloadClear, (event) => {
-    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    for (const [id, item] of downloadStates) {
-      if (item.status !== 'progressing') downloadStates.delete(id);
-    }
-    broadcastDownloads();
-    return { ok: true, state: downloadsState() };
   });
 
   ipcMain.handle(IPC.permissionRespond, (event, raw: unknown) => {
@@ -2343,7 +2682,16 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.appGetPreferences, (event) => {
-    if (!isTrusted(event)) return { launchAtLogin: false, chatOpen: true, captureOpen: false };
+    if (!isTrusted(event)) {
+      return {
+        launchAtLogin: false,
+        chatOpen: true,
+        captureOpen: false,
+        activeSection: 'home',
+        navCollapsed: true,
+        searchEngine: DEFAULT_SEARCH_ENGINE,
+      } satisfies AppPreferences;
+    }
     return appPreferences;
   });
 
@@ -2595,7 +2943,6 @@ async function createWindow(): Promise<void> {
   });
   win.contentView.addChildView(chromeView);
   chromeView.webContents.on('did-finish-load', broadcastWindowChrome);
-  installDownloadHandler(session.fromPartition(SHARED_PARTITION));
   installPermissionHandler(session.fromPartition(SHARED_PARTITION));
 
   const restored = loadBrowserSession();
@@ -2650,8 +2997,10 @@ async function createWindow(): Promise<void> {
   });
 
   attachActiveContent(false);
+  prepareOmniboxOverlay();
 
   win.on('resize', layout);
+  win.on('blur', hideOmniboxOverlay);
   win.on('enter-full-screen', broadcastWindowChrome);
   win.on('leave-full-screen', broadcastWindowChrome);
   win.on('close', () => {
@@ -2676,6 +3025,14 @@ async function createWindow(): Promise<void> {
     }
     captureView = null;
     captureViewAttached = false;
+    if (omniboxView && !omniboxView.webContents.isDestroyed()) {
+      omniboxView.webContents.close();
+    }
+    omniboxView = null;
+    omniboxViewAttached = false;
+    omniboxRect = null;
+    omniboxSuggestions = [];
+    omniboxInline = null;
     win = null;
     chromeView = null;
     tabRuntime.clear();
@@ -2730,6 +3087,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(async () => {
     appPreferences = loadAppPreferences();
+    historyStore = openHistoryStore();
     activeSection = appPreferences.activeSection;
     navCollapsed = appPreferences.navCollapsed;
     panelState = {
@@ -3054,7 +3412,6 @@ if (!app.requestSingleInstanceLock()) {
       signInMonitor.start();
     }
     hardenWebSession('persist:web');
-    applyBrowserIdentity(session.fromPartition('persist:web'));
     backendManager = new BackendManager({
       wsPort: BACKEND_WS_PORT,
       httpPort: BACKEND_HTTP_PORT,
@@ -3092,6 +3449,8 @@ app.on('will-quit', () => {
   }
   saveBrowserSessionNow();
   sessionReady = false;
+  historyStore?.close();
+  historyStore = null;
   stopAutoUpdates();
   tray?.destroy();
   tray = null;

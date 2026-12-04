@@ -1,4 +1,11 @@
-import type { BackendEvent, BackendInfo, BackendState, DesktopApi } from '../bridge/types';
+import type {
+  BackendEvent,
+  BackendInfo,
+  BackendState,
+  DesktopApi,
+  LibraryToolbarCommand,
+  LibraryToolbarState,
+} from '../bridge/types';
 import type {
   ExtensionConfig,
   MediaArchiveConfigUpdate,
@@ -86,6 +93,16 @@ export function backendInfo(): Promise<BackendInfo | null> {
 
 export function onBackendEvent(handler: (event: BackendEvent) => void): () => void {
   return api().onBackendEvent(handler);
+}
+
+export function publishLibraryToolbar(state: LibraryToolbarState): Promise<{ ok: boolean }> {
+  return api().libraryToolbarPublish(state);
+}
+
+export function onLibraryToolbarCommand(
+  handler: (command: LibraryToolbarCommand) => void
+): () => void {
+  return api().onLibraryToolbarCommand(handler);
 }
 
 export function getConfig(): Promise<ExtensionConfig> {

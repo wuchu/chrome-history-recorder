@@ -795,7 +795,7 @@ async function main() {
     const targets = await getTargets();
     const sectionUrls = targets
       .map((target) => target.url)
-      .filter((url) => /\/pages\/(library|tags|tasks|downloads|desktop-settings)\.html$/.test(url));
+      .filter((url) => /\/pages\/(library|tags|tasks|desktop-settings)\.html$/.test(url));
     record(
       'noExtensionOptionsTargets',
       sectionUrls.every((url) => url.startsWith('file://')) &&

@@ -18,21 +18,3 @@ export function ConsolePage({ children, className }: ConsolePageProps) {
     </ConsoleThemeProvider>
   );
 }
-
-interface ConsoleSectionHeaderProps {
-  title: string;
-  description?: string;
-  actions?: ReactNode;
-}
-
-export function ConsoleSectionHeader({ title, description, actions }: ConsoleSectionHeaderProps) {
-  return (
-    <div className="console-section-header">
-      <div>
-        <h1>{title}</h1>
-        {description ? <p>{description}</p> : null}
-      </div>
-      {actions ? <div>{actions}</div> : null}
-    </div>
-  );
-}

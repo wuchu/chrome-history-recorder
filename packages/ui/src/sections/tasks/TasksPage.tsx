@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Space, Spin, message } from 'antd';
-import { ConsolePage, ConsoleSectionHeader } from '../../console/ConsolePage';
+import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
 import { useTaskQueue, type AiTaskType } from '../../console/hooks/useTaskQueue';
 import TaskConsole from '../../console/components/TaskConsole';
@@ -172,7 +172,6 @@ function TasksSurface() {
   return (
     <>
       {contextHolder}
-      <ConsoleSectionHeader title="任务" description="媒体归档与 AI 分类/重命名队列。" />
       <Spin spinning={loading} tip="加载配置中...">
         <Space direction="vertical" size="large" className="full-width">
           <MediaArchiveCard

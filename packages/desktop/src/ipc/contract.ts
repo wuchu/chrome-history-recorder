@@ -67,11 +67,6 @@ export const IPC = {
   tabCreate: 'desktop:tab-create',
   tabClose: 'desktop:tab-close',
   tabActivate: 'desktop:tab-activate',
-  downloadsGetState: 'desktop:downloads-get-state',
-  downloadCancel: 'desktop:download-cancel',
-  downloadOpen: 'desktop:download-open',
-  downloadShow: 'desktop:download-show',
-  downloadClear: 'desktop:download-clear',
   permissionRespond: 'desktop:permission-respond',
   findStart: 'desktop:find-start',
   findStop: 'desktop:find-stop',
@@ -90,9 +85,20 @@ export const IPC = {
   appSetLaunchAtLogin: 'desktop:app-set-launch-at-login',
   sectionGetState: 'desktop:section-get-state',
   sectionActivate: 'desktop:section-activate',
+  libraryToolbarGet: 'desktop:library-toolbar-get',
+  libraryToolbarPublish: 'desktop:library-toolbar-publish',
+  libraryToolbarCommand: 'desktop:library-toolbar-command',
   navSetCollapsed: 'desktop:nav-set-collapsed',
   windowGetChrome: 'desktop:window-get-chrome',
   windowToggleZoom: 'desktop:window-toggle-zoom',
+  omniboxQuery: 'desktop:omnibox-query',
+  omniboxSnapshot: 'desktop:omnibox-snapshot',
+  omniboxAccept: 'desktop:omnibox-accept',
+  omniboxHighlight: 'desktop:omnibox-highlight',
+  omniboxClose: 'desktop:omnibox-close',
+  omniboxRemoveHistory: 'desktop:omnibox-remove-history',
+  omniboxClearHistory: 'desktop:omnibox-clear-history',
+  omniboxSetSearchEngine: 'desktop:omnibox-set-search-engine',
 } as const;
 
 export const EVENTS = {
@@ -104,7 +110,6 @@ export const EVENTS = {
   agentEvent: 'desktop:agent-event',
   agentProvider: 'desktop:agent-provider',
   tabs: 'desktop:tabs',
-  downloads: 'desktop:downloads',
   permissionRequest: 'desktop:permission-request',
   permissionResolved: 'desktop:permission-resolved',
   copilot: 'desktop:copilot',
@@ -117,7 +122,12 @@ export const EVENTS = {
   focusFind: 'desktop:focus-find',
   zoom: 'desktop:zoom',
   section: 'desktop:section',
+  libraryToolbar: 'desktop:library-toolbar',
+  libraryToolbarCommand: 'desktop:library-toolbar-command-event',
   windowChrome: 'desktop:window-chrome',
+  omniboxResults: 'desktop:omnibox-results',
+  omniboxHighlight: 'desktop:omnibox-highlight-event',
+  omniboxClosed: 'desktop:omnibox-closed',
 } as const;
 
 export interface NavigationState {
@@ -172,6 +182,24 @@ export interface SectionActionResult {
   section?: SectionState;
 }
 
+export type LibraryViewState = 'active' | 'trash';
+
+/**
+ * Status controls the media library publishes for the title band. The title
+ * band lives in the trusted chrome view, while the library renders in its own
+ * section view, so the main process relays this state between the two.
+ */
+export interface LibraryToolbarState {
+  ready: boolean;
+  view: LibraryViewState;
+  total: number;
+  trashCount: number;
+  trashSize: number;
+  vfsConnected: boolean;
+}
+
+export type LibraryToolbarCommand = { type: 'set-view'; view: LibraryViewState };
+
 export interface TabCreateInput {
   url?: string | null;
 }
@@ -181,32 +209,6 @@ export interface TabActionResult {
   error?: string;
   state?: TabsState;
   info?: SessionInfo;
-}
-
-export type DownloadStatus = 'progressing' | 'completed' | 'cancelled' | 'interrupted';
-
-export interface DownloadItemState {
-  id: string;
-  filename: string;
-  url: string;
-  mimeType: string;
-  status: DownloadStatus;
-  receivedBytes: number;
-  totalBytes: number;
-  savePath: string;
-  startedAt: number;
-  completedAt: number | null;
-  error: string | null;
-}
-
-export interface DownloadsState {
-  items: DownloadItemState[];
-}
-
-export interface DownloadActionResult {
-  ok: boolean;
-  error?: string;
-  state?: DownloadsState;
 }
 
 export interface PermissionRequestState {
@@ -229,12 +231,79 @@ export interface ZoomState {
   percent: number;
 }
 
+export type SearchEngineId = 'google' | 'bing' | 'duckduckgo' | 'baidu';
+
 export interface AppPreferences {
   launchAtLogin: boolean;
   chatOpen: boolean;
   captureOpen: boolean;
   activeSection: SectionId;
   navCollapsed: boolean;
+  searchEngine: SearchEngineId;
+}
+
+export interface OmniboxRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type OmniboxSuggestionKind = 'search' | 'url' | 'tab' | 'history';
+
+export interface OmniboxSuggestion {
+  id: string;
+  kind: OmniboxSuggestionKind;
+  title: string;
+  url?: string;
+  tabId?: string;
+  subtitle?: string;
+}
+
+export interface OmniboxResults {
+  suggestions: OmniboxSuggestion[];
+  inline: string | null;
+  query?: string;
+}
+
+export interface OmniboxQueryInput {
+  query: string;
+  rect: OmniboxRect;
+}
+
+export interface OmniboxQueryResult extends IpcResult, OmniboxResults {}
+
+export interface OmniboxSnapshotResult extends IpcResult, OmniboxResults {
+  selectedIndex: number;
+  visible: boolean;
+  bounds?: OmniboxRect;
+  topmost?: boolean;
+}
+
+export interface OmniboxAcceptInput {
+  id?: string;
+  index?: number;
+  newTab?: boolean;
+}
+
+export interface OmniboxHighlightInput {
+  index: number;
+}
+
+export interface OmniboxHistoryInput {
+  url: string;
+}
+
+export interface OmniboxSearchEngineInput {
+  engine: SearchEngineId;
+}
+
+export interface OmniboxPreferenceResult extends IpcResult {
+  preferences?: AppPreferences;
+}
+
+export function isSearchEngineId(value: unknown): value is SearchEngineId {
+  return value === 'google' || value === 'bing' || value === 'duckduckgo' || value === 'baidu';
 }
 
 export interface PanelState {
@@ -325,6 +394,44 @@ export interface AgentRunDetailResult {
 export interface IpcResult {
   ok: boolean;
   error?: string;
+}
+
+export function sanitizeLibraryToolbarState(raw: unknown): LibraryToolbarState | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  const view =
+    value.view === 'active' || value.view === 'trash' ? (value.view as LibraryViewState) : null;
+  const readCount = (input: unknown): number | null =>
+    typeof input === 'number' && Number.isFinite(input) && input >= 0 ? Math.floor(input) : null;
+  const total = readCount(value.total);
+  const trashCount = readCount(value.trashCount);
+  const trashSize = readCount(value.trashSize);
+  if (
+    typeof value.ready !== 'boolean' ||
+    view === null ||
+    typeof value.vfsConnected !== 'boolean' ||
+    total === null ||
+    trashCount === null ||
+    trashSize === null
+  ) {
+    return null;
+  }
+  return {
+    ready: value.ready,
+    view,
+    total,
+    trashCount,
+    trashSize,
+    vfsConnected: value.vfsConnected,
+  };
+}
+
+export function sanitizeLibraryToolbarCommand(raw: unknown): LibraryToolbarCommand | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const value = raw as Record<string, unknown>;
+  if (value.type !== 'set-view') return null;
+  if (value.view !== 'active' && value.view !== 'trash') return null;
+  return { type: 'set-view', view: value.view };
 }
 
 export function normalizeNavigationUrl(raw: string): string | null {

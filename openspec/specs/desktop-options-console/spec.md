@@ -127,7 +127,7 @@ The desktop console SHALL support `auto`, `light`, and `dark` theme modes, persi
 
 #### Scenario: Home shell remains dark
 - **WHEN** the console is in light mode
-- **THEN** the Home shell and the 下载 section SHALL keep the existing dark desktop theme
+- **THEN** the Home shell SHALL keep the existing dark desktop theme
 - **AND** the console SHALL NOT restyle browser chrome in this change
 
 ### Requirement: Console media actions

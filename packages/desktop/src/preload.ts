@@ -20,14 +20,21 @@ import {
   type BackendInfo,
   type BackendRequestResult,
   type BackendState,
-  type DownloadActionResult,
-  type DownloadsState,
   type FindResultState,
+  type LibraryToolbarCommand,
+  type LibraryToolbarState,
   type PermissionRequestState,
   type ZoomState,
   type CaptureSessionSnapshot,
   type MediaCandidate,
   type NavigationState,
+  type OmniboxAcceptInput,
+  type OmniboxPreferenceResult,
+  type OmniboxQueryInput,
+  type OmniboxQueryResult,
+  type OmniboxResults,
+  type OmniboxSnapshotResult,
+  type SearchEngineId,
   type SessionInfo,
   type SectionActionResult,
   type SectionId,
@@ -37,8 +44,13 @@ import {
   type WindowChromeState,
 } from './ipc/contract';
 
-const api = {
-  navigate: (url: string) => ipcRenderer.invoke(IPC.navigate, url),
+export const api = {
+  navigate: (url: string, options?: { newTab?: boolean; forceUrl?: boolean }) =>
+    ipcRenderer.invoke(IPC.navigate, {
+      url,
+      newTab: options?.newTab === true,
+      forceUrl: options?.forceUrl === true,
+    }),
   back: () => ipcRenderer.invoke(IPC.back),
   forward: () => ipcRenderer.invoke(IPC.forward),
   reload: () => ipcRenderer.invoke(IPC.reload),
@@ -73,14 +85,6 @@ const api = {
     ipcRenderer.invoke(IPC.tabClose, { tabId }) as Promise<TabActionResult>,
   tabActivate: (tabId: string) =>
     ipcRenderer.invoke(IPC.tabActivate, { tabId }) as Promise<TabActionResult>,
-  downloadsGetState: () => ipcRenderer.invoke(IPC.downloadsGetState) as Promise<DownloadsState>,
-  downloadCancel: (id: string) =>
-    ipcRenderer.invoke(IPC.downloadCancel, { id }) as Promise<DownloadActionResult>,
-  downloadOpen: (id: string) =>
-    ipcRenderer.invoke(IPC.downloadOpen, { id }) as Promise<DownloadActionResult>,
-  downloadShow: (id: string) =>
-    ipcRenderer.invoke(IPC.downloadShow, { id }) as Promise<DownloadActionResult>,
-  downloadClear: () => ipcRenderer.invoke(IPC.downloadClear) as Promise<DownloadActionResult>,
   permissionRespond: (id: string, allowed: boolean) =>
     ipcRenderer.invoke(IPC.permissionRespond, { id, allowed }) as Promise<{
       ok: boolean;
@@ -120,8 +124,29 @@ const api = {
   sectionGetState: () => ipcRenderer.invoke(IPC.sectionGetState) as Promise<SectionState>,
   sectionActivate: (section: SectionId) =>
     ipcRenderer.invoke(IPC.sectionActivate, { section }) as Promise<SectionActionResult>,
+  libraryToolbarGet: () =>
+    ipcRenderer.invoke(IPC.libraryToolbarGet) as Promise<LibraryToolbarState>,
+  libraryToolbarPublish: (state: LibraryToolbarState) =>
+    ipcRenderer.invoke(IPC.libraryToolbarPublish, state) as Promise<IpcResult>,
+  libraryToolbarCommand: (command: LibraryToolbarCommand) =>
+    ipcRenderer.invoke(IPC.libraryToolbarCommand, command) as Promise<IpcResult>,
   navSetCollapsed: (collapsed: boolean) =>
     ipcRenderer.invoke(IPC.navSetCollapsed, collapsed) as Promise<SectionActionResult>,
+  omniboxQuery: (input: OmniboxQueryInput) =>
+    ipcRenderer.invoke(IPC.omniboxQuery, input) as Promise<OmniboxQueryResult>,
+  omniboxSnapshot: () => ipcRenderer.invoke(IPC.omniboxSnapshot) as Promise<OmniboxSnapshotResult>,
+  omniboxAccept: (input: OmniboxAcceptInput) =>
+    ipcRenderer.invoke(IPC.omniboxAccept, input) as Promise<{ ok: boolean; error?: string }>,
+  omniboxHighlight: (index: number) =>
+    ipcRenderer.invoke(IPC.omniboxHighlight, { index }) as Promise<{ ok: boolean; error?: string }>,
+  omniboxClose: () =>
+    ipcRenderer.invoke(IPC.omniboxClose) as Promise<{ ok: boolean; error?: string }>,
+  omniboxRemoveHistory: (url: string) =>
+    ipcRenderer.invoke(IPC.omniboxRemoveHistory, { url }) as Promise<OmniboxQueryResult>,
+  omniboxClearHistory: () =>
+    ipcRenderer.invoke(IPC.omniboxClearHistory) as Promise<OmniboxQueryResult>,
+  omniboxSetSearchEngine: (engine: SearchEngineId) =>
+    ipcRenderer.invoke(IPC.omniboxSetSearchEngine, { engine }) as Promise<OmniboxPreferenceResult>,
   getWindowChrome: () => ipcRenderer.invoke(IPC.windowGetChrome) as Promise<WindowChromeState>,
   toggleWindowZoom: () => ipcRenderer.invoke(IPC.windowToggleZoom) as Promise<IpcResult>,
   copilotGetState: () => ipcRenderer.invoke(IPC.copilotGetState) as Promise<CopilotState>,
@@ -191,11 +216,6 @@ const api = {
     ipcRenderer.on(EVENTS.tabs, listener);
     return () => ipcRenderer.removeListener(EVENTS.tabs, listener);
   },
-  onDownloads: (callback: (state: DownloadsState) => void) => {
-    const listener = (_event: unknown, state: DownloadsState) => callback(state);
-    ipcRenderer.on(EVENTS.downloads, listener);
-    return () => ipcRenderer.removeListener(EVENTS.downloads, listener);
-  },
   onPermissionRequest: (callback: (request: PermissionRequestState) => void) => {
     const listener = (_event: unknown, request: PermissionRequestState) => callback(request);
     ipcRenderer.on(EVENTS.permissionRequest, listener);
@@ -232,10 +252,35 @@ const api = {
     ipcRenderer.on(EVENTS.section, listener);
     return () => ipcRenderer.removeListener(EVENTS.section, listener);
   },
+  onLibraryToolbar: (callback: (state: LibraryToolbarState) => void) => {
+    const listener = (_event: unknown, state: LibraryToolbarState) => callback(state);
+    ipcRenderer.on(EVENTS.libraryToolbar, listener);
+    return () => ipcRenderer.removeListener(EVENTS.libraryToolbar, listener);
+  },
+  onLibraryToolbarCommand: (callback: (command: LibraryToolbarCommand) => void) => {
+    const listener = (_event: unknown, command: LibraryToolbarCommand) => callback(command);
+    ipcRenderer.on(EVENTS.libraryToolbarCommand, listener);
+    return () => ipcRenderer.removeListener(EVENTS.libraryToolbarCommand, listener);
+  },
   onWindowChrome: (callback: (state: WindowChromeState) => void) => {
     const listener = (_event: unknown, state: WindowChromeState) => callback(state);
     ipcRenderer.on(EVENTS.windowChrome, listener);
     return () => ipcRenderer.removeListener(EVENTS.windowChrome, listener);
+  },
+  onOmniboxResults: (callback: (results: OmniboxResults) => void) => {
+    const listener = (_event: unknown, results: OmniboxResults) => callback(results);
+    ipcRenderer.on(EVENTS.omniboxResults, listener);
+    return () => ipcRenderer.removeListener(EVENTS.omniboxResults, listener);
+  },
+  onOmniboxHighlight: (callback: (index: number) => void) => {
+    const listener = (_event: unknown, index: number) => callback(index);
+    ipcRenderer.on(EVENTS.omniboxHighlight, listener);
+    return () => ipcRenderer.removeListener(EVENTS.omniboxHighlight, listener);
+  },
+  onOmniboxClosed: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on(EVENTS.omniboxClosed, listener);
+    return () => ipcRenderer.removeListener(EVENTS.omniboxClosed, listener);
   },
   onCopilot: (callback: (state: CopilotState) => void) => {
     const listener = (_event: unknown, state: CopilotState) => callback(state);

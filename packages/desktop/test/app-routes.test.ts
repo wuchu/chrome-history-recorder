@@ -8,8 +8,8 @@ import {
 
 describe('navigation sections', () => {
   it('defines the rail destinations in order', () => {
-    expect(SECTION_IDS).toEqual(['home', 'library', 'downloads', 'tags', 'tasks', 'settings']);
-    expect(NAV_SECTION_IDS).toEqual(['library', 'downloads', 'tags', 'tasks', 'settings']);
+    expect(SECTION_IDS).toEqual(['home', 'library', 'tags', 'tasks', 'settings']);
+    expect(NAV_SECTION_IDS).toEqual(['library', 'tags', 'tasks', 'settings']);
   });
 
   it('declares trusted definitions for each section', () => {
@@ -29,7 +29,6 @@ describe('navigation sections', () => {
 
   it('loads every console section from a UI-owned page', () => {
     expect(SECTION_DEFINITIONS.library.localFile).toBe('library.html');
-    expect(SECTION_DEFINITIONS.downloads.localFile).toBe('downloads.html');
     expect(SECTION_DEFINITIONS.tags.localFile).toBe('tags.html');
     expect(SECTION_DEFINITIONS.tasks.localFile).toBe('tasks.html');
     expect(SECTION_DEFINITIONS.settings.localFile).toBe('desktop-settings.html');

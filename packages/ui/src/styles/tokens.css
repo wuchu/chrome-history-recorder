@@ -1,0 +1,12 @@
+:root {
+  color-scheme: dark;
+  --bg: #111111;
+  --panel: #181818;
+  --line: #2a2a2a;
+  --fg: #e8e8e8;
+  --muted: #9aa0a6;
+  --accent: #4f8cff;
+  --danger: #ff7b72;
+  --titlebar-height: 44px;
+  --traffic-light-reserve: 80px;
+}

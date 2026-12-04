@@ -13,7 +13,7 @@ The desktop UI SHALL render navigation affordances with `@ant-design/icons` comp
 #### Scenario: Navigation rail icons
 
 - **WHEN** the left navigation rail renders
-- **THEN** each destination SHALL show an Ant Design icon: `HomeOutlined` (首页), `PictureOutlined` (媒体库), `DownloadOutlined` (下载), `TagsOutlined` (标签), `ThunderboltOutlined` (任务), and `SettingOutlined` (设置)
+- **THEN** each destination SHALL show an Ant Design icon: `HomeOutlined` (首页), `PictureOutlined` (媒体库), `TagsOutlined` (标签), `ThunderboltOutlined` (任务), and `SettingOutlined` (设置)
 - **AND** the collapse/expand control SHALL use `MenuFoldOutlined` / `MenuUnfoldOutlined`
 
 #### Scenario: Home tab strip icons

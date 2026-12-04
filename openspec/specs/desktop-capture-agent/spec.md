@@ -54,7 +54,7 @@ The application SHALL expose agent and capture progress through the active Home 
 
 #### Scenario: Non-Home destination active
 
-- **WHEN** the active destination is 媒体库, 下载, or 设置
+- **WHEN** the active destination is 媒体库 or 设置
 - **THEN** the bottom Capture panel SHALL be hidden
 - **AND** there SHALL be no capturable page for that destination
 - **AND** an in-flight capture or agent run SHALL continue in the background

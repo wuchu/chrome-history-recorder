@@ -2,7 +2,7 @@
 
 Electron capture browser for macOS. This package is the Phase 1 foundation: a trusted
 application shell with sandboxed page and agent views, navigation, security defaults, and
-the Chrome-compatible browser identity.
+the native Electron/Chromium browser identity.
 
 ## Structure
 
@@ -13,7 +13,6 @@ src/window/layout.ts     pure layout math for chrome and content views
 src/ipc/contract.ts      channels, navigation state, URL validation
 src/security.ts          view and session hardening
 src/menu.ts              application menu and shortcuts
-src/browser-identity.ts  Chrome 158 UA, client hints, navigator.userAgentData
 src/agent/               run/step model, userData SQLite store, lifecycle manager
 src/agent/pi/            Pi utilityProcess host, protocol, tool bridge
 src/agent/tools/         read-only browser tools and WebContents adapter
@@ -72,11 +71,24 @@ conversation-only system prompt; it never creates an `AgentRunManager` run.
 ## Security model
 
 - Page tabs are sandboxed, have context isolation, no Node.js, no preload, and no webview tag.
-- `chromeView` and trusted section views (media library/settings/downloads) have approved
+- `chromeView` and trusted section views (media library/settings) have approved
   preloads; page tabs cannot reach the IPC bridge.
 - Only the trusted chrome/section surfaces may call IPC handlers.
 - Page popups are routed to the active content view or denied.
 - `will-attach-webview` is denied; the chrome UI cannot navigate away from local files.
+
+## Browser identity
+
+Page tabs, AI tabs, and shared/isolated partitions expose Electron's native Chromium
+identity: the user agent includes `Electron/<version>`, and client hints,
+`navigator.userAgentData`, language, and platform version come from the bundled runtime.
+The app does not spoof a Chrome version or patch `navigator`.
+
+Some sites (for example Cloudflare-protected media sites) still present a managed
+verification challenge to Electron. The app does not attempt to bypass it; the existing
+sign-in/verification takeover pauses the run for the user. If a challenge cannot be
+completed in this browser, use the Chrome extension or a real Chrome window. Run
+`pnpm --filter desktop check:identity` to verify the native identity.
 
 ## Backend
 
@@ -577,7 +589,6 @@ See `CAPTURE-CHECKLIST.md` for the verified local and real-Douyin scenarios.
 ### Browser shell completion (P8.2–P8.9)
 
 - Tab strip with create/activate/close/middle-click and ⌘T/⌘W.
-- `will-download` tracking and a downloads list with cancel/open/show/clear.
 - Permission requests use the trusted full-page overlay (Allow/Deny, 30s timeout,
   per-origin decision cache); Escape denies.
 - Page find bar (⌘F, counts, next/previous), per-tab zoom (toolbar and ⌘+/−/0),
@@ -608,17 +619,21 @@ See `CAPTURE-CHECKLIST.md` for the verified local and real-Douyin scenarios.
 
 See `MANUAL-CHECKLIST.md` for target-site and release verification.
 Full checks: `pnpm lint`, `pnpm test`, `pnpm format:check`,
-`pnpm --filter desktop check:tabs`, `check:dock`, `check:agent-panel`, and a
-packaged-app smoke launch.
+`pnpm --filter desktop check:tabs`, `check:app-tabs`, `check:omnibox`,
+`check:dock`, `check:agent-panel`, and a packaged-app smoke launch. The omnibox
+check verifies that a query creates the overlay view, rows render, a first-click
+accept navigates, the overlay closes, blocked schemes are rejected, and
+`localhost` uses `http`.
 
 ### Global navigation and sections
 
-- 左侧全局导航 rail:首页 / 媒体库 / 下载 / 标签 / 任务 / 设置,可折叠(56px ↔ 200px),是唯一的应用级导航。折叠状态与当前分区持久化。
+- 左侧全局导航 rail:首页 / 媒体库 / 标签 / 任务 / 设置,可折叠(56px ↔ 200px),是唯一的应用级导航。折叠状态与当前分区持久化。
 - **首页** 是唯一的浏览器:page-tab strip、地址栏、active page 视图和底部 Capture 面板;浏览器标签只用于浏览外部网页。
-- 媒体库 / 下载 / 标签 / 任务 / 设置 是 singleton **section view**,不再是 tab strip 里的 app tab;切换时 detach 不销毁,重复进入复用已有视图。
+- 媒体库 / 标签 / 任务 / 设置 是 singleton **section view**,不再是 tab strip 里的 app tab;切换时 detach 不销毁,重复进入复用已有视图。
 - **媒体库** 渲染真实的瀑布流网格(`MediaLibrary` / `VirtualMasonryGrid`),全宽铺满,不显示控制台外壳或它自己的左导航。
 - **设置** 把 AI 设置与桌面设置合并到一页(会话/登录、开机启动、重启后端 + Ollama/视频捕获/外观/工作区/高级诊断)。
 - app-tab 概念已移除:不参与 AI 工具、捕获目标或浏览器会话恢复;地址栏在非首页分区不显示。
+- **地址栏 omnibox**:输入经 `resolveOmniboxInput` 判定 URL 或搜索(默认 Google),`localhost`/IP 使用 http;支持 `Cmd/Ctrl+Enter` 强制 URL、`Alt+Enter` 新标签、内联补全和 Shift+Delete 删除历史。候选来自已打开的用户 page tab 与本机 `userData/omnibox-history.db`,由独立 trusted overlay view 渲染在地址栏下方;页面不缩放、不重排。历史上限 5000 条,可在 设置 → 桌面 中清除,或在设置里切换搜索引擎。
 - 窗口使用 macOS 自定义标题栏(`titleBarStyle: hiddenInset`):顶部全宽 title band 左侧预留交通灯,首页标签条、分区标题和 Chat 开关都在 band 内;rail 与 Chat 从 band 下沿开始,原生全屏时交通灯预留区收起。
 - Chat 是全局右栏,由 title band 尾部按钮切换,在所有分区可用;底部 Capture 面板仅在首页显示(切换到分区时后台捕获不中断)。
 - 原生保存/文件对话框和 detached DevTools 仍是 OS/开发例外。
@@ -657,7 +672,7 @@ The fixed Agent tab has been removed. The right sidebar is now a global chat:
 - [x] security defaults
 - [x] navigation state sync and address-bar controls
 - [x] application menu and page-focused shortcuts
-- [x] Chrome 158 identity module and tests
+- [x] native Electron/Chromium identity and `check:identity`
 - [x] CDP capture host, one-shot capture, and session store
 - [x] MSE audio/video pairing + FFmpeg mux
 - [x] backend integration (utilityProcess, VFS upload, events)
@@ -686,7 +701,7 @@ The fixed Agent tab has been removed. The right sidebar is now a global chat:
 - [x] P7.7 dock progress indicator
 - [x] P7 — Agent panel and progress UI complete
 - [x] P8.1 multi-tab model and content view lifecycle
-- [x] P8.2–P8.9 tab strip, downloads, permissions, find, zoom, context menus,
+- [x] P8.2–P8.9 tab strip, permissions, find, zoom, context menus,
       crash recovery, session restore, and overlays
 - [x] P9.1–P9.8 media protocol, HTTP restriction, packaging, updates, login/tray,
       and Ollama guided setup

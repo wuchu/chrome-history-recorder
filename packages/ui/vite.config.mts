@@ -46,11 +46,11 @@ export default defineConfig(({ command }) => ({
       input: {
         shell: path.resolve(rootDir, 'pages/index.html'),
         library: path.resolve(rootDir, 'pages/library.html'),
-        downloads: path.resolve(rootDir, 'pages/downloads.html'),
         tags: path.resolve(rootDir, 'pages/tags.html'),
         tasks: path.resolve(rootDir, 'pages/tasks.html'),
         settings: path.resolve(rootDir, 'pages/desktop-settings.html'),
         capture: path.resolve(rootDir, 'pages/capture.html'),
+        omnibox: path.resolve(rootDir, 'pages/omnibox.html'),
         start: path.resolve(rootDir, 'pages/static/start.html'),
         error: path.resolve(rootDir, 'pages/static/error.html'),
       },

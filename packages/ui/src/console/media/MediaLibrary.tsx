@@ -14,11 +14,9 @@ import {
   Button,
   Input,
   Modal,
-  Segmented,
   Select,
   Space,
   Spin,
-  Tag,
   Typography,
   message,
   type InputRef,
@@ -28,6 +26,8 @@ import {
   downloadMedia,
   getSourceDomains,
   listTags,
+  onLibraryToolbarCommand,
+  publishLibraryToolbar,
   reconnectVFS,
   refreshTask,
   setFileStarred,
@@ -69,7 +69,7 @@ import {
 } from '../media-search-suggestions';
 import styles from './MediaLibrary.module.css';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 type SortValue =
   | 'captured_at:desc'
@@ -913,6 +913,27 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
   const themeClass = theme.isDark ? appStyles.darkTheme : appStyles.lightTheme;
   const showInitialLoading = (!viewReady || historical.loading) && filteredMedia.length === 0;
 
+  useEffect(() => {
+    void publishLibraryToolbar({
+      ready: true,
+      view,
+      total,
+      trashCount,
+      trashSize: trashStats.size,
+      vfsConnected,
+    }).catch(() => undefined);
+  }, [view, total, trashCount, trashStats.size, vfsConnected]);
+
+  useEffect(
+    () =>
+      onLibraryToolbarCommand((command) => {
+        if (command.type === 'set-view' && command.view !== view) {
+          onViewChange?.(command.view);
+        }
+      }),
+    [onViewChange, view]
+  );
+
   const applyQuery = useCallback((next: string, options: { saveRecent?: boolean } = {}) => {
     setQueryDraft(next);
     setRawQuery(next);
@@ -1030,51 +1051,23 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
 
   return (
     <div className={styles.library}>
-      <div className={styles.header}>
-        <div>
-          <Title level={4} className={styles.title}>
-            {isTrash ? '回收站' : '媒体库'}
-          </Title>
-          <Text type="secondary">
-            {isTrash
-              ? '移入回收站的媒体会保留原始文件和归档副本，可随时恢复或永久删除。'
-              : '全局浏览、搜索和管理所有已捕获的图片与视频。捕获会话仍在侧边栏中进行。'}
-          </Text>
+      {isTrash && (
+        <div className={styles.header}>
+          <Space wrap>
+            <Button size="small" onClick={handleRestoreAll} disabled={trashBusy || total === 0}>
+              恢复全部
+            </Button>
+            <Button
+              size="small"
+              danger
+              onClick={handleEmptyTrash}
+              disabled={trashBusy || total === 0}
+            >
+              清空回收站
+            </Button>
+          </Space>
         </div>
-        <Space wrap>
-          <Segmented
-            value={view}
-            onChange={(value) => onViewChange?.(value as LibraryView)}
-            options={[
-              { label: '媒体库', value: 'active' },
-              {
-                label: trashCount > 0 ? `回收站 (${trashCount})` : '回收站',
-                value: 'trash',
-              },
-            ]}
-          />
-          <Tag>共 {total} 个</Tag>
-          {isTrash && trashStats.size > 0 && <Tag>占用 {formatSize(trashStats.size)}</Tag>}
-          <Tag color={vfsConnected ? 'green' : 'red'}>
-            {vfsConnected ? 'VFS 已连接' : 'VFS 未连接'}
-          </Tag>
-          {isTrash && (
-            <>
-              <Button size="small" onClick={handleRestoreAll} disabled={trashBusy || total === 0}>
-                恢复全部
-              </Button>
-              <Button
-                size="small"
-                danger
-                onClick={handleEmptyTrash}
-                disabled={trashBusy || total === 0}
-              >
-                清空回收站
-              </Button>
-            </>
-          )}
-        </Space>
-      </div>
+      )}
 
       {!vfsConnected && (
         <Alert
@@ -1394,18 +1387,6 @@ function rpcSucceeded(response: unknown): boolean {
     data?: { success?: boolean } | null;
   };
   return record.data?.success ?? record.success ?? false;
-}
-
-function formatSize(bytes: number): string {
-  if (!bytes) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
 }
 
 export default MediaLibrary;

@@ -11,10 +11,12 @@ pnpm test
 pnpm format:check
 pnpm --filter desktop check:tabs
 pnpm --filter desktop check:app-tabs
+pnpm --filter desktop check:omnibox
 pnpm --filter desktop check:dock
 pnpm --filter desktop check:agent-panel
 pnpm --filter desktop check:agent-signin
 pnpm --filter desktop check:agent-policy
+pnpm --filter desktop check:identity
 ```
 
 For real Ollama runs (model must be installed):
@@ -55,7 +57,9 @@ Signing/notarization require Developer ID credentials; verify
 - [ ] The Chat toggle is at the top-right and works in every section; the Chat column persists across section switches.
 - [ ] Capture panel is only available in 首页; switching to a section hides it while an in-flight capture keeps running.
 - [ ] Entering a URL while a section is active switches back to 首页 and opens a page tab.
-- [ ] Restart: the last active section and rail state restore; browser tabs restore under 首页.
+- [ ] Omnibox: typing a phrase searches Google; `localhost:3000` opens over http; typing a visited URL or an open tab shows a suggestion; Up/Down + Enter works; Tab accepts inline completion; Shift+Delete removes a history row; the page does not resize or reflow while the dropdown is open; confirming an IME composition with Enter does not navigate or query suggestions.
+- [ ] Omnibox editing: Backspace deletes the selected inline-completion suffix and then typed characters one by one, without the suggestion re-selecting the suffix or restoring the current URL; typing afterward re-enables inline completion.
+- [ ] Restart: the last active section and rail state restore; browser tabs restore under 首页; previous history suggestions appear in the omnibox.
 
 ### Login and shared session
 
@@ -65,6 +69,17 @@ Signing/notarization require Developer ID credentials; verify
 - [ ] Switch Agent profile to 独立会话; shared login is not present; run can log
       in separately; switching back restores the shared session.
 - [ ] 清除共享登录 clears page and shared-agent cookies; both ask to sign in.
+
+### Browser identity and verification
+
+- [ ] `pnpm --filter desktop check:identity` passes: the UA contains `Electron/`, the
+      `navigator.userAgentData` / language getters are native, client hints show Chromium
+      (no `Google Chrome` brand), and shared/isolated partitions match.
+- [ ] Open a Cloudflare-protected target such as `https://sidhub.cc/`. A managed challenge
+      is expected; the app must not rewrite the UA/client hints or claim to pass it.
+- [ ] The verification takeover prompt remains available; if the challenge cannot be
+      completed in the Electron browser, use the Chrome extension.
+- [ ] An ordinary site still navigates, renders, and captures normally.
 
 ### Capture
 

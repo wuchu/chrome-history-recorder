@@ -2,7 +2,7 @@
 
 ## Purpose
 The desktop application uses a persistent, collapsible left navigation rail as its single
-application-level navigation. 首页 is the browser; 媒体库 / 下载 / 设置 are trusted section
+application-level navigation. 首页 is the browser; 媒体库 / 标签 / 任务 / 设置 are trusted section
 destinations selected from the rail. The active destination and rail state persist across
 restarts, while browser page tabs belong to Home only.
 
@@ -10,11 +10,11 @@ restarts, while browser page tabs belong to Home only.
 
 ### Requirement: Global navigation rail
 
-The desktop application SHALL render a persistent left navigation rail as the sole application-level navigation, presenting 首页, 媒体库, 下载, 标签, 任务, and 设置 in a stable order. Exactly one destination SHALL be active at a time, and the rail SHALL remain interactive regardless of what content is shown.
+The desktop application SHALL render a persistent left navigation rail as the sole application-level navigation, presenting 首页, 媒体库, 标签, 任务, and 设置 in a stable order. Exactly one destination SHALL be active at a time, and the rail SHALL remain interactive regardless of what content is shown.
 
 #### Scenario: Render the rail on launch
 - **WHEN** the application starts
-- **THEN** the left navigation rail SHALL be visible with the six destinations
+- **THEN** the left navigation rail SHALL be visible with the five destinations
 - **AND** 首页 SHALL be the active destination by default
 
 #### Scenario: Switch destination
@@ -39,7 +39,7 @@ The desktop application SHALL render a persistent left navigation rail as the so
 The 首页 destination SHALL be the only destination that hosts the browser — the page-tab strip, address bar, active page view, and bottom capture panel. Browser tabs SHALL exist only to browse external web pages.
 
 #### Scenario: Browser chrome only on Home
-- **WHEN** a non-Home destination (媒体库, 下载, 标签, 任务, or 设置) is active
+- **WHEN** a non-Home destination (媒体库, 标签, 任务, or 设置) is active
 - **THEN** the page-tab strip, address bar, and bottom capture panel SHALL be hidden
 
 #### Scenario: Return to Home preserves tabs
@@ -58,15 +58,11 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 
 ### Requirement: Section destinations render trusted surfaces
 
-媒体库, 下载, 标签, 任务, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail and the global chat column.
+媒体库, 标签, 任务, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail and the global chat column.
 
 #### Scenario: Open the media library
 - **WHEN** the user selects 媒体库
 - **THEN** the masonry media library SHALL fill the content region
-
-#### Scenario: Open downloads
-- **WHEN** the user selects 下载
-- **THEN** the download manager SHALL fill the content region
 
 #### Scenario: Open tags
 - **WHEN** the user selects 标签
@@ -79,6 +75,39 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 #### Scenario: Open settings
 - **WHEN** the user selects 设置
 - **THEN** the merged settings page SHALL fill the content region
+
+### Requirement: Headerless section pages
+
+Each non-Home section surface SHALL delegate its destination title to the title band, SHALL NOT render a duplicate page-level title or subtitle header, and SHALL keep the functional controls that previously lived in that header reachable from the page.
+
+#### Scenario: No duplicate title
+- **WHEN** the user opens 媒体库, 标签, 任务, or 设置
+- **THEN** the page SHALL NOT render its own title and subtitle header
+- **AND** the destination title SHALL remain visible in the title band
+
+#### Scenario: Media library controls remain
+- **WHEN** the 媒体库 page renders without its title header
+- **THEN** the 媒体库 / 回收站 view switch, the item total, the trash size, and the VFS connection state SHALL be shown in the title band
+- **AND** the trash bulk actions SHALL remain reachable inside the page
+- **AND** switching to 回收站 SHALL remain possible without a page-level title
+
+#### Scenario: Tags refresh remains
+- **WHEN** the 标签 page renders without its title header
+- **THEN** the refresh-tag action SHALL remain reachable from the AI tag vocabulary card
+
+### Requirement: Uniform section page inset
+
+Every non-Home section page SHALL inset its content by a uniform 6px from the content region edges while continuing to fill the content region. Padding inside cards, search rows, and other controls SHALL remain governed by those controls.
+
+#### Scenario: Consistent inset across sections
+- **WHEN** any of 媒体库, 标签, 任务, or 设置 is active
+- **THEN** the page content SHALL be inset 6px from the top, right, bottom, and left content edges
+- **AND** the first row of cards or controls SHALL align on that inset
+
+#### Scenario: Media library fills the inset region
+- **WHEN** the 媒体库 page renders
+- **THEN** the masonry library surface SHALL fill the content region inside the 6px inset
+- **AND** search, filtering, selection, and the media grid SHALL continue to work
 
 ### Requirement: Navigation state persistence
 
