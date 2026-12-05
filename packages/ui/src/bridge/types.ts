@@ -14,10 +14,17 @@ import type {
   BackendRequestResult,
   BackendState,
   CaptureSessionSnapshot,
+  CaptureStateSnapshot,
+  ChatDock,
+  ChatPermissionMode,
+  ChatApprovalDecision,
+  ChatThread,
   ConfirmRequestState,
   CopilotAction,
+  CopilotModelsResult,
   CopilotState,
   FindResultState,
+  GlassState,
   LibraryToolbarCommand,
   LibraryToolbarState,
   MediaCandidate,
@@ -32,6 +39,7 @@ import type {
   OmniboxSuggestion,
   OmniboxSuggestionKind,
   PanelState,
+  PanelStateResult,
   PageScanResult,
   PermissionRequestState,
   SearchEngineId,
@@ -41,6 +49,8 @@ import type {
   SessionInfo,
   TabActionResult,
   TabsState,
+  ThemeMode,
+  ThemeStateInput,
   ZoomState,
   BrowserTabState,
   WindowChromeState,
@@ -62,10 +72,17 @@ export type {
   BackendRequestResult,
   BackendState,
   CaptureSessionSnapshot,
+  CaptureStateSnapshot,
+  ChatDock,
+  ChatPermissionMode,
+  ChatApprovalDecision,
+  ChatThread,
   ConfirmRequestState,
   CopilotAction,
+  CopilotModelsResult,
   CopilotState,
   FindResultState,
+  GlassState,
   LibraryToolbarCommand,
   LibraryToolbarState,
   MediaCandidate,
@@ -80,6 +97,7 @@ export type {
   OmniboxSuggestion,
   OmniboxSuggestionKind,
   PanelState,
+  PanelStateResult,
   PageScanResult,
   PermissionRequestState,
   SearchEngineId,
@@ -89,6 +107,8 @@ export type {
   SessionInfo,
   TabActionResult,
   TabsState,
+  ThemeMode,
+  ThemeStateInput,
   ZoomState,
   BrowserTabState,
   WindowChromeState,
@@ -143,6 +163,10 @@ export interface CopilotActionResult extends IpcResult {
   state?: CopilotState;
 }
 
+export interface CopilotThreadsResult extends IpcResult {
+  threads?: ChatThread[];
+}
+
 export interface AgentProviderCheckResult extends IpcResult {
   provider?: AgentProviderStatus;
 }
@@ -174,7 +198,7 @@ export interface DesktopApi {
   captureStop(): Promise<IpcResult>;
   captureSetVideoMode(mode: string): Promise<IpcResult>;
   captureSetGapFill(enabled: boolean): Promise<IpcResult>;
-  captureGetState(): Promise<CaptureSessionSnapshot | null>;
+  captureGetState(): Promise<CaptureStateSnapshot | null>;
   captureScan(): Promise<CaptureScanResult>;
   captureSaveCandidates(candidates: unknown[]): Promise<CaptureSaveResult>;
 
@@ -204,8 +228,11 @@ export interface DesktopApi {
 
   agentCheckProvider(): Promise<AgentProviderCheckResult>;
   appGetPreferences(): Promise<AppPreferences>;
+  setTheme(input: ThemeStateInput): Promise<IpcResult & { resolved?: 'light' | 'dark' }>;
   appSetLaunchAtLogin(enabled: boolean): Promise<LaunchAtLoginResult>;
   appSetPanelState(panel: 'chat' | 'capture', open: boolean): Promise<PanelActionResult>;
+  appGetPanelState(): Promise<PanelStateResult>;
+  setChromePopover(open: boolean): Promise<IpcResult>;
 
   sectionGetState(): Promise<SectionState>;
   sectionActivate(section: SectionId): Promise<SectionActionResult>;
@@ -214,6 +241,7 @@ export interface DesktopApi {
   libraryToolbarCommand(command: LibraryToolbarCommand): Promise<IpcResult>;
   navSetCollapsed(collapsed: boolean): Promise<SectionActionResult>;
   getWindowChrome(): Promise<WindowChromeState>;
+  getGlass(): Promise<GlassState>;
   toggleWindowZoom(): Promise<IpcResult>;
 
   omniboxQuery(input: OmniboxQueryInput): Promise<OmniboxQueryResult>;
@@ -228,6 +256,15 @@ export interface DesktopApi {
   copilotGetState(): Promise<CopilotState>;
   copilotSend(content: string, interrupt?: boolean): Promise<CopilotActionResult>;
   copilotControl(action: CopilotAction): Promise<CopilotActionResult>;
+  copilotThreads(): Promise<CopilotThreadsResult>;
+  copilotCreateThread(): Promise<CopilotActionResult>;
+  copilotSwitchThread(id: string): Promise<CopilotActionResult>;
+  copilotRenameThread(id: string, title: string): Promise<CopilotActionResult>;
+  copilotPinThread(id: string, pinned: boolean): Promise<CopilotActionResult>;
+  copilotListModels(): Promise<CopilotModelsResult>;
+  copilotSetModel(modelId: string): Promise<CopilotActionResult>;
+  copilotSetPermissionMode(mode: ChatPermissionMode): Promise<CopilotActionResult>;
+  copilotResolveApproval(id: string, decision: ChatApprovalDecision): Promise<CopilotActionResult>;
 
   confirmRespond(id: string, allowed: boolean): Promise<IpcResult>;
 
@@ -247,7 +284,7 @@ export interface DesktopApi {
 
   onState(callback: (state: NavigationState) => void): () => void;
   onFocusAddressBar(callback: () => void): () => void;
-  onCaptureState(callback: (state: CaptureSessionSnapshot) => void): () => void;
+  onCaptureState(callback: (state: CaptureStateSnapshot) => void): () => void;
   onBackendState(callback: (state: BackendState) => void): () => void;
   onBackendEvent(callback: (event: BackendEvent) => void): () => void;
   onTabs(callback: (state: TabsState) => void): () => void;
@@ -261,6 +298,7 @@ export interface DesktopApi {
   onLibraryToolbar(callback: (state: LibraryToolbarState) => void): () => void;
   onLibraryToolbarCommand(callback: (command: LibraryToolbarCommand) => void): () => void;
   onWindowChrome(callback: (state: WindowChromeState) => void): () => void;
+  onGlass(callback: (state: GlassState) => void): () => void;
   onOmniboxResults(callback: (results: OmniboxResults) => void): () => void;
   onOmniboxHighlight(callback: (index: number) => void): () => void;
   onOmniboxClosed(callback: () => void): () => void;

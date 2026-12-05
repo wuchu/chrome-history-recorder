@@ -4,6 +4,7 @@ import { searchTemplateFor } from './search-engines';
 export type OmniboxTarget =
   | { kind: 'url'; url: string; disposition: 'current' | 'newTab' }
   | { kind: 'search'; url: string; query: string; disposition: 'current' | 'newTab' }
+  | { kind: 'start'; disposition: 'current' | 'newTab' }
   | { kind: 'invalid'; reason: 'empty' | 'blocked-scheme' };
 
 export interface ResolveOmniboxOptions {
@@ -21,6 +22,7 @@ export function resolveOmniboxInput(
   if (!trimmed) return { kind: 'invalid', reason: 'empty' };
 
   const disposition = options.newTab ? 'newTab' : 'current';
+  if (/^about:blank\/?$/i.test(trimmed)) return { kind: 'start', disposition };
   const authorityScheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(trimmed);
   const anyScheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed);
   const hostPort = /^([a-z0-9.-]+|\[[0-9a-f:.]+\]):\d+(?:[/?#].*)?$/i.test(trimmed);

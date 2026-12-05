@@ -1,3 +1,5 @@
+import type { DataProfile } from 'vfs';
+
 export type BackendStatus = 'stopped' | 'starting' | 'running' | 'unavailable' | 'restarting';
 
 export type BackendClientState = 'connecting' | 'connected' | 'disconnected';
@@ -6,6 +8,8 @@ export interface BackendState {
   status: BackendStatus;
   wsUrl: string;
   httpBaseUrl: string;
+  profile?: DataProfile;
+  dataHomePath?: string;
   workspacePath?: string;
   pid?: number;
   error?: string;
@@ -27,6 +31,8 @@ export interface BackendRequestResult<T = unknown> {
 export interface BackendInfo {
   wsUrl: string;
   httpBaseUrl: string;
+  profile?: DataProfile;
+  dataHomePath?: string;
   workspacePath?: string;
 }
 

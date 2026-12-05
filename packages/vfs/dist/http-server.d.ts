@@ -5,6 +5,7 @@
  */
 import { VFSAPI } from './api';
 import { AssemblyManager } from './assembly';
+import type { DataProfile } from './profile';
 /**
  * Default maximum size accepted by `POST /upload` (200 MiB).
  */
@@ -45,6 +46,13 @@ export interface HTTPServerConfig {
     host?: string;
     maxUploadSize?: number;
     assembly?: AssemblyManager;
+    /**
+     * When set, `POST /upload` must carry a matching `X-BMR-Profile` header and
+     * service info reports the profile.
+     */
+    profile?: DataProfile;
+    /** WebSocket port advertised by `GET /`. */
+    websocketPort?: number;
 }
 /**
  * HTTP Server class
@@ -56,6 +64,8 @@ export declare class VFSHTTPServer {
     private maxUploadSize;
     private assembly;
     private readonly ownsAssembly;
+    private profile;
+    private websocketPort;
     constructor(api: VFSAPI, config: HTTPServerConfig);
     /**
      * Setup HTTP server

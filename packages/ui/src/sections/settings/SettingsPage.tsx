@@ -16,6 +16,7 @@ import {
   Space,
   Spin,
   Switch,
+  Tag,
   Typography,
   message,
 } from 'antd';
@@ -23,7 +24,7 @@ import { useDesktopEvent } from '../../bridge/hooks';
 import type { BackendState, SearchEngineId, SessionInfo } from '../../bridge/types';
 import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
-import { useConsoleTheme } from '../../console/theme';
+import { useDesktopTheme, type ThemeMode } from '../../theme';
 import {
   DEFAULT_MAX_VIDEO_SIZE,
   MAX_VIDEO_SIZE_LIMIT,
@@ -97,7 +98,7 @@ export function SettingsPage() {
 function SettingsSurface() {
   const [messageApi, contextHolder] = message.useMessage();
   const [modal, modalContextHolder] = Modal.useModal();
-  const theme = useConsoleTheme();
+  const theme = useDesktopTheme();
   const {
     config,
     serviceStatus,
@@ -125,6 +126,22 @@ function SettingsSurface() {
     config.ollamaMaxConcurrency
   );
   const [workspaceDraft, setWorkspaceDraft] = useState('');
+  const [backendState, setBackendState] = useState<BackendState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .backendGetState()
+      .then((state) => {
+        if (!cancelled) setBackendState(state);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useDesktopEvent(api.onBackendState, setBackendState);
 
   useEffect(() => {
     setEndpointDraft(config.ollamaEndpoint);
@@ -338,6 +355,25 @@ function SettingsSurface() {
     }
   };
 
+  const dataProfile = workspaceInfo?.profile ?? backendState?.profile;
+  const dataHomePath = workspaceInfo?.dataHomePath ?? backendState?.dataHomePath;
+  const markerTone =
+    workspaceInfo?.markerError != null
+      ? 'error'
+      : workspaceInfo?.markerProfile == null
+        ? 'warning'
+        : workspaceInfo.markerProfile === dataProfile
+          ? 'success'
+          : 'error';
+  const markerText =
+    workspaceInfo?.markerError != null
+      ? `标记读取失败：${workspaceInfo.markerError}`
+      : workspaceInfo?.markerProfile == null
+        ? '未标记（开发/测试工作区必须有标记）'
+        : workspaceInfo.markerProfile === dataProfile
+          ? `已标记为 ${workspaceInfo.markerProfile}`
+          : `标记为 ${workspaceInfo.markerProfile}，与当前 ${dataProfile} 不一致`;
+
   return (
     <>
       {contextHolder}
@@ -345,6 +381,40 @@ function SettingsSurface() {
       <Spin spinning={loading} tip="加载配置中...">
         <Space direction="vertical" size="large" className="full-width">
           <DesktopSettingsCard notify={(kind, text) => messageApi[kind](text)} />
+          <Card className="options-card" title="数据与 Profile">
+            {!workspaceInfo ? (
+              <Text type="secondary">未连接后端，无法读取 profile 信息。</Text>
+            ) : (
+              <Space direction="vertical" size={6} className="full-width">
+                <div className="status-row">
+                  <Text strong>Profile</Text>
+                  <Tag color={dataProfile === 'production' ? 'green' : 'orange'}>
+                    {dataProfile ?? '—'}
+                  </Tag>
+                </div>
+                <div className="status-row">
+                  <Text strong>数据目录</Text>
+                  <Text code>{dataHomePath ?? '—'}</Text>
+                </div>
+                <div className="status-row">
+                  <Text strong>工作区</Text>
+                  <Text code>{workspaceInfo.path}</Text>
+                </div>
+                <div className="status-row">
+                  <Text strong>工作区标记</Text>
+                  <Tag color={markerTone}>{markerText}</Tag>
+                </div>
+                <div className="status-row">
+                  <Text strong>后端端口</Text>
+                  <Text code>{backendState?.wsUrl ?? '—'}</Text>
+                </div>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  开发与真实数据使用不同的目录、端口和存储命名空间；开发构建只连接 development
+                  后端。
+                </Text>
+              </Space>
+            )}
+          </Card>
           <Card className="options-card" title="视频捕获">
             <Form layout="vertical">
               <Form.Item label="启用视频捕获">
@@ -500,15 +570,15 @@ function SettingsSurface() {
               <Space direction="vertical" size={2}>
                 <Text strong>主题</Text>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  跟随系统，或固定为亮色 / 暗色。设置会应用到媒体库、标签、任务与设置页面。
+                  跟随系统，或固定为亮色 / 暗色。设置会应用到窗口、媒体库、标签、任务与聊天。
                 </Text>
               </Space>
               <Select
                 value={theme.mode}
-                onChange={(value) => theme.changeTheme(value as 'auto' | 'light' | 'dark')}
+                onChange={(value: ThemeMode) => theme.changeTheme(value)}
                 style={{ width: 160 }}
                 options={[
-                  { value: 'auto', label: '主题：自动' },
+                  { value: 'system', label: '主题：跟随系统' },
                   { value: 'light', label: '主题：亮色' },
                   { value: 'dark', label: '主题：暗色' },
                 ]}

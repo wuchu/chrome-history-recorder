@@ -1,0 +1,286 @@
+/*
+ * Desktop theme contract.
+ *
+ * The semantic variables below mirror `src/theme/tokens.ts`. Every legacy
+ * variable family consumed by the shell, console, media library, and chat is
+ * aliased here so component stylesheets only need to stop declaring their own
+ * palettes. The dark declarations are intentionally duplicated in the
+ * `prefers-color-scheme` fallback so the first paint is correct before the
+ * theme bundle runs (page CSP forbids an inline bootstrap script).
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --surface-app: #efefee;
+  --surface-layout: #efefee;
+  --surface-card: #ffffff;
+  --surface-card-soft: #fafaf8;
+  --surface-input: #ffffff;
+  --surface-inset: #f5f5f4;
+  /* Tab-strip frame; must stay distinct from the toolbar surface in both themes. */
+  --surface-frame: #e9e8e4;
+
+  /* Borders */
+  --border-default: #d8d7d4;
+  --border-secondary: #e7e6e3;
+  --border-strong: #c9c7c2;
+
+  /* Text */
+  --text-primary: #34322e;
+  --text-secondary: #5e5c57;
+  --text-tertiary: #73726c;
+  --text-disabled: #a9a7a2;
+
+  /* Status */
+  --danger: #dc2626;
+  --success: #48b96c;
+  --warning: #b45309;
+  --info: #2c84dc;
+  --link: #2c84dc;
+  --primary: #34322e;
+  --text-on-primary: #ffffff;
+
+  /* Glass material tints (macOS translucent chrome and chat) */
+  --glass-chrome-tint: #efefee9c;
+  --glass-chat-tint: #efefeeb8;
+  --glass-edge: #ffffffb3;
+  --glass-highlight: #ffffff66;
+
+  /* Interaction */
+  --interactive-hover: rgb(52 50 46 / 6%);
+  --icon-hover: rgb(52 50 46 / 10%);
+  --selection-bg: rgb(52 50 46 / 10%);
+  --scrim: rgb(52 50 46 / 38%);
+  --scrim-soft: rgb(52 50 46 / 18%);
+
+  /* Shadows */
+  --shadow-overlay: 0 14px 36px rgb(52 50 46 / 20%);
+  --shadow-popover: 0 12px 32px rgb(52 50 46 / 14%);
+  --shadow-menu: 0 12px 32px rgb(52 50 46 / 14%);
+  --shadow-card: 0 8px 28px rgb(31 45 61 / 8%);
+  --shadow-control: 0 1px 2px rgb(52 50 46 / 6%), 0 6px 16px rgb(52 50 46 / 8%);
+
+  /* Tooltip (brand surface + inverse ink) */
+  --brand-tooltip: #34322e;
+  --text-tooltip: #f4eee7;
+
+  /* Media library extras */
+  --video-bg: #fff8e1;
+  --video-hover: #ffecb3;
+  --item-hover: var(--surface-card-soft);
+  --button-bg: var(--surface-card-soft);
+  --button-hover: var(--border-secondary);
+  --scrollbar-track: #f1f1f1;
+  --scrollbar-thumb: #c1c1c1;
+  --scrollbar-thumb-hover: #a1a1a1;
+  --accent-hover: #1557b0;
+
+  /* Motion */
+  --motion-duration-fast: 120ms;
+  --motion-duration-base: 180ms;
+  --motion-duration-slow: 240ms;
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Legacy aliases: shell / omnibox */
+  --bg: var(--surface-app);
+  --panel: var(--surface-card);
+  --line: var(--border-default);
+  --fg: var(--text-primary);
+  --muted: var(--text-secondary);
+  --accent: var(--link);
+
+  /* Legacy aliases: console */
+  --options-bg: var(--surface-app);
+  --options-shell-gradient: var(--surface-app);
+  --options-text: var(--text-secondary);
+  --options-strong: var(--text-primary);
+  --options-nav-bg: var(--surface-card);
+  --options-nav-border: var(--border-default);
+  --options-card-shadow: var(--shadow-card);
+  --options-meta: var(--text-tertiary);
+
+  /* Legacy aliases: media library */
+  --bg-primary: var(--surface-card);
+  --bg-secondary: var(--surface-card-soft);
+  --bg-tertiary: var(--surface-app);
+  --text-muted: var(--text-tertiary);
+  --border-color: var(--border-default);
+  --border-light: var(--border-secondary);
+  --accent-color: var(--link);
+  --warning-color: var(--warning);
+  --warning-hover: var(--warning);
+  --error-color: var(--danger);
+  --success-color: var(--success);
+  --input-border: var(--border-default);
+  --input-focus-border: var(--link);
+
+  /* Legacy aliases: chat */
+  --chat-canvas: var(--surface-app);
+  --chat-card: var(--surface-card);
+  --chat-ink: var(--text-primary);
+  --chat-muted: var(--text-tertiary);
+  --chat-line: var(--border-default);
+  --chat-primary: var(--primary);
+  --chat-allow: var(--success);
+  --chat-deny: var(--danger);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --surface-app: #1f1f1f;
+  --surface-layout: #2a2a2a;
+  --surface-card: #1f1f1f;
+  --surface-card-soft: #262626;
+  --surface-input: #0c0c0c;
+  --surface-inset: #151515;
+  --surface-frame: #171717;
+
+  --border-default: #ffffff1a;
+  --border-secondary: #ffffff0f;
+  --border-strong: #ffffff33;
+
+  --text-primary: #f4eee7;
+  --text-secondary: #c9c6bf;
+  --text-tertiary: #a8a6a0;
+  --text-disabled: #555555;
+
+  --danger: #ff6b6b;
+  --success: #48b96c;
+  --warning: #f0a35e;
+  --info: #7fb4e8;
+  --link: #e9c7aa;
+  --primary: #f4eee7;
+  --text-on-primary: #1f1f1f;
+
+  --glass-chrome-tint: #1f1f1f9c;
+  --glass-chat-tint: #1f1f1fb8;
+  --glass-edge: #ffffff24;
+  --glass-highlight: #ffffff1a;
+
+  --interactive-hover: rgb(255 255 255 / 8%);
+  --icon-hover: rgb(255 255 255 / 14%);
+  --selection-bg: rgb(255 255 255 / 14%);
+  --scrim: rgb(0 0 0 / 66%);
+  --scrim-soft: rgb(0 0 0 / 45%);
+
+  --shadow-overlay: 0 14px 36px rgb(0 0 0 / 55%);
+  --shadow-popover: 0 18px 48px rgb(0 0 0 / 60%);
+  --shadow-menu: 0 18px 48px rgb(0 0 0 / 55%);
+  --shadow-card: 0 8px 28px rgb(0 0 0 / 45%);
+  --shadow-control: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 16px rgb(0 0 0 / 30%);
+
+  --brand-tooltip: #f4eee7;
+  --text-tooltip: #1f1f1f;
+
+  --video-bg: #3d3d20;
+  --video-hover: #4d4d30;
+  --item-hover: #2a2a2a;
+  --button-bg: #3c3c3c;
+  --button-hover: #4c4c4c;
+  --scrollbar-track: #2a2a2a;
+  --scrollbar-thumb: #5a5a5a;
+  --scrollbar-thumb-hover: #787878;
+  --accent-hover: #f0e3d5;
+
+  --options-card-shadow: var(--shadow-card);
+
+  --motion-duration-fast: 120ms;
+  --motion-duration-base: 180ms;
+  --motion-duration-slow: 240ms;
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --surface-app: #1f1f1f;
+    --surface-layout: #2a2a2a;
+    --surface-card: #1f1f1f;
+    --surface-card-soft: #262626;
+    --surface-input: #0c0c0c;
+    --surface-inset: #151515;
+    --surface-frame: #171717;
+
+    --border-default: #ffffff1a;
+    --border-secondary: #ffffff0f;
+    --border-strong: #ffffff33;
+
+    --text-primary: #f4eee7;
+    --text-secondary: #c9c6bf;
+    --text-tertiary: #a8a6a0;
+    --text-disabled: #555555;
+
+    --danger: #ff6b6b;
+    --success: #48b96c;
+    --warning: #f0a35e;
+    --info: #7fb4e8;
+    --link: #e9c7aa;
+    --primary: #f4eee7;
+    --text-on-primary: #1f1f1f;
+
+    --glass-chrome-tint: #1f1f1f9c;
+    --glass-chat-tint: #1f1f1fb8;
+    --glass-edge: #ffffff24;
+    --glass-highlight: #ffffff1a;
+
+    --interactive-hover: rgb(255 255 255 / 8%);
+    --icon-hover: rgb(255 255 255 / 14%);
+    --selection-bg: rgb(255 255 255 / 14%);
+    --scrim: rgb(0 0 0 / 66%);
+    --scrim-soft: rgb(0 0 0 / 45%);
+
+    --shadow-overlay: 0 14px 36px rgb(0 0 0 / 55%);
+    --shadow-popover: 0 18px 48px rgb(0 0 0 / 60%);
+    --shadow-menu: 0 18px 48px rgb(0 0 0 / 55%);
+    --shadow-card: 0 8px 28px rgb(0 0 0 / 45%);
+    --shadow-control: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 16px rgb(0 0 0 / 30%);
+
+    --brand-tooltip: #f4eee7;
+    --text-tooltip: #1f1f1f;
+
+    --video-bg: #3d3d20;
+    --video-hover: #4d4d30;
+    --item-hover: #2a2a2a;
+    --button-bg: #3c3c3c;
+    --button-hover: #4c4c4c;
+    --scrollbar-track: #2a2a2a;
+    --scrollbar-thumb: #5a5a5a;
+    --scrollbar-thumb-hover: #787878;
+    --accent-hover: #f0e3d5;
+
+    --motion-duration-fast: 120ms;
+    --motion-duration-base: 180ms;
+    --motion-duration-slow: 240ms;
+    --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+/* Tooltip: arrow-less, 12px, brand surface (provider tokens cover color too). */
+.ant-tooltip .ant-tooltip-inner,
+.ant-tooltip .ant-tooltip-container {
+  background: var(--brand-tooltip);
+  color: var(--text-tooltip);
+  font-size: 12px;
+}
+
+.ant-tooltip .ant-tooltip-arrow,
+.ant-tooltip .ant-tooltip-arrow-content {
+  display: none;
+}
+
+/* Popover: card surface with a theme-aware shadow. */
+.ant-popover .ant-popover-inner,
+.ant-popover .ant-popover-container {
+  box-shadow: var(--shadow-popover);
+}
+
+/* Menu: transparent base; item colors come from provider tokens. */
+.ant-menu.ant-menu-inline,
+.ant-menu.ant-menu-vertical,
+.ant-menu.ant-menu-root {
+  background: transparent;
+}

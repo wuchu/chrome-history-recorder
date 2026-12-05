@@ -14,9 +14,8 @@ const handlers_1 = require("./handlers");
 const media_archive_1 = require("./media-archive");
 const media_eligibility_1 = require("./media-eligibility");
 const scheduler_1 = require("./scheduler");
+const startup_banner_1 = require("./startup-banner");
 const workspace_config_1 = require("./workspace-config");
-const WEBSOCKET_PORT = process.env.VFS_WS_PORT ? parseInt(process.env.VFS_WS_PORT, 10) : 8765;
-const HTTP_PORT = process.env.VFS_HTTP_PORT ? parseInt(process.env.VFS_HTTP_PORT, 10) : 8766;
 const MAX_UPLOAD_SIZE = process.env.VFS_MAX_UPLOAD_SIZE
     ? parseInt(process.env.VFS_MAX_UPLOAD_SIZE, 10)
     : undefined;
@@ -32,7 +31,20 @@ function sourceDomainOf(sourceUrl) {
     }
 }
 async function main() {
-    const resolution = (0, workspace_config_1.resolveWorkspace)(process.argv.slice(2));
+    let profile;
+    let dataHomePath;
+    try {
+        profile = (0, vfs_1.resolveProfile)({ env: process.env });
+        dataHomePath = (0, vfs_1.resolveDataHome)(process.env);
+    }
+    catch (error) {
+        console.error(`无法确定数据配置 (profile)：${error instanceof Error ? error.message : String(error)}`);
+        process.exit(1);
+    }
+    const ports = (0, vfs_1.defaultPorts)(profile, 'standalone');
+    const websocketPort = process.env.VFS_WS_PORT ? parseInt(process.env.VFS_WS_PORT, 10) : ports.ws;
+    const httpPort = process.env.VFS_HTTP_PORT ? parseInt(process.env.VFS_HTTP_PORT, 10) : ports.http;
+    const resolution = (0, workspace_config_1.resolveWorkspace)(process.argv.slice(2), { profile, dataHome: dataHomePath });
     let workspacePath;
     try {
         workspacePath = (0, workspace_config_1.prepareWorkspaceAtStartup)(resolution);
@@ -56,7 +68,13 @@ async function main() {
     const store = new config_store_1.ConfigStore(workspacePath);
     store.load();
     const events = new event_bus_1.EventBus();
-    const mediaArchive = new media_archive_1.MediaArchiveWorker({ api, store, events, workspacePath });
+    const mediaArchive = new media_archive_1.MediaArchiveWorker({
+        api,
+        store,
+        events,
+        workspacePath,
+        fixedTargetPath: profile === 'development' ? (0, vfs_1.profilePaths)(dataHomePath, profile).archivePath : undefined,
+    });
     mediaArchive.start();
     const ai = new ai_1.OllamaClient({
         endpoint: store.get().ollamaEndpoint,
@@ -94,11 +112,13 @@ async function main() {
             runNow: () => mediaArchive.runNow(),
         },
     });
-    const wsServer = (0, vfs_1.createWebSocketServer)(api, workspacePath, { port: WEBSOCKET_PORT }, external);
+    const wsServer = (0, vfs_1.createWebSocketServer)(api, workspacePath, { port: websocketPort, profile }, external);
     const httpServer = (0, vfs_1.createHTTPServer)(api, {
-        port: HTTP_PORT,
+        port: httpPort,
         host: '127.0.0.1',
         maxUploadSize: MAX_UPLOAD_SIZE,
+        profile,
+        websocketPort,
     });
     // All app events flow to the extension through the vfs transport.
     events.subscribe((event, data) => {
@@ -215,10 +235,16 @@ async function main() {
     };
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
-    console.error('Media app started');
-    console.error(`Workspace: ${workspacePath} (source: ${resolution.source})`);
-    console.error(`WebSocket: ws://localhost:${WEBSOCKET_PORT}`);
-    console.error(`HTTP: http://localhost:${HTTP_PORT}`);
+    for (const line of (0, startup_banner_1.formatStartupBanner)({
+        profile,
+        dataHomePath,
+        workspacePath,
+        source: resolution.source,
+        websocketPort,
+        httpPort,
+    })) {
+        console.error(line);
+    }
     await new Promise(() => { });
 }
 main().catch((error) => {

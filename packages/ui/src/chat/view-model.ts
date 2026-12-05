@@ -1,4 +1,4 @@
-import type { ChatToolCard, ChatTurnView, CopilotState } from 'desktop/ipc/contract';
+import type { ChatThread, ChatToolCard, ChatTurnView, CopilotState } from 'desktop/ipc/contract';
 
 export const TURN_LABELS: Record<string, string> = {
   queued: '排队中',
@@ -12,11 +12,70 @@ export const TURN_LABELS: Record<string, string> = {
   answered: '已回复',
 };
 
+export const PERMISSION_LABELS: Record<string, string> = {
+  auto: '自动（只读）',
+  ask: '每次询问',
+  full: '完全放行',
+};
+
 export const STARTERS = [
   { key: 'observe', label: '总结当前页面' },
   { key: 'media', label: '找出并保存当前页面的媒体' },
   { key: 'tabs', label: '列出所有页面标签' },
 ];
+
+export type ThreadGroupKey = 'pinned' | 'today' | 'yesterday' | 'week' | 'earlier';
+
+export interface ThreadGroup {
+  key: ThreadGroupKey;
+  label: string;
+  threads: ChatThread[];
+}
+
+const THREAD_GROUP_LABELS: Record<ThreadGroupKey, string> = {
+  pinned: '置顶',
+  today: '今天',
+  yesterday: '昨天',
+  week: '7 天',
+  earlier: '更早',
+};
+
+function startOfDay(timestamp: number): number {
+  const date = new Date(timestamp);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+/**
+ * Group threads for the history drawer: pinned first, then local-calendar
+ * recency buckets. Pinned threads never appear in a recency bucket.
+ */
+export function groupThreads(threads: ChatThread[], now = Date.now()): ThreadGroup[] {
+  const today = startOfDay(now);
+  const yesterday = startOfDay(today - 24 * 60 * 60 * 1000);
+  const week = startOfDay(today - 6 * 24 * 60 * 60 * 1000);
+  const buckets: Record<ThreadGroupKey, ChatThread[]> = {
+    pinned: [],
+    today: [],
+    yesterday: [],
+    week: [],
+    earlier: [],
+  };
+  for (const thread of threads) {
+    if (thread.pinned) {
+      buckets.pinned.push(thread);
+      continue;
+    }
+    if (thread.updatedAt >= today) buckets.today.push(thread);
+    else if (thread.updatedAt >= yesterday) buckets.yesterday.push(thread);
+    else if (thread.updatedAt >= week) buckets.week.push(thread);
+    else buckets.earlier.push(thread);
+  }
+  const order: ThreadGroupKey[] = ['pinned', 'today', 'yesterday', 'week', 'earlier'];
+  return order
+    .filter((key) => buckets[key].length > 0)
+    .map((key) => ({ key, label: THREAD_GROUP_LABELS[key], threads: buckets[key] }));
+}
 
 export function activeTurnOf(state: CopilotState | null): ChatTurnView | null {
   if (!state) return null;
@@ -74,4 +133,63 @@ export function turnStatusLine(turn: ChatTurnView | null, queuedCount: number): 
     : '';
   const takeover = run?.status === 'waiting_for_user' ? ' · 请在当前页面完成登录/验证后恢复' : '';
   return `${label}${counts}${queuedCount ? ` · 排队 ${queuedCount}` : ''}${takeover}`;
+}
+
+function readRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function compactJson(value: unknown): string {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/** First-line argument preview for a collapsed timeline row. */
+export function toolArgsLine(tool: ChatToolCard): string {
+  const data = readRecord(tool.data);
+  if (data) {
+    for (const key of ['arguments', 'args', 'input', 'params', 'value']) {
+      if (data[key] !== undefined) return compactJson(data[key]).slice(0, 160);
+    }
+  }
+  return tool.reason || tool.url || tool.decision || '';
+}
+
+/** Pretty arguments for an expanded timeline row. */
+export function toolArgsText(tool: ChatToolCard): string {
+  const data = readRecord(tool.data);
+  if (data) {
+    for (const key of ['arguments', 'args', 'input', 'params', 'value']) {
+      if (data[key] !== undefined) {
+        return typeof data[key] === 'string'
+          ? (data[key] as string)
+          : JSON.stringify(data[key], null, 2);
+      }
+    }
+  }
+  return tool.reason || tool.url || '';
+}
+
+/** Pretty result for an expanded timeline row. */
+export function toolResultText(tool: ChatToolCard): string {
+  const data = readRecord(tool.data);
+  if (data && data.result !== undefined) return JSON.stringify(data.result, null, 2);
+  if (tool.message) return tool.message;
+  if (tool.data !== null && tool.data !== undefined) return JSON.stringify(tool.data, null, 2);
+  return '';
+}
+
+export function isTerminalTurn(turn: ChatTurnView): boolean {
+  return (
+    turn.status === 'completed' ||
+    turn.status === 'failed' ||
+    turn.status === 'stopped' ||
+    turn.status === 'interrupted' ||
+    turn.status === 'answered'
+  );
 }

@@ -13,6 +13,7 @@ export interface CopilotManagerOptions {
   chat: ChatStore;
   manager: AgentRunManager;
   prepareRun: () => Promise<CopilotPrepareRun | { error: string }>;
+  modelId?: () => string | null;
   onUpdate?: () => void;
   onError?: (error: unknown, context: string) => void;
   now?: () => number;
@@ -21,11 +22,10 @@ export interface CopilotManagerOptions {
 interface QueuedMessage {
   message: ChatMessage;
   turn: ChatTurn;
+  threadId: string;
 }
 
-function countSummary(run: AgentRun): string {
-  return `已完成：保存 ${run.savedCount}，跳过 ${run.skippedCount}，失败 ${run.failedCount}。`;
-}
+const NEUTRAL_COMPLETION = '已完成。';
 
 /**
  * Chat-first orchestration above AgentRunManager. One global thread, one
@@ -36,6 +36,7 @@ export class CopilotManager {
   private readonly chat: ChatStore;
   private readonly manager: AgentRunManager;
   private readonly prepareRun: CopilotManagerOptions['prepareRun'];
+  private readonly modelId?: () => string | null;
   private readonly onUpdate?: () => void;
   private readonly onError: (error: unknown, context: string) => void;
   private readonly now: () => number;
@@ -48,6 +49,7 @@ export class CopilotManager {
     this.chat = options.chat;
     this.manager = options.manager;
     this.prepareRun = options.prepareRun;
+    this.modelId = options.modelId;
     this.onUpdate = options.onUpdate;
     this.onError =
       options.onError ??
@@ -75,16 +77,17 @@ export class CopilotManager {
       await this.manager.stop(active.id, 'user-interrupt');
     }
 
-    const message = this.chat.appendMessage({ role: 'user', content: text });
-    const turn = this.chat.createTurn({ userMessageId: message.id, status: 'queued' });
+    const threadId = this.chat.threadId;
+    const message = this.chat.appendMessage({ role: 'user', content: text }, threadId);
+    const turn = this.chat.createTurn({ userMessageId: message.id, status: 'queued' }, threadId);
     this.emit();
 
     if (this.manager.getActiveRun()) {
-      this.queue.push({ message, turn });
-      return this.chat.listTurns().find((entry) => entry.id === turn.id) ?? turn;
+      this.queue.push({ message, turn, threadId });
+      return this.chat.listTurns(50, threadId).find((entry) => entry.id === turn.id) ?? turn;
     }
 
-    return this.startTurn(message, turn);
+    return this.startTurn(message, turn, threadId);
   }
 
   async pause(): Promise<void> {
@@ -129,7 +132,7 @@ export class CopilotManager {
     }
 
     if (event.type === 'run-completed') {
-      this.finishTurn(run, 'completed', this.assistantTexts.get(run.id) ?? countSummary(run));
+      this.finishTurn(run, 'completed', this.assistantTexts.get(run.id) ?? NEUTRAL_COMPLETION);
     } else if (event.type === 'run-failed') {
       this.finishTurn(run, 'failed', `运行失败：${event.error}`);
     } else if (event.type === 'run-stopped') {
@@ -147,32 +150,41 @@ export class CopilotManager {
 
   recoverInterrupted(): void {
     const blocking = this.manager.getBlockingRun();
-    for (const turn of this.chat.listTurns(200)) {
-      if (turn.status === 'running' || turn.status === 'paused' || turn.status === 'queued') {
-        if (blocking?.id === turn.runId) continue;
-        this.chat.updateTurn(turn.id, { status: 'interrupted' });
+    for (const thread of this.chat.listThreads()) {
+      for (const turn of this.chat.listTurns(200, thread.id)) {
+        if (turn.status === 'running' || turn.status === 'paused' || turn.status === 'queued') {
+          if (blocking?.id === turn.runId) continue;
+          this.chat.updateTurn(turn.id, { status: 'interrupted' });
+        }
       }
     }
     this.queue.splice(0);
     this.emit();
   }
 
-  private async startTurn(message: ChatMessage, turn: ChatTurn): Promise<ChatTurn> {
+  private async startTurn(
+    message: ChatMessage,
+    turn: ChatTurn,
+    threadId: string
+  ): Promise<ChatTurn> {
     this.startingTurnId = turn.id;
     try {
       const prepared = await this.prepareRun();
       if ('error' in prepared) {
         this.chat.updateTurn(turn.id, { status: 'failed' });
-        this.chat.appendMessage({
-          role: 'assistant',
-          content: `无法开始运行：${prepared.error}`,
-          turnId: turn.id,
-        });
+        this.chat.appendMessage(
+          {
+            role: 'assistant',
+            content: `无法开始运行：${prepared.error}`,
+            turnId: turn.id,
+          },
+          threadId
+        );
         this.emit();
-        return this.currentTurn(turn.id);
+        return this.currentTurn(turn.id, threadId);
       }
       const history = this.chat
-        .listMessages(12)
+        .listMessages(12, null, threadId)
         .filter((entry) => entry.id !== message.id)
         .slice(-8)
         .map((entry) => `${entry.role}: ${entry.content}`)
@@ -180,30 +192,39 @@ export class CopilotManager {
       const goal = history
         ? `Conversation so far:\n${history}\n\nCurrent request: ${message.content}`
         : message.content;
+      const modelId = this.modelId?.() ?? null;
       const run = await this.manager.start({
         goal,
         targetUrl: prepared.targetUrl,
         profile: prepared.profile,
-        metadata: { turnId: turn.id, chatThreadId: this.chat.threadId },
+        metadata: {
+          turnId: turn.id,
+          chatThreadId: threadId,
+          origin: 'copilot',
+          ...(modelId ? { chatModel: modelId } : {}),
+        },
       });
       if (!this.finishedTurns.has(turn.id)) {
         this.chat.updateTurn(turn.id, { runId: run.id, status: 'running' });
       }
       this.emit();
-      return this.currentTurn(turn.id);
+      return this.currentTurn(turn.id, threadId);
     } catch (error) {
       if (this.finishedTurns.has(turn.id)) {
-        return this.currentTurn(turn.id);
+        return this.currentTurn(turn.id, threadId);
       }
       const text = String(error);
       this.chat.updateTurn(turn.id, { status: 'failed' });
-      this.chat.appendMessage({
-        role: 'assistant',
-        content: `无法开始运行：${text}`,
-        turnId: turn.id,
-      });
+      this.chat.appendMessage(
+        {
+          role: 'assistant',
+          content: `无法开始运行：${text}`,
+          turnId: turn.id,
+        },
+        threadId
+      );
       this.emit();
-      return this.currentTurn(turn.id);
+      return this.currentTurn(turn.id, threadId);
     } finally {
       this.startingTurnId = null;
     }
@@ -213,11 +234,11 @@ export class CopilotManager {
     const linked = this.chat.turnForRun(run.id);
     if (linked) return linked;
     if (this.startingTurnId) {
-      return this.chat.listTurns(200).find((turn) => turn.id === this.startingTurnId) ?? null;
+      return this.chat.turnById(this.startingTurnId);
     }
     const turnId = run.metadata?.turnId;
     if (typeof turnId === 'string') {
-      return this.chat.listTurns(200).find((turn) => turn.id === turnId) ?? null;
+      return this.chat.turnById(turnId);
     }
     return null;
   }
@@ -227,11 +248,14 @@ export class CopilotManager {
     if (!turn || this.finishedTurns.has(turn.id)) return;
     this.finishedTurns.add(turn.id);
     this.chat.updateTurn(turn.id, { runId: run.id, status, endedAt: this.now() });
-    this.chat.appendMessage({
-      role: 'assistant',
-      content: assistantText.slice(0, 20_000),
-      turnId: turn.id,
-    });
+    this.chat.appendMessage(
+      {
+        role: 'assistant',
+        content: assistantText.slice(0, 20_000),
+        turnId: turn.id,
+      },
+      turn.threadId
+    );
     this.assistantTexts.delete(run.id);
     this.emit();
     if (status === 'completed' || status === 'failed') {
@@ -242,11 +266,14 @@ export class CopilotManager {
   private cancelQueued(reason: string): void {
     for (const entry of this.queue.splice(0)) {
       this.chat.updateTurn(entry.turn.id, { status: 'stopped', endedAt: this.now() });
-      this.chat.appendMessage({
-        role: 'assistant',
-        content: reason,
-        turnId: entry.turn.id,
-      });
+      this.chat.appendMessage(
+        {
+          role: 'assistant',
+          content: reason,
+          turnId: entry.turn.id,
+        },
+        entry.threadId
+      );
     }
   }
 
@@ -255,11 +282,11 @@ export class CopilotManager {
     const next = this.queue.shift();
     if (!next) return;
     if (this.manager.getBlockingRun()) return;
-    await this.startTurn(next.message, next.turn);
+    await this.startTurn(next.message, next.turn, next.threadId);
   }
 
-  private currentTurn(id: string): ChatTurn {
-    return this.chat.listTurns(200).find((turn) => turn.id === id) as ChatTurn;
+  private currentTurn(id: string, threadId: string): ChatTurn {
+    return this.chat.listTurns(200, threadId).find((turn) => turn.id === id) as ChatTurn;
   }
 
   private emit(): void {

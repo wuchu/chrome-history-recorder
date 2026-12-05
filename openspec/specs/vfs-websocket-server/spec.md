@@ -6,19 +6,35 @@ VFS WebSocket Server 实现，用于 API 调用和实时事件推送
 
 ## Requirements
 
-
 ### Requirement: WebSocket Server 端点
 VFS Service 必须 (SHALL) 提供 WebSocket 端点用于 API 调用和事件推送。
 
 #### Scenario: WebSocket 连接端点
-- **WHEN** 客户端连接 `ws://localhost:8765`
+- **WHEN** 客户端连接 WebSocket 端点
 - **THEN** 系统必须 (SHALL) 建立 WebSocket 连接
 - **AND** 系统必须 (SHALL) 保持连接活跃
+- **AND** 默认端口必须 (SHALL) 由 profile 决定：standalone production 为 `8765`，standalone development 为 `9765`，desktop production 为 `18765`，desktop development 为 `18775`
+- **AND** 已配置的端口覆盖必须 (SHALL) 仍然生效
 
 #### Scenario: 连接确认
-- **WHEN** WebSocket 连接成功建立
+- **WHEN** WebSocket 连接成功建立并通过 profile 校验
 - **THEN** 系统必须 (SHALL) 发送连接确认消息
-- **AND** 消息格式必须 (SHALL) 为 `{ "type": "connected", "timestamp": "<ISO-8601>" }`
+- **AND** 消息必须 (SHALL) 包含 `type: "connected"`、`timestamp`、`profile` 和 `workspacePath`
+
+#### Scenario: 客户端声明 profile
+- **WHEN** 客户端建立 WebSocket 连接
+- **THEN** 客户端必须 (SHALL) 在连接 URL 中携带 `?profile=<kind>`
+- **AND** 系统必须 (SHALL) 在服务任何 RPC 之前比较客户端 profile 与服务端 profile
+
+#### Scenario: profile 不匹配
+- **WHEN** 客户端 profile 与服务端 profile 不一致
+- **THEN** 系统必须 (SHALL) 以关闭码 `4403` 关闭连接
+- **AND** 关闭原因必须 (SHALL) 同时包含客户端与服务端 profile
+- **AND** 系统不得 (MUST NOT) 处理该连接的任何 RPC
+
+#### Scenario: 缺少 profile
+- **WHEN** 客户端连接时未携带 `profile` 参数
+- **THEN** 系统必须 (SHALL) 以关闭码 `4403` 拒绝连接
 
 #### Scenario: API 请求响应
 - **WHEN** 客户端发送 API 请求 `{ "id": <number>, "method": "<name>", "params": {...} }`

@@ -1,24 +1,33 @@
 /**
  * Workspace path resolution and launcher configuration.
  *
- * The workspace path must be known before the workspace is opened, so it
- * cannot live in `workspace/config.json`. This module owns the user-level
- * launcher configuration and the validation rules shared by the save RPC and
- * the startup path.
+ * The profile is resolved once by the app entry. Every path below is derived
+ * from that profile: the launcher file lives at
+ * `<data-home>/<profile>/launcher.json`, the default workspace at
+ * `<data-home>/<profile>/workspace`, and every resolved workspace must pass
+ * the profile admission rules before it is opened.
  */
 
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
+  WORKSPACE_MARKER_FILE,
+  assertWorkspaceAdmitted,
+  ensureProfileData,
   ensureWorkspace,
+  expandHomePath,
   expandPath,
   getDefaultWorkspacePath,
   parseArgs,
+  profilePaths,
+  readWorkspaceMarker,
+  resolveDataHome,
+  resolveProfile,
+  type DataProfile,
   type WorkspaceSource,
 } from 'vfs';
 
-const APP_DIR_NAME = 'browser-media-recorder';
 const LAUNCHER_CONFIG_VERSION = 1;
 
 export type AppWorkspaceSource = WorkspaceSource | 'config';
@@ -26,6 +35,7 @@ export type AppWorkspaceSource = WorkspaceSource | 'config';
 export interface LauncherConfig {
   version: number;
   workspacePath: string;
+  profile: DataProfile;
 }
 
 export interface WorkspaceResolution {
@@ -33,12 +43,20 @@ export interface WorkspaceResolution {
   defaultPath: string;
   source: AppWorkspaceSource;
   launcherConfigPath: string;
+  profile: DataProfile;
+  dataHomePath: string;
 }
 
 export interface WorkspaceInfo {
   path: string;
   defaultPath: string;
   source: AppWorkspaceSource;
+  profile: DataProfile;
+  dataHomePath: string;
+  /** Profile recorded in the workspace marker, or null when unmarked. */
+  markerProfile: DataProfile | null;
+  /** Populated when the marker exists but cannot be read. */
+  markerError?: string;
   pendingPath?: string;
 }
 
@@ -50,7 +68,10 @@ export type WorkspaceErrorCode =
   | 'not-a-directory'
   | 'not-a-workspace'
   | 'volume-missing'
-  | 'override-active';
+  | 'override-active'
+  | 'profile-mismatch'
+  | 'profile-containment'
+  | 'missing-data-home';
 
 export class WorkspaceConfigError extends Error {
   readonly code: WorkspaceErrorCode;
@@ -65,6 +86,9 @@ export class WorkspaceConfigError extends Error {
 export interface WorkspaceOptions {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
+  homedir?: string;
+  profile?: DataProfile;
+  dataHome?: string;
   launcherConfigPath?: string;
 }
 
@@ -76,36 +100,38 @@ export interface WorkspaceUpdateResult {
   pendingPath: string;
 }
 
+interface ResolvedContext {
+  profile: DataProfile;
+  dataHomePath: string;
+}
+
+function resolveContext(options: WorkspaceOptions = {}): ResolvedContext {
+  const env = options.env ?? process.env;
+  const profile = options.profile ?? resolveProfile({ env });
+  const dataHomePath = options.dataHome ?? resolveDataHome(env, options.homedir);
+  return { profile, dataHomePath };
+}
+
 /**
- * Resolve the platform-specific launcher configuration path.
+ * Resolve the profile-scoped launcher configuration path on every platform.
  */
 export function getLauncherConfigPath(options: WorkspaceOptions = {}): string {
   if (options.launcherConfigPath) {
     return options.launcherConfigPath;
   }
-
-  const env = options.env ?? process.env;
-  const platform = options.platform ?? process.platform;
-  const home = os.homedir();
-
-  if (platform === 'darwin') {
-    return path.join(home, 'Library', 'Application Support', APP_DIR_NAME, 'config.json');
-  }
-
-  if (platform === 'win32') {
-    const appData = env.APPDATA?.trim() || path.join(home, 'AppData', 'Roaming');
-    return path.join(appData, APP_DIR_NAME, 'config.json');
-  }
-
-  const configHome = env.XDG_CONFIG_HOME?.trim() || path.join(home, '.config');
-  return path.join(configHome, APP_DIR_NAME, 'config.json');
+  const { profile, dataHomePath } = resolveContext(options);
+  return profilePaths(dataHomePath, profile).launcherPath;
 }
 
 /**
- * Read the launcher configuration. Missing, malformed, or unreadable files
- * are treated as "not configured" so startup is never blocked by this file.
+ * Read the launcher configuration. Missing, malformed, unreadable, or
+ * profile-mismatched files are treated as "not configured". Legacy platform
+ * launcher files are never read.
  */
-export function readLauncherConfig(configPath = getLauncherConfigPath()): LauncherConfig | null {
+export function readLauncherConfig(
+  configPath = getLauncherConfigPath(),
+  expectedProfile?: DataProfile
+): LauncherConfig | null {
   try {
     if (!fs.existsSync(configPath)) {
       return null;
@@ -118,9 +144,22 @@ export function readLauncherConfig(configPath = getLauncherConfigPath()): Launch
       return null;
     }
 
+    const profile = parsed.profile;
+    if (profile !== 'production' && profile !== 'development' && profile !== 'test') {
+      console.warn(`[Workspace] Ignoring launcher config without a valid profile at ${configPath}`);
+      return null;
+    }
+    if (expectedProfile && profile !== expectedProfile) {
+      console.warn(
+        `[Workspace] Ignoring launcher config at ${configPath}: profile ${profile} does not match ${expectedProfile}`
+      );
+      return null;
+    }
+
     return {
       version: typeof parsed.version === 'number' ? parsed.version : LAUNCHER_CONFIG_VERSION,
       workspacePath,
+      profile,
     };
   } catch (error) {
     console.warn(`[Workspace] Failed to read launcher config at ${configPath}:`, error);
@@ -129,19 +168,26 @@ export function readLauncherConfig(configPath = getLauncherConfigPath()): Launch
 }
 
 /**
- * Atomically persist the launcher configuration.
+ * Atomically persist the launcher configuration with owner-only permissions.
  */
 export function writeLauncherConfig(
   workspacePath: string,
-  configPath = getLauncherConfigPath()
+  profile: DataProfile,
+  configPath = getLauncherConfigPath({ profile })
 ): void {
   const dir = path.dirname(configPath);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    // Permissions are best-effort on filesystems that do not model them.
+  }
 
   const tempPath = path.join(dir, `.${path.basename(configPath)}.${process.pid}.${Date.now()}.tmp`);
   const payload: LauncherConfig = {
     version: LAUNCHER_CONFIG_VERSION,
     workspacePath,
+    profile,
   };
 
   try {
@@ -160,48 +206,48 @@ export function writeLauncherConfig(
 }
 
 /**
- * Resolve the workspace path using CLI, environment, launcher configuration,
- * then the default path.
+ * Resolve the workspace path using CLI, environment, the profile launcher
+ * configuration, then the profile default.
  */
 export function resolveWorkspace(
   argv: string[],
   options: WorkspaceOptions = {}
 ): WorkspaceResolution {
   const env = options.env ?? process.env;
-  const launcherConfigPath = getLauncherConfigPath(options);
-  const defaultPath = getDefaultWorkspacePath();
+  const { profile, dataHomePath } = resolveContext(options);
+  const launcherConfigPath = getLauncherConfigPath({ ...options, profile, dataHome: dataHomePath });
+  const defaultPath =
+    profile === 'test'
+      ? getDefaultWorkspacePath({ profile, env, homedir: options.homedir })
+      : profilePaths(dataHomePath, profile).workspacePath;
   const parsed = parseArgs(argv, env);
 
+  const base = { defaultPath, launcherConfigPath, profile, dataHomePath };
+
   if (parsed.source !== 'default') {
-    return {
-      workspacePath: parsed.workspacePath,
-      defaultPath,
-      source: parsed.source,
-      launcherConfigPath,
-    };
+    return { ...base, workspacePath: parsed.workspacePath, source: parsed.source };
   }
 
-  const launcher = readLauncherConfig(launcherConfigPath);
+  const launcher = readLauncherConfig(launcherConfigPath, profile);
   if (launcher) {
     return {
-      workspacePath: expandPath(launcher.workspacePath),
-      defaultPath,
+      ...base,
+      workspacePath: expandHomePath(launcher.workspacePath, options.homedir),
       source: 'config',
-      launcherConfigPath,
     };
   }
 
-  return {
-    workspacePath: parsed.workspacePath,
-    defaultPath,
-    source: 'default',
-    launcherConfigPath,
-  };
+  return { ...base, workspacePath: defaultPath, source: 'default' };
 }
 
 function comparisonKey(value: string, platform: NodeJS.Platform): string {
   const resolved = path.resolve(value);
   return platform === 'darwin' || platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function isSameOrInside(parent: string, child: string, platform: NodeJS.Platform): boolean {
+  const relative = path.relative(comparisonKey(parent, platform), comparisonKey(child, platform));
+  return !relative || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
 function assertWritable(target: string, messageText: string): void {
@@ -244,15 +290,15 @@ export function validateWorkspaceTarget(
     throw new WorkspaceConfigError('forbidden-path', '不能把用户主目录本身作为工作区');
   }
 
-  if (options.currentPath) {
-    const currentKey = comparisonKey(options.currentPath, platform);
-    if (key === currentKey) {
-      throw new WorkspaceConfigError('forbidden-path', '新路径与当前工作区相同');
+  if (options.dataHome) {
+    if (key === comparisonKey(options.dataHome, platform)) {
+      throw new WorkspaceConfigError('forbidden-path', '不能把数据主页根目录作为工作区');
     }
+  }
 
-    const relative = path.relative(currentKey, key);
-    if (!relative.startsWith('..') && !path.isAbsolute(relative)) {
-      throw new WorkspaceConfigError('forbidden-path', '新路径不能位于当前工作区内部');
+  if (options.currentPath) {
+    if (isSameOrInside(options.currentPath, resolved, platform)) {
+      throw new WorkspaceConfigError('forbidden-path', '新路径不能与当前工作区相同或位于其内部');
     }
   }
 
@@ -284,7 +330,9 @@ export function validateWorkspaceTarget(
 
     assertWritable(resolved, '目标目录不可写');
 
-    const entries = fs.readdirSync(resolved).filter((entry) => entry !== '.DS_Store');
+    const entries = fs
+      .readdirSync(resolved)
+      .filter((entry) => entry !== '.DS_Store' && entry !== WORKSPACE_MARKER_FILE);
     if (entries.length === 0) {
       return resolved;
     }
@@ -314,6 +362,40 @@ export function validateWorkspaceTarget(
   return resolved;
 }
 
+function toWorkspaceConfigError(error: unknown): WorkspaceConfigError {
+  if (error instanceof WorkspaceConfigError) return error;
+  const code = (error as { code?: string }).code;
+  const messageText = error instanceof Error ? error.message : String(error);
+  if (code === 'marker-mismatch' || code === 'invalid-marker' || code === 'marker-missing') {
+    return new WorkspaceConfigError('profile-mismatch', messageText);
+  }
+  if (code === 'containment' || code === 'missing-data-home') {
+    return new WorkspaceConfigError(
+      code === 'missing-data-home' ? 'missing-data-home' : 'profile-containment',
+      messageText
+    );
+  }
+  return new WorkspaceConfigError('invalid-path', messageText);
+}
+
+function assertPlacement(
+  workspacePath: string,
+  profile: DataProfile,
+  dataHomePath: string,
+  requireMarker: boolean
+): void {
+  try {
+    assertWorkspaceAdmitted({
+      workspacePath,
+      profile,
+      dataHome: dataHomePath,
+      requireMarker,
+    });
+  } catch (error) {
+    throw toWorkspaceConfigError(error);
+  }
+}
+
 /**
  * Describe the current workspace and any path that will apply after restart.
  */
@@ -326,18 +408,27 @@ export function getWorkspaceInfo(
     path: resolution.workspacePath,
     defaultPath: resolution.defaultPath,
     source: resolution.source,
+    profile: resolution.profile,
+    dataHomePath: resolution.dataHomePath,
+    markerProfile: null,
   };
+
+  try {
+    info.markerProfile = readWorkspaceMarker(resolution.workspacePath)?.profile ?? null;
+  } catch (error) {
+    info.markerError = error instanceof Error ? error.message : String(error);
+  }
 
   if (resolution.source === 'cli' || resolution.source === 'env') {
     return info;
   }
 
-  const launcher = readLauncherConfig(resolution.launcherConfigPath);
+  const launcher = readLauncherConfig(resolution.launcherConfigPath, resolution.profile);
   if (!launcher) {
     return info;
   }
 
-  const pending = expandPath(launcher.workspacePath);
+  const pending = expandHomePath(launcher.workspacePath, options.homedir);
   if (comparisonKey(pending, platform) !== comparisonKey(resolution.workspacePath, platform)) {
     info.pendingPath = pending;
   }
@@ -363,9 +454,11 @@ export function updateWorkspacePath(
 
   const validated = validateWorkspaceTarget(target, {
     ...options,
+    dataHome: resolution.dataHomePath,
     currentPath: resolution.workspacePath,
   });
-  writeLauncherConfig(validated, resolution.launcherConfigPath);
+  assertPlacement(validated, resolution.profile, resolution.dataHomePath, false);
+  writeLauncherConfig(validated, resolution.profile, resolution.launcherConfigPath);
   return { pendingPath: validated };
 }
 
@@ -377,9 +470,49 @@ export function prepareWorkspaceAtStartup(
   resolution: WorkspaceResolution,
   options: WorkspaceOptions = {}
 ): string {
-  const validated = validateWorkspaceTarget(resolution.workspacePath, options);
-  ensureWorkspace(validated);
+  if (resolution.profile !== 'test') {
+    try {
+      ensureProfileData(resolution.dataHomePath, resolution.profile);
+    } catch (error) {
+      throw toWorkspaceConfigError(error);
+    }
+  }
+
+  const validated = validateWorkspaceTarget(resolution.workspacePath, {
+    ...options,
+    dataHome: resolution.dataHomePath,
+  });
+
+  assertPlacementValidated(validated, resolution, options);
+
+  try {
+    ensureWorkspace(validated, {
+      profile: resolution.profile,
+      dataHome: resolution.dataHomePath,
+    });
+  } catch (error) {
+    throw toWorkspaceConfigError(error);
+  }
+
   return validated;
+}
+
+function assertPlacementValidated(
+  validated: string,
+  resolution: WorkspaceResolution,
+  options: WorkspaceOptions
+): void {
+  try {
+    assertWorkspaceAdmitted({
+      workspacePath: validated,
+      profile: resolution.profile,
+      dataHome: resolution.dataHomePath,
+      tmpDir: options.env?.TMPDIR,
+      requireMarker: false,
+    });
+  } catch (error) {
+    throw toWorkspaceConfigError(error);
+  }
 }
 
 const SOURCE_LABELS: Record<AppWorkspaceSource, string> = {
@@ -405,11 +538,13 @@ export function formatWorkspaceStartupError(
     `无法使用工作区：${resolution.workspacePath}`,
     `原因：${reason}`,
     `配置来源：${describeWorkspaceSource(resolution.source)}`,
+    `数据配置 (profile)：${resolution.profile}`,
+    `数据主页：${resolution.dataHomePath}`,
     `launcher 配置：${resolution.launcherConfigPath}`,
     `默认路径：${resolution.defaultPath}`,
     '恢复方式：',
     '  1. 确认路径存在且可访问（外置磁盘请先挂载）后重新启动',
-    '  2. 或使用 --workspace <path> 临时指定其他工作区',
-    `  3. 或移除 --workspace / VFS_WORKSPACE / launcher 配置中的自定义路径，回到默认 ${resolution.defaultPath}`,
+    '  2. 或使用 --workspace <path> 临时指定符合当前 profile 的工作区',
+    `  3. 或从 launcher 配置中移除自定义路径，回到默认 ${resolution.defaultPath}`,
   ].join('\n');
 }

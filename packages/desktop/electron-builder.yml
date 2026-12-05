@@ -6,6 +6,7 @@ directories:
   buildResources: build
 files:
   - dist/**/*
+  - native/**/*
   - renderer/**/*
   - pi-worker/**/*
   - package.json
@@ -21,11 +22,12 @@ extraResources:
 asar: true
 asarUnpack:
   - pi-worker/**/*
-  - node_modules/@earendil-works/**/*
-  - node_modules/better-sqlite3*/**/*
+  - native/**/*.node
+  - node_modules/**/*
 npmRebuild: false
 mac:
   category: public.app-category.productivity
+  icon: build/icon.png
   target:
     - target: dmg
       arch:

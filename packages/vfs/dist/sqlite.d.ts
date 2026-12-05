@@ -3,6 +3,7 @@
  *
  * Manages the SQLite index for file metadata and classification queue.
  */
+import { type DataProfile } from './profile';
 /**
  * Normalize a tag candidate into a canonical vocabulary key.
  * Lowercases, strips a leading `NEW:` marker, collapses whitespace and
@@ -550,5 +551,9 @@ export declare class SQLiteDatabase {
 /**
  * Ensure workspace directory exists
  */
-export declare function ensureWorkspace(workspacePath: string): void;
+export interface EnsureWorkspaceOptions {
+    profile?: DataProfile;
+    dataHome?: string;
+}
+export declare function ensureWorkspace(workspacePath: string, options?: EnsureWorkspaceOptions): void;
 //# sourceMappingURL=sqlite.d.ts.map

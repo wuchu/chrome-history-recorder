@@ -42,6 +42,32 @@ app.whenReady().then(() => {
   }
 
   try {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const addonPath = path.join(
+      __dirname,
+      '..',
+      'native',
+      'window-order',
+      'build',
+      'Release',
+      'window_order.node'
+    );
+    if (!fs.existsSync(addonPath)) {
+      throw new Error('window_order.node missing; run pnpm build:native');
+    }
+    const addon = require(addonPath);
+    const expected = ['orderBelow', 'detach', 'animateFrame', 'setFrame', 'isSupported'];
+    const missing = expected.filter((name) => typeof addon[name] !== 'function');
+    if (missing.length > 0) {
+      throw new Error(`window_order addon missing exports: ${missing.join(', ')}`);
+    }
+    result.windowOrder = { path: addonPath, supported: addon.isSupported(), exports: expected };
+  } catch (error) {
+    result.windowOrder = String(error);
+  }
+
+  try {
     const sharp = require('sharp');
     result.sharp = typeof sharp === 'function' ? 'ok' : 'loaded';
   } catch (error) {

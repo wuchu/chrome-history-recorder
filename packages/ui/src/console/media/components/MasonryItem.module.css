@@ -35,10 +35,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(0, 0, 0, 0.15);
+  border: 1px solid var(--border-default);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.94);
-  color: var(--error-color, #dc3545);
+  background: color-mix(in srgb, var(--surface-card) 94%, transparent);
+  color: var(--error-color);
   cursor: pointer;
   font-size: 16px;
   line-height: 1;
@@ -50,31 +50,18 @@
     border-color 0.15s ease,
     opacity 0.15s ease,
     transform 0.15s ease;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 2px 8px var(--scrim);
   z-index: 10;
 }
 
 .deleteButton:hover {
-  background: #fff;
-  border-color: rgba(0, 0, 0, 0.25);
+  background: var(--surface-card);
+  border-color: var(--border-default);
   transform: scale(1.06);
 }
 
 .item:hover .deleteButton {
   opacity: 1;
-}
-
-/* Dark theme adjustments */
-:global([data-theme='dark']) .deleteButton {
-  background: rgba(30, 30, 30, 0.94);
-  border-color: rgba(255, 255, 255, 0.18);
-  color: var(--error-color, #ff4757);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
-}
-
-:global([data-theme='dark']) .deleteButton:hover {
-  background: rgba(45, 45, 45, 0.98);
-  border-color: rgba(255, 255, 255, 0.28);
 }
 
 .thumbnail {
@@ -123,17 +110,4 @@
   text-overflow: ellipsis;
   pointer-events: none;
   z-index: 5;
-}
-
-/* Dark theme adjustments */
-:global([data-theme='dark']) .item {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-:global([data-theme='dark']) .thumbnailWrapper {
-  background: rgba(255, 255, 255, 0.03);
-}
-
-:global([data-theme='dark']) .placeholder {
-  background: rgba(255, 255, 255, 0.03);
 }

@@ -5,7 +5,9 @@
  * complete video file, and streams it to the VFS upload endpoint.
  */
 
-const UPLOAD_URL = 'http://localhost:8766/upload';
+import { VFS_HEALTH_URL, VFS_UPLOAD_URL } from '../../shared/profile';
+
+const UPLOAD_URL = VFS_UPLOAD_URL;
 const STALL_TIMEOUT_MS = 5 * 60 * 1000;
 
 interface VideoJob {
@@ -262,7 +264,7 @@ function describeError(error: unknown): string {
 async function probeVfs(): Promise<string> {
   let health: string;
   try {
-    const response = await fetch('http://localhost:8766/health', { cache: 'no-store' });
+    const response = await fetch(VFS_HEALTH_URL, { cache: 'no-store' });
     health = response.ok ? 'health ok' : `health ${response.status}`;
   } catch {
     return ' (VFS service unreachable — is the rebuilt vfs-service running?)';

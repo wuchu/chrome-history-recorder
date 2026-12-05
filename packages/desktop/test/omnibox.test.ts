@@ -59,6 +59,21 @@ describe('resolveOmniboxInput', () => {
     });
   });
 
+  it('treats about:blank as the start page target', () => {
+    expect(resolveOmniboxInput('about:blank')).toEqual({
+      kind: 'start',
+      disposition: 'current',
+    });
+    expect(resolveOmniboxInput('  ABOUT:BLANK/  ')).toEqual({
+      kind: 'start',
+      disposition: 'current',
+    });
+    expect(resolveOmniboxInput('about:blank', { newTab: true })).toEqual({
+      kind: 'start',
+      disposition: 'newTab',
+    });
+  });
+
   it('rejects blocked and unsupported schemes', () => {
     for (const value of [
       'javascript:alert(1)',
@@ -67,6 +82,7 @@ describe('resolveOmniboxInput', () => {
       'vbscript:msgbox(1)',
       'ftp://example.com/file',
       'mailto:someone@example.com',
+      'about:config',
     ]) {
       expect(resolveOmniboxInput(value)).toEqual({ kind: 'invalid', reason: 'blocked-scheme' });
     }

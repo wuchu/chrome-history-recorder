@@ -4,7 +4,7 @@
  * Image viewer for captured media items.
  */
 
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Dropdown } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { buildVfsDownloadUrl, buildVfsFileUrl, buildVfsThumbnailUrl } from '../utils/media';
@@ -97,6 +97,7 @@ const MediaDetail = memo(function MediaDetail({
   const [imageError, setImageError] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [videoAspect, setVideoAspect] = useState<string | null>(null);
 
   const handleBackdropClick = useCallback(
     (e: React.MouseEvent) => {
@@ -141,7 +142,18 @@ const MediaDetail = memo(function MediaDetail({
     setImageError(false);
     setVideoError(false);
     setDetailsOpen(false);
+    setVideoAspect(null);
   }, [item?.hash]);
+
+  /**
+   * Drive the player box from intrinsic video dimensions. Chromium keeps the
+   * `<video>` layout box at the poster's intrinsic size until playback paints
+   * a frame, so without this the first open shows a tiny player.
+   */
+  const handleLoadedMetadata = useCallback((e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const { videoWidth, videoHeight } = e.currentTarget;
+    setVideoAspect(videoWidth > 0 && videoHeight > 0 ? `${videoWidth} / ${videoHeight}` : null);
+  }, []);
 
   if (!item) return null;
 
@@ -222,12 +234,17 @@ const MediaDetail = memo(function MediaDetail({
                 </div>
               ) : (
                 <video
+                  key={item.hash}
                   src={imageUrl}
-                  poster={item.thumbnailUrl || buildVfsThumbnailUrl(item.hash, 'large')}
-                  className={`${styles.video} ${imageLoaded ? styles.loaded : ''}`}
+                  poster={item.hash ? buildVfsThumbnailUrl(item.hash, 'large') : item.thumbnailUrl}
+                  className={`${styles.video} ${videoAspect ? styles.videoSized : ''} ${
+                    imageLoaded ? styles.loaded : ''
+                  }`}
+                  style={videoAspect ? ({ '--video-ar': videoAspect } as CSSProperties) : undefined}
                   controls
                   preload="metadata"
                   playsInline
+                  onLoadedMetadata={handleLoadedMetadata}
                   onLoadedData={() => setImageLoaded(true)}
                   onError={() => setVideoError(true)}
                 />

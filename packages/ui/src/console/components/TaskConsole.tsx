@@ -243,7 +243,9 @@ const TaskConsole = memo(function TaskConsole({
             <Progress
               percent={percent}
               status={progressStatus}
-              strokeColor={row.failed > 0 ? undefined : schedulerRunning ? '#52c41a' : '#faad14'}
+              strokeColor={
+                row.failed > 0 ? undefined : schedulerRunning ? 'var(--success)' : 'var(--warning)'
+              }
             />
 
             {taskType && (

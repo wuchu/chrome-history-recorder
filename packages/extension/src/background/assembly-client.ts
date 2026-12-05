@@ -5,7 +5,9 @@
  * owns the temporary file and the authoritative coverage ledger.
  */
 
-const DEFAULT_BASE_URL = 'http://localhost:8766';
+import { httpBaseUrl } from '../shared/profile';
+
+const DEFAULT_BASE_URL = httpBaseUrl();
 
 export interface AssemblyJobRef {
   jobId: string;

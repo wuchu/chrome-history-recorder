@@ -14,7 +14,11 @@ export class ProviderKeychainError extends Error {
 
 function serviceName(): string {
   const configured = process.env.PI_PROVIDER_KEYCHAIN_SERVICE;
-  return configured && configured.trim().length > 0 ? configured.trim() : DEFAULT_SERVICE;
+  if (configured && configured.trim().length > 0) return configured.trim();
+
+  const profile = process.env.BMR_PROFILE?.trim();
+  if (!profile || profile === 'production') return DEFAULT_SERVICE;
+  return `${DEFAULT_SERVICE}.${profile}`;
 }
 
 export function providerKeychainAvailable(): boolean {

@@ -39,6 +39,10 @@ interface UseBackgroundMessagingOptions {
 interface UseBackgroundMessagingReturn {
   events: BackgroundEvent[];
   vfsConnected: boolean;
+  /** Terminal backend profile mismatch; reconnect requires a manual retry. */
+  profileMismatch: string | null;
+  /** Profile reported by the backend after a successful handshake. */
+  serverProfile: string | null;
   ollamaAvailable: boolean;
   sendMessage: (message: unknown) => Promise<unknown>;
   clearEvents: () => void;
@@ -53,6 +57,8 @@ export function useBackgroundMessaging({
 }: UseBackgroundMessagingOptions = {}): UseBackgroundMessagingReturn {
   const [events, setEvents] = useState<BackgroundEvent[]>([]);
   const [vfsConnected, setVfsConnected] = useState(false);
+  const [profileMismatch, setProfileMismatch] = useState<string | null>(null);
+  const [serverProfile, setServerProfile] = useState<string | null>(null);
   const [ollamaAvailable, setOllamaAvailable] = useState(false);
 
   const mountedRef = useRef(true);
@@ -90,9 +96,15 @@ export function useBackgroundMessaging({
 
       // Update connection status
       if (message.type === 'vfs:connected') {
+        const data = message.data as { profile?: string | null } | undefined;
         setVfsConnected(true);
+        setProfileMismatch(null);
+        setServerProfile(data?.profile ?? null);
       } else if (message.type === 'vfs:disconnected') {
+        const data = message.data as { profileMismatch?: string | null } | undefined;
         setVfsConnected(false);
+        setProfileMismatch(data?.profileMismatch ?? null);
+        setServerProfile(null);
       } else if (message.type === 'ollama:status') {
         const data = message.data as { available: boolean };
         setOllamaAvailable(data.available);
@@ -129,7 +141,12 @@ export function useBackgroundMessaging({
       .then((response) => {
         if (!mountedRef.current || !response) return;
 
-        const status = response as { vfsConnected?: boolean; ollamaAvailable?: boolean };
+        const status = response as {
+          vfsConnected?: boolean;
+          ollamaAvailable?: boolean;
+          profileMismatch?: string | null;
+          serverProfile?: string | null;
+        };
         console.log('[BackgroundMessaging] Initial status received:', status);
 
         if (typeof status.vfsConnected === 'boolean') {
@@ -138,6 +155,8 @@ export function useBackgroundMessaging({
         if (typeof status.ollamaAvailable === 'boolean') {
           setOllamaAvailable(status.ollamaAvailable);
         }
+        setProfileMismatch(status.profileMismatch ?? null);
+        setServerProfile(status.serverProfile ?? null);
       })
       .catch(() => {
         console.log('[BackgroundMessaging] Background not ready yet');
@@ -152,6 +171,8 @@ export function useBackgroundMessaging({
   return {
     events,
     vfsConnected,
+    profileMismatch,
+    serverProfile,
     ollamaAvailable,
     sendMessage,
     clearEvents,

@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   activeTurnOf,
   contextText,
+  groupThreads,
   toolDescription,
   toolStatus,
   turnStatusLine,
 } from '../src/chat/view-model';
-import type { ChatToolCard, ChatTurnView, CopilotState } from 'desktop/ipc/contract';
+import type { ChatThread, ChatToolCard, ChatTurnView, CopilotState } from 'desktop/ipc/contract';
 
 function tool(status: string): ChatToolCard {
   return {
@@ -28,7 +29,8 @@ function tool(status: string): ChatToolCard {
 function state(overrides: Partial<CopilotState> = {}): CopilotState {
   return {
     available: true,
-    thread: { id: 'main', title: 'Copilot', createdAt: 1, updatedAt: 1 },
+    thread: { id: 'main', title: 'Copilot', pinned: false, createdAt: 1, updatedAt: 1 },
+    threads: [],
     messages: [],
     turns: [],
     activeTurnId: null,
@@ -56,9 +58,64 @@ function state(overrides: Partial<CopilotState> = {}): CopilotState {
     agentTargetTab: null,
     tabs: [],
     queuedCount: 0,
+    modelId: 'mock',
+    permissionMode: 'auto',
+    pendingApproval: null,
     ...overrides,
   };
 }
+
+describe('groupThreads', () => {
+  function thread(id: string, updatedAt: number, pinned = false): ChatThread {
+    return { id, title: id, pinned, createdAt: updatedAt, updatedAt };
+  }
+
+  const local = (year: number, month: number, day: number, hour = 12): number =>
+    new Date(year, month, day, hour).getTime();
+
+  it('buckets unpinned threads by local day and keeps pinned first', () => {
+    const groups = groupThreads(
+      [
+        thread('earlier', local(2025, 10, 20)),
+        thread('week', local(2026, 0, 10)),
+        thread('yesterday', local(2026, 0, 14, 18)),
+        thread('today', local(2026, 0, 15, 9)),
+        thread('pinned-old', local(2025, 9, 1), true),
+      ],
+      local(2026, 0, 15, 12)
+    );
+
+    expect(groups.map((group) => group.key)).toEqual([
+      'pinned',
+      'today',
+      'yesterday',
+      'week',
+      'earlier',
+    ]);
+    expect(groups.map((group) => group.label)).toEqual(['置顶', '今天', '昨天', '7 天', '更早']);
+    expect(groups[0]?.threads.map((entry) => entry.id)).toEqual(['pinned-old']);
+    expect(groups[1]?.threads.map((entry) => entry.id)).toEqual(['today']);
+    expect(groups[4]?.threads.map((entry) => entry.id)).toEqual(['earlier']);
+  });
+
+  it('treats the seven-day boundary as the first day of the week bucket', () => {
+    const groups = groupThreads(
+      [thread('edge', local(2026, 0, 9)), thread('just-outside', local(2026, 0, 8))],
+      local(2026, 0, 15, 12)
+    );
+
+    expect(groups.find((group) => group.key === 'week')?.threads.map((entry) => entry.id)).toEqual([
+      'edge',
+    ]);
+    expect(
+      groups.find((group) => group.key === 'earlier')?.threads.map((entry) => entry.id)
+    ).toEqual(['just-outside']);
+  });
+
+  it('returns no groups without threads', () => {
+    expect(groupThreads([], Date.now())).toEqual([]);
+  });
+});
 
 describe('copilot view model', () => {
   it('maps tool status/description safely', () => {

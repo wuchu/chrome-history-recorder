@@ -15,6 +15,7 @@ import type {
   WorkspacePathUpdateResult,
 } from '../shared/extension-runtime';
 import { debugEventLog } from '../shared/debug';
+import { PROFILE_MISMATCH_CLOSE_CODE, formatProfileMismatch, wsUrl } from '../shared/profile';
 
 /**
  * VFS WebSocket Client configuration
@@ -187,9 +188,11 @@ export class VFSWebSocketClient {
   private onConnectCallbacks: Array<() => void> = [];
   private onEventCallbacks: Array<(event: string, data: unknown) => void> = [];
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private serverProfile: string | null = null;
+  private profileMismatch: string | null = null;
 
   constructor(config: VFSWebSocketClientConfig = {}) {
-    this.url = config.url ?? 'ws://localhost:8765';
+    this.url = config.url ?? wsUrl();
     this.reconnectInterval = config.reconnectInterval ?? 5000;
     this.maxReconnectAttempts = config.maxReconnectAttempts ?? 10;
     this.requestTimeout = config.requestTimeout ?? 30000;
@@ -200,6 +203,12 @@ export class VFSWebSocketClient {
    */
   connect(): void {
     if (this.connectionState === 'connected' || this.connectionState === 'connecting') {
+      return;
+    }
+    // A profile mismatch is terminal: never reconnect until the user explicitly
+    // retries (see `retry()`), otherwise the extension would loop against the
+    // wrong data set.
+    if (this.profileMismatch) {
       return;
     }
 
@@ -217,7 +226,14 @@ export class VFSWebSocketClient {
         this.handleMessage(event.data);
       };
 
-      this.ws.onclose = () => {
+      this.ws.onclose = (event) => {
+        if (event.code === PROFILE_MISMATCH_CLOSE_CODE) {
+          const message = formatProfileMismatch(event.reason);
+          this.profileMismatch = message;
+          console.error(`[VFSWebSocketClient] Profile mismatch, retry required: ${message}`);
+          this.handleDisconnect(message, false);
+          return;
+        }
         this.handleDisconnect('WebSocket closed');
       };
 
@@ -233,15 +249,47 @@ export class VFSWebSocketClient {
   }
 
   /**
+   * Profile reported by the backend after a successful handshake.
+   */
+  getServerProfile(): string | null {
+    return this.serverProfile;
+  }
+
+  /**
+   * Terminal profile-mismatch message, or null when the connection is healthy.
+   */
+  getProfileMismatch(): string | null {
+    return this.profileMismatch;
+  }
+
+  /**
+   * Manual retry after a profile mismatch (or any other terminal failure).
+   */
+  retry(): void {
+    this.profileMismatch = null;
+    this.reconnectAttempts = 0;
+    this.disconnect();
+    this.connect();
+  }
+
+  /**
    * Disconnect from WebSocket Server
    */
   disconnect(): void {
     this.clearReconnectTimer();
     if (this.ws) {
-      this.ws.close();
+      const ws = this.ws;
       this.ws = null;
+      // Detach handlers so the intentional close cannot schedule a reconnect
+      // or clobber the state of a socket opened immediately afterwards.
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      ws.close();
     }
     this.connectionState = 'disconnected';
+    this.serverProfile = null;
   }
 
   /**
@@ -314,7 +362,13 @@ export class VFSWebSocketClient {
 
       // Handle connection confirmation
       if (message.type === 'connected') {
-        console.log('[VFSWebSocketClient] Connection confirmed:', message.timestamp);
+        this.profileMismatch = null;
+        this.serverProfile = typeof message.profile === 'string' ? message.profile : null;
+        console.log(
+          '[VFSWebSocketClient] Connection confirmed:',
+          message.timestamp,
+          this.serverProfile ? `(profile ${this.serverProfile})` : ''
+        );
         return;
       }
 
@@ -353,10 +407,11 @@ export class VFSWebSocketClient {
   /**
    * Handle disconnect
    */
-  private handleDisconnect(reason: string): void {
+  private handleDisconnect(reason: string, reconnect = true): void {
     const previousState = this.connectionState;
     this.connectionState = 'disconnected';
     this.ws = null;
+    this.serverProfile = null;
 
     const timestamp = new Date().toISOString();
     console.error(`[VFSWebSocketClient] Disconnected at ${timestamp}: ${reason}`);
@@ -374,8 +429,10 @@ export class VFSWebSocketClient {
       this.pendingRequests.delete(id);
     }
 
-    // Schedule reconnect
-    this.scheduleReconnect();
+    // Schedule reconnect unless the failure is terminal (profile mismatch).
+    if (reconnect) {
+      this.scheduleReconnect();
+    }
   }
 
   /**
@@ -383,6 +440,11 @@ export class VFSWebSocketClient {
    */
   private scheduleReconnect(): void {
     this.clearReconnectTimer();
+
+    if (this.profileMismatch) {
+      console.error('[VFSWebSocketClient] Profile mismatch is terminal; waiting for manual retry');
+      return;
+    }
 
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       console.error('[VFSWebSocketClient] Max reconnect attempts reached');

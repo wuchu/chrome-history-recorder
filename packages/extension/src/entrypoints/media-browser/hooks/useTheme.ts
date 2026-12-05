@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
+import { profileStorageKey } from '../../../shared/profile';
 
 type ThemeMode = 'auto' | 'light' | 'dark';
+
+const THEME_STORAGE_KEY = profileStorageKey('themeMode');
 
 interface UseThemeReturn {
   themeMode: ThemeMode;
@@ -37,7 +40,7 @@ export function useTheme(): UseThemeReturn {
   // Change theme
   const changeTheme = useCallback((mode: ThemeMode) => {
     setThemeMode(mode);
-    chrome.storage.local.set({ themeMode: mode });
+    chrome.storage.local.set({ [THEME_STORAGE_KEY]: mode });
   }, []);
 
   // Listen for system theme changes
@@ -53,9 +56,9 @@ export function useTheme(): UseThemeReturn {
 
   // Load saved theme
   useEffect(() => {
-    chrome.storage.local.get('themeMode').then((saved) => {
-      if (saved.themeMode) {
-        setThemeMode(saved.themeMode as ThemeMode);
+    chrome.storage.local.get(THEME_STORAGE_KEY).then((saved) => {
+      if (saved[THEME_STORAGE_KEY]) {
+        setThemeMode(saved[THEME_STORAGE_KEY] as ThemeMode);
       }
     });
   }, []);
@@ -65,7 +68,7 @@ export function useTheme(): UseThemeReturn {
   useEffect(() => {
     const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
       if (areaName !== 'local') return;
-      const next = changes.themeMode?.newValue;
+      const next = changes[THEME_STORAGE_KEY]?.newValue;
       if (next === 'auto' || next === 'light' || next === 'dark') {
         setThemeMode(next);
       }

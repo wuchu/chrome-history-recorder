@@ -42,7 +42,7 @@ import {
   type BackgroundEvent,
   type CombinedMediaItem,
 } from './hooks';
-import { useConsoleTheme } from '../theme';
+
 import { appStyles } from './styles';
 import { buildVfsDownloadUrl } from './utils/media';
 import {
@@ -304,8 +304,6 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
   const trashRefreshTimerRef = useRef<number | null>(null);
   const refreshHistoricalRef = useRef<() => void>(() => {});
   const refreshTrashStatsRef = useRef<() => void>(() => {});
-  const theme = useConsoleTheme();
-
   const parsed = useMemo(() => parseMediaQuery(rawQuery), [rawQuery]);
   const suggestionContext = useMemo(
     () => ({ tags: tagVocabulary, domains: sourceDomains, recentSearches }),
@@ -910,7 +908,6 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
     ? filteredMedia.findIndex((item) => item.hash === selectedItem.hash)
     : -1;
 
-  const themeClass = theme.isDark ? appStyles.darkTheme : appStyles.lightTheme;
   const showInitialLoading = (!viewReady || historical.loading) && filteredMedia.length === 0;
 
   useEffect(() => {
@@ -1088,7 +1085,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
         <Alert type="error" showIcon style={{ marginBottom: 12 }} message={historical.error} />
       )}
 
-      <div className={`${appStyles.panel} ${themeClass} ${styles.mediaSurface}`}>
+      <div className={`${appStyles.panel} ${styles.mediaSurface}`}>
         <div className={styles.searchRow}>
           <div className={styles.searchWrap}>
             <Input

@@ -117,6 +117,11 @@ export interface MediaArchiveDependencies {
   store: Pick<ConfigStore, 'get' | 'update'>;
   events: Pick<EventBus, 'emit'>;
   workspacePath: string;
+  /**
+   * Development confinement: when set, every archive operation uses this fixed
+   * target and a configured path outside it is ignored.
+   */
+  fixedTargetPath?: string;
   now?: () => number;
   copyFile?: (source: string, destination: string) => Promise<void>;
   pollIntervalMs?: number;
@@ -288,6 +293,7 @@ export class MediaArchiveWorker {
   private readonly store: MediaArchiveDependencies['store'];
   private readonly events: Pick<EventBus, 'emit'>;
   private readonly workspacePath: string;
+  private readonly fixedTargetPath?: string;
   private readonly now: () => number;
   private readonly copyFile: (source: string, destination: string) => Promise<void>;
   private readonly pollIntervalMs: number;
@@ -306,6 +312,7 @@ export class MediaArchiveWorker {
   private reconciling = false;
   private lastRunAt?: string;
   private lastError?: string;
+  private confinementError?: string;
   private lastKnownEnabled = false;
   private readonly queueCoalescer = new EventCoalescer(() => this.flushQueueUpdated());
   private readonly statusCoalescer = new EventCoalescer(() => this.flushStatus());
@@ -315,6 +322,7 @@ export class MediaArchiveWorker {
     this.store = dependencies.store;
     this.events = dependencies.events;
     this.workspacePath = dependencies.workspacePath;
+    this.fixedTargetPath = dependencies.fixedTargetPath;
     this.now = dependencies.now ?? Date.now;
     this.copyFile = dependencies.copyFile ?? fs.promises.copyFile.bind(fs.promises);
     this.pollIntervalMs = dependencies.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
@@ -326,6 +334,36 @@ export class MediaArchiveWorker {
     this.statePath =
       dependencies.statePath ?? path.join(this.workspacePath, MEDIA_ARCHIVE_STATE_FILE);
     this.state = readMediaArchiveState(this.statePath, this.logger);
+  }
+
+  /**
+   * The target used for every archive operation. In development this is the
+   * fixed profile archive; otherwise it is the configured target.
+   */
+  private effectiveTarget(config: AppConfig): string {
+    return this.fixedTargetPath ?? config.mediaArchiveTargetPath;
+  }
+
+  private updateConfinement(config: AppConfig): void {
+    if (!this.fixedTargetPath) {
+      this.confinementError = undefined;
+      return;
+    }
+    const raw =
+      typeof config.mediaArchiveTargetPath === 'string' ? config.mediaArchiveTargetPath.trim() : '';
+    if (!raw || !path.isAbsolute(expandPath(raw))) {
+      this.confinementError = undefined;
+      return;
+    }
+    const configured = path.resolve(expandPath(raw));
+    if (
+      comparisonKey(configured, process.platform) !==
+      comparisonKey(this.fixedTargetPath, process.platform)
+    ) {
+      this.confinementError = `开发档案目标固定为 ${this.fixedTargetPath}，已忽略配置的 ${configured}`;
+    } else {
+      this.confinementError = undefined;
+    }
   }
 
   /**
@@ -356,7 +394,8 @@ export class MediaArchiveWorker {
   reconfigure(): void {
     const config = this.store.get();
     const enabled = config.mediaArchiveEnabled === true;
-    const target = config.mediaArchiveTargetPath;
+    const target = this.effectiveTarget(config);
+    this.updateConfinement(config);
 
     if (enabled) {
       this.ensureBaseline();
@@ -387,7 +426,16 @@ export class MediaArchiveWorker {
 
     let target = typeof rawTarget === 'string' ? rawTarget.trim() : '';
     if (enabled) {
-      target = validateMediaArchiveTarget(target, { workspacePath: this.workspacePath });
+      const effective = validateMediaArchiveTarget(this.fixedTargetPath ?? target, {
+        workspacePath: this.workspacePath,
+      });
+      if (this.fixedTargetPath) {
+        // Keep a differing configured path so the ignored setting is visible
+        // in the archive status instead of being silently rewritten.
+        target = target || effective;
+      } else {
+        target = effective;
+      }
     }
 
     this.store.update({
@@ -405,14 +453,14 @@ export class MediaArchiveWorker {
     const summary = this.getArchiveSummary();
     return {
       enabled: config.mediaArchiveEnabled === true,
-      targetPath: config.mediaArchiveTargetPath,
+      targetPath: this.effectiveTarget(config),
       intervalMinutes: config.mediaArchiveIntervalMinutes,
       concurrency: config.mediaArchiveConcurrency,
       running: this.running,
       lastRunAt: this.lastRunAt,
       pendingCount: summary.pending + summary.processing,
       failedCount: summary.failed,
-      lastError: this.lastError,
+      lastError: this.confinementError ?? this.lastError,
     };
   }
 
@@ -421,7 +469,7 @@ export class MediaArchiveWorker {
    */
   enqueue(hash: string, requeue = false): boolean {
     const config = this.store.get();
-    if (!config.mediaArchiveEnabled || !config.mediaArchiveTargetPath) {
+    if (!config.mediaArchiveEnabled || !this.effectiveTarget(config)) {
       return false;
     }
 
@@ -448,13 +496,14 @@ export class MediaArchiveWorker {
    */
   runNow(): MediaArchiveStatus {
     const config = this.store.get();
-    if (!config.mediaArchiveEnabled || !config.mediaArchiveTargetPath) {
+    const target = this.effectiveTarget(config);
+    if (!config.mediaArchiveEnabled || !target) {
       this.emitStatus();
       return this.getStatus();
     }
 
     try {
-      validateMediaArchiveTarget(config.mediaArchiveTargetPath, {
+      validateMediaArchiveTarget(target, {
         workspacePath: this.workspacePath,
       });
     } catch (error) {
@@ -464,7 +513,8 @@ export class MediaArchiveWorker {
     }
 
     this.ensureBaseline();
-    this.applyTargetChange(config.mediaArchiveTargetPath);
+    this.applyTargetChange(target);
+    this.updateConfinement(config);
     this.lastError = undefined;
     this.reconcile();
     void this.drainTasks();
@@ -478,13 +528,14 @@ export class MediaArchiveWorker {
    */
   async runOnce(): Promise<MediaArchiveStatus> {
     const config = this.store.get();
-    if (!config.mediaArchiveEnabled || !config.mediaArchiveTargetPath) {
+    const target = this.effectiveTarget(config);
+    if (!config.mediaArchiveEnabled || !target) {
       this.emitStatus();
       return this.getStatus();
     }
 
     try {
-      validateMediaArchiveTarget(config.mediaArchiveTargetPath, {
+      validateMediaArchiveTarget(target, {
         workspacePath: this.workspacePath,
       });
     } catch (error) {
@@ -495,7 +546,8 @@ export class MediaArchiveWorker {
     }
 
     this.ensureBaseline();
-    this.applyTargetChange(config.mediaArchiveTargetPath);
+    this.applyTargetChange(target);
+    this.updateConfinement(config);
     this.lastError = undefined;
     this.reconcile();
     await this.drainTasks(this.maxTasksPerDrain);
@@ -515,13 +567,14 @@ export class MediaArchiveWorker {
     }
 
     const config = this.store.get();
-    if (!config.mediaArchiveEnabled || !config.mediaArchiveTargetPath) {
+    const configuredTarget = this.effectiveTarget(config);
+    if (!config.mediaArchiveEnabled || !configuredTarget) {
       return;
     }
 
     let target: string;
     try {
-      target = validateMediaArchiveTarget(config.mediaArchiveTargetPath, {
+      target = validateMediaArchiveTarget(configuredTarget, {
         workspacePath: this.workspacePath,
       });
     } catch (error) {
@@ -607,7 +660,7 @@ export class MediaArchiveWorker {
     }
 
     const config = this.store.get();
-    if (!config.mediaArchiveEnabled || !config.mediaArchiveTargetPath) {
+    if (!config.mediaArchiveEnabled || !this.effectiveTarget(config)) {
       return;
     }
 
@@ -772,13 +825,14 @@ export class MediaArchiveWorker {
    */
   deleteArchived(hash: string, ext: string): void {
     const config = this.store.get();
-    if (!config.mediaArchiveEnabled || !config.mediaArchiveTargetPath) {
+    const configuredTarget = this.effectiveTarget(config);
+    if (!config.mediaArchiveEnabled || !configuredTarget) {
       return;
     }
 
     let target: string;
     try {
-      target = validateMediaArchiveTarget(config.mediaArchiveTargetPath, {
+      target = validateMediaArchiveTarget(configuredTarget, {
         workspacePath: this.workspacePath,
       });
     } catch (error) {
@@ -854,7 +908,7 @@ export class MediaArchiveWorker {
   }
 
   private schedule(config: AppConfig): void {
-    const enabled = config.mediaArchiveEnabled === true && Boolean(config.mediaArchiveTargetPath);
+    const enabled = config.mediaArchiveEnabled === true && Boolean(this.effectiveTarget(config));
 
     if (!enabled) {
       if (this.pollTimer) {

@@ -1,8 +1,11 @@
 import { app, utilityProcess } from 'electron';
 import type { UtilityProcess } from 'electron';
 import path from 'node:path';
+import type { DataProfile } from 'vfs';
 import { redactEvent, redactText } from '../diagnostics/redact';
+import { verifyBackendProfile } from '../profile';
 import { BackendClient } from './backend-client';
+import { buildBackendSpawnEnv } from './env';
 import type { BackendClientState, BackendEvent, BackendInfo, BackendState } from './types';
 
 const MAX_RESTART_ATTEMPTS = 3;
@@ -10,6 +13,9 @@ const MAX_RESTART_ATTEMPTS = 3;
 export interface BackendManagerOptions {
   wsPort: number;
   httpPort: number;
+  profile: DataProfile;
+  dataHomePath: string;
+  allowRealData?: boolean;
   onState?: (state: BackendState) => void;
   onEvent?: (event: BackendEvent) => void;
 }
@@ -19,6 +25,9 @@ export class BackendManager {
 
   private readonly wsPort: number;
   private readonly httpPort: number;
+  private readonly profile: DataProfile;
+  private readonly dataHomePath: string;
+  private readonly allowRealData: boolean;
   private readonly onState?: (state: BackendState) => void;
   private readonly onEvent?: (event: BackendEvent) => void;
 
@@ -26,6 +35,7 @@ export class BackendManager {
   private state: BackendState;
   private stopped = true;
   private restartAttempts = 0;
+  private terminal = false;
   private restartTimer: NodeJS.Timeout | null = null;
   private healthTimer: NodeJS.Timeout | null = null;
   private logBuffers: Record<'out' | 'err', string> = { out: '', err: '' };
@@ -33,13 +43,23 @@ export class BackendManager {
   constructor(options: BackendManagerOptions) {
     this.wsPort = options.wsPort;
     this.httpPort = options.httpPort;
+    this.profile = options.profile;
+    this.dataHomePath = options.dataHomePath;
+    this.allowRealData = options.allowRealData ?? false;
     this.onState = options.onState;
     this.onEvent = options.onEvent;
 
     const wsUrl = `ws://localhost:${this.wsPort}`;
     const httpBaseUrl = `http://localhost:${this.httpPort}`;
-    this.client = new BackendClient({ wsUrl, httpBaseUrl });
-    this.state = { status: 'stopped', wsUrl, httpBaseUrl, restarts: 0 };
+    this.client = new BackendClient({ wsUrl, httpBaseUrl, profile: options.profile });
+    this.state = {
+      status: 'stopped',
+      wsUrl,
+      httpBaseUrl,
+      profile: options.profile,
+      dataHomePath: options.dataHomePath,
+      restarts: 0,
+    };
 
     this.client.onState((state) => this.handleClientState(state));
     this.client.onEvent((event) => this.handleBackendEvent(event));
@@ -53,6 +73,8 @@ export class BackendManager {
     return {
       wsUrl: this.state.wsUrl,
       httpBaseUrl: this.state.httpBaseUrl,
+      profile: this.state.profile,
+      dataHomePath: this.state.dataHomePath,
       workspacePath: this.state.workspacePath,
     };
   }
@@ -60,6 +82,7 @@ export class BackendManager {
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
+    this.terminal = false;
     this.spawn();
     this.client.connect();
     this.startHealthPolling();
@@ -89,6 +112,7 @@ export class BackendManager {
 
   async restart(): Promise<void> {
     this.restartAttempts = 0;
+    this.terminal = false;
     const child = this.child;
     this.child = null;
     if (child) {
@@ -114,19 +138,15 @@ export class BackendManager {
       this.updateState({ status: 'starting', pid: undefined, error: undefined });
 
       const child = utilityProcess.fork(backendEntry, [], {
-        env: {
-          ...process.env,
-          ...(packagedNodePath
-            ? {
-                NODE_PATH: [packagedNodePath, process.env.NODE_PATH]
-                  .filter(Boolean)
-                  .join(path.delimiter),
-              }
-            : {}),
-          VFS_SQLITE_MODULE: sqliteModule,
-          VFS_WS_PORT: String(this.wsPort),
-          VFS_HTTP_PORT: String(this.httpPort),
-        },
+        env: buildBackendSpawnEnv({
+          profile: this.profile,
+          dataHomePath: this.dataHomePath,
+          wsPort: this.wsPort,
+          httpPort: this.httpPort,
+          sqliteModule,
+          nodePath: packagedNodePath,
+          allowRealData: this.allowRealData,
+        }),
         stdio: 'pipe',
         serviceName: 'capture-backend',
       });
@@ -154,7 +174,7 @@ export class BackendManager {
   }
 
   private scheduleRestart(): void {
-    if (this.stopped || this.restartTimer) return;
+    if (this.stopped || this.terminal || this.restartTimer) return;
     if (this.restartAttempts >= MAX_RESTART_ATTEMPTS) {
       this.updateState({
         status: 'unavailable',
@@ -193,9 +213,21 @@ export class BackendManager {
 
   private handleBackendEvent(event: BackendEvent): void {
     if (event.event === 'vfs:connected') {
-      const data = event.data as { workspacePath?: unknown } | undefined;
+      const data = event.data as { workspacePath?: unknown; profile?: unknown } | undefined;
       if (typeof data?.workspacePath === 'string') {
         this.updateState({ workspacePath: data.workspacePath });
+      }
+
+      const mismatch = verifyBackendProfile(this.profile, data?.profile);
+      if (mismatch) {
+        this.terminal = true;
+        this.updateState({ status: 'unavailable', error: mismatch, pid: undefined });
+        this.client.disconnect();
+        const child = this.child;
+        this.child = null;
+        child?.kill();
+        this.onEvent?.(redactEvent(event));
+        return;
       }
     }
     this.onEvent?.(redactEvent(event));

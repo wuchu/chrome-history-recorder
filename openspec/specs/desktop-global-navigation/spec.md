@@ -5,9 +5,7 @@ The desktop application uses a persistent, collapsible left navigation rail as i
 application-level navigation. 首页 is the browser; 媒体库 / 标签 / 任务 / 设置 are trusted section
 destinations selected from the rail. The active destination and rail state persist across
 restarts, while browser page tabs belong to Home only.
-
 ## Requirements
-
 ### Requirement: Global navigation rail
 
 The desktop application SHALL render a persistent left navigation rail as the sole application-level navigation, presenting 首页, 媒体库, 标签, 任务, and 设置 in a stable order. Exactly one destination SHALL be active at a time, and the rail SHALL remain interactive regardless of what content is shown.
@@ -36,11 +34,11 @@ The desktop application SHALL render a persistent left navigation rail as the so
 
 ### Requirement: Home owns the browser
 
-The 首页 destination SHALL be the only destination that hosts the browser — the page-tab strip, address bar, active page view, and bottom capture panel. Browser tabs SHALL exist only to browse external web pages.
+The 首页 destination SHALL be the only destination that hosts the browser — the page-tab strip, address bar, active page view, and right-side capture panel. Browser tabs SHALL exist only to browse external web pages.
 
 #### Scenario: Browser chrome only on Home
 - **WHEN** a non-Home destination (媒体库, 标签, 任务, or 设置) is active
-- **THEN** the page-tab strip, address bar, and bottom capture panel SHALL be hidden
+- **THEN** the page-tab strip, address bar, and right-side capture panel SHALL be hidden
 
 #### Scenario: Return to Home preserves tabs
 - **WHEN** the user returns to 首页
@@ -56,9 +54,14 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 - **THEN** the application SHALL activate 首页
 - **AND** the requested page SHALL be shown as a page tab in Home
 
+#### Scenario: Returning to Home restores the capture dock
+- **WHEN** the Capture panel was open before the user left 首页
+- **THEN** returning to 首页 SHALL show the right-side capture panel in its previous open state
+- **AND** the Home content view SHALL be narrowed by the panel width
+
 ### Requirement: Section destinations render trusted surfaces
 
-媒体库, 标签, 任务, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail and the global chat column.
+媒体库, 标签, 任务, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail. When the chat is docked, the content region SHALL exclude the 400px docked chat column.
 
 #### Scenario: Open the media library
 - **WHEN** the user selects 媒体库
@@ -75,6 +78,11 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 #### Scenario: Open settings
 - **WHEN** the user selects 设置
 - **THEN** the merged settings page SHALL fill the content region
+
+#### Scenario: Docked chat beside a section
+- **WHEN** the chat is docked while a section destination is active
+- **THEN** the section view SHALL end 400px before the window's right edge
+- **AND** the docked chat column SHALL occupy that 400px
 
 ### Requirement: Headerless section pages
 
@@ -122,3 +130,25 @@ The active destination and the rail collapsed state SHALL persist across restart
 - **WHEN** the application restarts
 - **THEN** restored browser page tabs SHALL belong to Home
 - **AND** section views SHALL be recreated on demand rather than restored as browser tabs
+
+### Requirement: Glass navigation rail surface
+
+When native glass is active, the persistent left navigation rail SHALL render over the glass backdrop with a translucent surface tint. Its destination order, interaction, active state, collapse behavior, and content-region layout SHALL be unchanged.
+
+#### Scenario: Render the rail on glass
+- **WHEN** the app runs on a glass-capable macOS configuration with glass enabled
+- **THEN** the navigation rail background SHALL be translucent and the glass material SHALL be visible behind it
+- **AND** the five destinations, icons, labels, hover treatment, and active treatment SHALL render as before
+- **AND** the rail SHALL remain interactive while browser or section content is shown
+
+#### Scenario: Collapse and expand over glass
+- **WHEN** the user collapses or expands the rail
+- **THEN** the glass region behind the rail SHALL follow the rail width
+- **AND** icons-only and icon-plus-label rendering SHALL be unchanged
+- **AND** content SHALL still be laid out to the right of the rail without overlap
+
+#### Scenario: Opaque rail fallback
+- **WHEN** glass is unavailable
+- **THEN** the navigation rail SHALL use its existing opaque surface
+- **AND** all navigation behavior SHALL be unchanged
+

@@ -6,7 +6,9 @@
  * and avoids the WebSocket max-payload limit.
  */
 
-export const VFS_HTTP_BASE_URL = 'http://localhost:8766';
+import { VFS_HTTP_BASE_URL } from '../shared/profile';
+
+export { VFS_HTTP_BASE_URL };
 
 export interface UploadMediaInput {
   buffer: ArrayBuffer | Uint8Array | number[];

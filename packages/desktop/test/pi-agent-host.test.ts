@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PiAgentHost } from '../src/agent/pi/host';
+import { PiAgentHost, type PiAgentHostOptions } from '../src/agent/pi/host';
 import { FallbackAgentDriver } from '../src/agent/fallback-driver';
 import { AgentTerminalError } from '../src/agent/errors';
 import type {
@@ -98,6 +98,8 @@ function setup(
     handlers?: Record<string, PiToolHandler>;
     failInit?: boolean;
     toolGuard?: (toolName: string, args: unknown) => void;
+    toolApproval?: PiAgentHostOptions['toolApproval'];
+    resolveRunConfig?: PiAgentHostOptions['resolveRunConfig'];
   } = {}
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-host-'));
@@ -144,6 +146,8 @@ function setup(
     tools: options.tools,
     toolHandlers: options.handlers,
     ...(options.toolGuard ? { toolGuard: options.toolGuard } : {}),
+    ...(options.toolApproval ? { toolApproval: options.toolApproval } : {}),
+    ...(options.resolveRunConfig ? { resolveRunConfig: options.resolveRunConfig } : {}),
     onText: (event) => texts.push(event.delta),
     onError: (error, context) => errors.push(`${context}: ${String(error)}`),
     readyTimeoutMs: 1000,
@@ -450,6 +454,120 @@ describe('PiAgentHost', () => {
 
     expect(manager.listSteps(run.id)[0]?.status).toBe('failed');
     expect(manager.listSteps(run.id)[0]?.reason).toBe('blocked by policy');
+  });
+
+  it('applies per-run prompt, model, and agent dir overrides', async () => {
+    const { dir, manager, transports } = setup({
+      resolveRunConfig: (run) =>
+        run.metadata?.origin === 'copilot'
+          ? { systemPrompt: 'copilot prompt', modelId: 'chat-model', agentDirSuffix: 'copilot' }
+          : {},
+    });
+    const run = await manager.start({
+      goal: 'summarize the page',
+      metadata: { origin: 'copilot', chatModel: 'chat-model' },
+    });
+
+    const init = transports[0].sent[0];
+    expect(init.type).toBe('init');
+    if (init.type !== 'init') throw new Error('missing init');
+    expect(init.config.systemPrompt).toBe('copilot prompt');
+    expect(init.config.modelId).toBe('chat-model');
+    expect(init.config.agentDir).toBe(path.join(dir, 'agent', 'copilot'));
+    expect(run.metadata?.origin).toBe('copilot');
+  });
+
+  it('runs an approved tool call', async () => {
+    let approvals = 0;
+    let handled = 0;
+    const { manager, transports } = setup({
+      handlers: {
+        report_step: async () => {
+          handled += 1;
+          return { content: [{ type: 'text', text: 'ok' }] };
+        },
+      },
+      toolApproval: async () => {
+        approvals += 1;
+        return { allow: true };
+      },
+    });
+    const run = await manager.start({ goal: 'goal' });
+    const transport = transports[0];
+    const args = { title: 'approved' };
+    transport.emit({
+      type: 'tool-start',
+      runId: run.id,
+      callId: 'approve-1',
+      toolName: 'report_step',
+      args,
+    });
+    transport.emit({
+      type: 'tool-invoke',
+      runId: run.id,
+      callId: 'approve-1',
+      toolName: 'report_step',
+      args,
+    });
+    await flush();
+
+    expect(approvals).toBe(1);
+    expect(handled).toBe(1);
+    expect(transport.sent.find((message) => message.type === 'tool-result')).toMatchObject({
+      ok: true,
+      callId: 'approve-1',
+    });
+  });
+
+  it('denies a tool call and reports the denial to the agent', async () => {
+    let handled = 0;
+    const { manager, transports } = setup({
+      handlers: {
+        report_step: async () => {
+          handled += 1;
+          return { content: [{ type: 'text', text: 'should not run' }] };
+        },
+      },
+      toolApproval: async () => ({ allow: false, reason: '用户拒绝执行该工具' }),
+    });
+    const run = await manager.start({ goal: 'goal' });
+    const transport = transports[0];
+    transport.emit({
+      type: 'tool-start',
+      runId: run.id,
+      callId: 'deny-1',
+      toolName: 'report_step',
+      args: { title: 'denied' },
+    });
+    transport.emit({
+      type: 'tool-invoke',
+      runId: run.id,
+      callId: 'deny-1',
+      toolName: 'report_step',
+      args: { title: 'denied' },
+    });
+    await flush();
+
+    expect(handled).toBe(0);
+    expect(transport.sent.find((message) => message.type === 'tool-result')).toMatchObject({
+      ok: false,
+      callId: 'deny-1',
+      error: '用户拒绝执行该工具',
+    });
+
+    transport.emit({
+      type: 'tool-end',
+      runId: run.id,
+      callId: 'deny-1',
+      toolName: 'report_step',
+      result: { content: [{ type: 'text', text: 'denied' }] },
+      isError: true,
+    });
+    await flush();
+
+    const [step] = manager.listSteps(run.id);
+    expect(step.status).toBe('failed');
+    expect(step.reason).toBe('用户拒绝执行该工具');
   });
 
   it('fails the run on a terminal tool error', async () => {

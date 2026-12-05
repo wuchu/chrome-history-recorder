@@ -66,6 +66,20 @@ describe('rankOmniboxSuggestions', () => {
     });
   });
 
+  it('does not synthesize a row for about:blank', () => {
+    const target = resolveOmniboxInput('about:blank');
+    const results = rankOmniboxSuggestions({
+      query: 'about:blank',
+      target,
+      engine: 'google',
+      history: [],
+      tabs: [],
+      now: NOW,
+    });
+    expect(results.suggestions).toEqual([]);
+    expect(results.inline).toBeNull();
+  });
+
   it('suggests matching history with title and URL', () => {
     const target = resolveOmniboxInput('example');
     const results = rankOmniboxSuggestions({

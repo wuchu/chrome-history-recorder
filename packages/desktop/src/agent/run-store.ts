@@ -51,7 +51,7 @@ import {
   type UpdateAgentStepInput,
 } from './types';
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const DEFAULT_LIST_LIMIT = 50;
 
 const RUN_STATUS_SQL = AGENT_RUN_STATUSES.map((status) => `'${status}'`).join(', ');
@@ -179,6 +179,10 @@ CREATE INDEX IF NOT EXISTS idx_chat_turns_thread
 CREATE INDEX IF NOT EXISTS idx_chat_turns_run
     ON chat_turns(run_id);
 `;
+
+const MIGRATION_V5 = `
+ALTER TABLE chat_threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+`;
 interface AgentRunRow {
   id: string;
   goal: string;
@@ -236,6 +240,7 @@ interface AgentEventRow {
 interface ChatThreadRow {
   id: string;
   title: string;
+  pinned: number;
   created_at: number;
   updated_at: number;
 }
@@ -289,6 +294,7 @@ function mapChatThread(row: ChatThreadRow): ChatThread {
   return {
     id: row.id,
     title: row.title,
+    pinned: row.pinned === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -315,6 +321,13 @@ function mapChatTurn(row: ChatTurnRow): ChatTurn {
     createdAt: row.created_at,
     endedAt: row.ended_at,
   };
+}
+
+const DEFAULT_CHAT_TITLES = new Set(['Copilot', '新对话']);
+
+function deriveChatTitle(content: string): string {
+  const line = content.replace(/\s+/g, ' ').trim();
+  return line.slice(0, 80) || '新对话';
 }
 
 export type DatabaseConstructor = typeof Database;
@@ -532,6 +545,7 @@ export class AgentRunStore {
       2: MIGRATION_V2,
       3: MIGRATION_V3,
       4: MIGRATION_V4,
+      5: MIGRATION_V5,
     };
 
     while (version < SCHEMA_VERSION) {
@@ -1125,6 +1139,63 @@ export class AgentRunStore {
     return row ? mapChatThread(row) : null;
   }
 
+  listChatThreads(limit = 100): ChatThread[] {
+    const bounded = Math.min(500, Math.max(1, Math.trunc(limit)));
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM chat_threads
+         ORDER BY pinned DESC, updated_at DESC, rowid DESC
+         LIMIT ?`
+      )
+      .all(bounded) as ChatThreadRow[];
+    return rows.map(mapChatThread);
+  }
+
+  createChatThread(options: { id?: string; title?: string } = {}): ChatThread {
+    const id = options.id ?? this.idFactory();
+    if (this.getChatThread(id)) throw new AgentRunValidationError(`chat thread exists: ${id}`);
+    const title = options.title?.trim().slice(0, 80) || '新对话';
+    const now = this.now();
+    this.db
+      .prepare(
+        `INSERT INTO chat_threads (id, title, pinned, created_at, updated_at)
+         VALUES (?, ?, 0, ?, ?)`
+      )
+      .run(id, title, now, now);
+    return this.getChatThread(id) as ChatThread;
+  }
+
+  renameChatThread(threadId: string, title: string): ChatThread {
+    const next = title.trim().slice(0, 80);
+    if (!next) throw new AgentRunValidationError('chat thread title is required');
+    const result = this.db
+      .prepare('UPDATE chat_threads SET title = ? WHERE id = ?')
+      .run(next, threadId);
+    if (result.changes === 0)
+      throw new AgentRunValidationError(`chat thread not found: ${threadId}`);
+    return this.getChatThread(threadId) as ChatThread;
+  }
+
+  pinChatThread(threadId: string, pinned: boolean): ChatThread {
+    const result = this.db
+      .prepare('UPDATE chat_threads SET pinned = ? WHERE id = ?')
+      .run(pinned ? 1 : 0, threadId);
+    if (result.changes === 0)
+      throw new AgentRunValidationError(`chat thread not found: ${threadId}`);
+    return this.getChatThread(threadId) as ChatThread;
+  }
+
+  countChatMessages(threadId: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE thread_id = ?')
+      .get(threadId) as { count: number };
+    return row.count;
+  }
+
+  deleteChatThread(threadId: string): boolean {
+    return this.db.prepare('DELETE FROM chat_threads WHERE id = ?').run(threadId).changes > 0;
+  }
+
   appendChatMessage(input: AppendChatMessageInput): ChatMessage {
     const threadId = input.threadId ?? 'main';
     this.ensureChatThread(threadId);
@@ -1144,10 +1215,10 @@ export class AgentRunStore {
       this.db.prepare('UPDATE chat_threads SET updated_at = ? WHERE id = ?').run(now, threadId);
       if (role === 'user') {
         const thread = this.getChatThread(threadId);
-        if (thread?.title === 'Copilot') {
+        if (thread && DEFAULT_CHAT_TITLES.has(thread.title)) {
           this.db
             .prepare('UPDATE chat_threads SET title = ? WHERE id = ?')
-            .run(content.slice(0, 80), threadId);
+            .run(deriveChatTitle(content), threadId);
         }
       }
     });
@@ -1237,6 +1308,13 @@ export class AgentRunStore {
     return rows.reverse().map(mapChatTurn);
   }
 
+  getChatTurn(id: string): ChatTurn | null {
+    const row = this.db.prepare('SELECT * FROM chat_turns WHERE id = ?').get(id) as
+      | ChatTurnRow
+      | undefined;
+    return row ? mapChatTurn(row) : null;
+  }
+
   getChatTurnByRunId(runId: string): ChatTurn | null {
     const row = this.db
       .prepare('SELECT * FROM chat_turns WHERE run_id = ? ORDER BY created_at DESC LIMIT 1')
@@ -1244,8 +1322,10 @@ export class AgentRunStore {
     return row ? mapChatTurn(row) : null;
   }
 
-  getChatSnapshot(options: { messageLimit?: number; turnLimit?: number } = {}): ChatSnapshot {
-    const thread = this.ensureChatThread();
+  getChatSnapshot(
+    options: { messageLimit?: number; turnLimit?: number; threadId?: string } = {}
+  ): ChatSnapshot {
+    const thread = this.getChatThread(options.threadId ?? 'main') ?? this.ensureChatThread();
     const messages = this.listChatMessages(thread.id, { limit: options.messageLimit ?? 100 });
     const turns = this.listChatTurns(thread.id, options.turnLimit ?? 50);
     const activeRun = this.getBlockingRun();
@@ -1272,6 +1352,7 @@ export class AgentRunStore {
     });
     return {
       thread,
+      threads: this.listChatThreads(),
       messages,
       turns: turnViews,
       activeTurnId: activeTurn?.id ?? null,

@@ -111,6 +111,61 @@ describe('ChatStore', () => {
     ]);
   });
 
+  it('creates and switches threads with thread-scoped snapshots', () => {
+    const { chat } = createStore();
+    chat.ensureThread();
+    chat.appendMessage({ role: 'user', content: 'first thread' });
+
+    const created = chat.createThread();
+    expect(chat.threadId).toBe(created.id);
+    expect(created.title).toBe('新对话');
+    expect(chat.snapshot().messages).toEqual([]);
+
+    chat.appendMessage({ role: 'user', content: 'second thread' });
+    chat.switchThread('main');
+
+    expect(chat.snapshot().messages.map((message) => message.content)).toEqual(['first thread']);
+    expect(
+      chat
+        .listThreads()
+        .map((thread) => thread.id)
+        .sort()
+    ).toEqual(['main', created.id].sort());
+    expect(() => chat.switchThread('missing')).toThrow('chat-thread-not-found');
+  });
+
+  it('derives a single-line title, renames, and pins threads', () => {
+    const { chat } = createStore();
+    chat.ensureThread();
+    chat.appendMessage({ role: 'user', content: 'line one\nline two\tthree' });
+    expect(chat.ensureThread().title).toBe('line one line two three');
+
+    const renamed = chat.renameThread('main', '  自定义标题  ');
+    expect(renamed.title).toBe('自定义标题');
+    chat.appendMessage({ role: 'user', content: 'later message' });
+    expect(chat.ensureThread().title).toBe('自定义标题');
+
+    chat.appendMessage({ role: 'user', content: 'newer thread' });
+    const other = chat.createThread();
+    chat.appendMessage({ role: 'user', content: 'newer thread' }, other.id);
+    const pinned = chat.pinThread('main', true);
+    expect(pinned.pinned).toBe(true);
+    expect(chat.listThreads()[0]?.id).toBe('main');
+    expect(chat.listThreads().find((thread) => thread.id === other.id)?.pinned).toBe(false);
+    expect(chat.snapshot().threads.find((thread) => thread.id === 'main')?.pinned).toBe(true);
+  });
+
+  it('abandons an empty active thread when creating another', () => {
+    const { chat } = createStore();
+    chat.ensureThread();
+    const first = chat.createThread();
+    const second = chat.createThread();
+    const ids = chat.listThreads().map((thread) => thread.id);
+    expect(ids).toEqual([second.id]);
+    expect(ids).not.toContain(first.id);
+    expect(chat.threadId).toBe(second.id);
+  });
+
   it('rejects invalid roles and turn statuses', () => {
     const { chat } = createStore();
     const message = chat.appendMessage({ role: 'user', content: 'hello' });

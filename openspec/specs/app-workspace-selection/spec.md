@@ -10,28 +10,35 @@ Define how the app resolves, reports, persists, validates, and switches the VFS 
 
 The app SHALL resolve its workspace path in a fixed precedence order and SHALL report which source produced the resolved path.
 
-The precedence order is: `--workspace` / `-w`, then `VFS_WORKSPACE`, then the user-level launcher configuration, then the default `~/.vfs-workspace`.
+The precedence order is: `--workspace` / `-w`, then `VFS_WORKSPACE`, then the profile launcher configuration (`<data-home>/<profile>/launcher.json`), then the profile default `<data-home>/<profile>/workspace`.
+
+Every resolved path SHALL pass the profile workspace admission rules before use, regardless of which source produced it.
 
 #### Scenario: No custom configuration
 - **WHEN** the app starts without `--workspace` / `-w`, without `VFS_WORKSPACE`, and without a launcher configuration
-- **THEN** the app SHALL use `~/.vfs-workspace`
+- **THEN** the app SHALL use `<data-home>/<profile>/workspace`
 - **AND** it SHALL report the source as `default`
 
 #### Scenario: Launcher configuration supplies the path
-- **WHEN** the app starts without `--workspace` / `-w` and without `VFS_WORKSPACE`, and the launcher configuration contains `workspacePath`
+- **WHEN** the app starts without `--workspace` / `-w` and without `VFS_WORKSPACE`, and the profile launcher configuration contains `workspacePath`
 - **THEN** the app SHALL use the configured absolute path
 - **AND** it SHALL report the source as `config`
 
 #### Scenario: CLI argument overrides launcher configuration
 - **WHEN** the app starts with `--workspace /cli/path` and the launcher configuration contains a different path
-- **THEN** the app SHALL use `/cli/path`
+- **THEN** the app SHALL use `/cli/path` if it passes profile admission
 - **AND** it SHALL report the source as `cli`
 - **AND** it SHALL leave the launcher configuration unchanged
 
 #### Scenario: Environment variable overrides launcher configuration
 - **WHEN** the app starts with `VFS_WORKSPACE=/env/path`, no CLI argument, and a launcher configuration with a different path
-- **THEN** the app SHALL use `/env/path`
+- **THEN** the app SHALL use `/env/path` if it passes profile admission
 - **AND** it SHALL report the source as `env`
+
+#### Scenario: Development override is refused
+- **WHEN** a development profile resolves `--workspace` or `VFS_WORKSPACE` to a path outside `<data-home>/development` or to a production-marked workspace
+- **THEN** startup SHALL fail with a profile-mismatch error
+- **AND** the app SHALL NOT fall back to the development default
 
 #### Scenario: Leading tilde is expanded
 - **WHEN** a CLI argument, environment value, or launcher configuration value begins with `~`
@@ -39,18 +46,18 @@ The precedence order is: `--workspace` / `-w`, then `VFS_WORKSPACE`, then the us
 
 ### Requirement: Launcher configuration persistence
 
-The app SHALL persist a custom workspace path in a user-level launcher configuration file located outside any workspace.
+The app SHALL persist a custom workspace path in a profile-scoped launcher configuration file located outside any workspace.
 
-#### Scenario: Platform-specific location
+#### Scenario: Profile-scoped location
 - **WHEN** the app reads or writes the launcher configuration
-- **THEN** on macOS it SHALL use `~/Library/Application Support/browser-media-recorder/config.json`
-- **AND** on Linux it SHALL use `$XDG_CONFIG_HOME/browser-media-recorder/config.json`, defaulting to `~/.config/browser-media-recorder/config.json`
-- **AND** on Windows it SHALL use `%APPDATA%\browser-media-recorder\config.json`
+- **THEN** it SHALL use `<data-home>/<profile>/launcher.json` on every platform
+- **AND** it SHALL create the file with owner-only permissions
 
 #### Scenario: Configuration format
 - **WHEN** the app writes the launcher configuration
 - **THEN** the file SHALL contain a `version` field set to `1`
 - **AND** it SHALL contain the custom path in `workspacePath`
+- **AND** it SHALL contain the owning `profile`
 - **AND** it SHALL NOT contain AI, capture, or task configuration
 
 #### Scenario: Atomic write
@@ -68,13 +75,18 @@ The app SHALL persist a custom workspace path in a user-level launcher configura
 - **THEN** it SHALL NOT write the path to `workspace/config.json`
 - **AND** it SHALL NOT use extension `chrome.storage` as the source of truth for the path
 
+#### Scenario: Legacy launcher file is not read
+- **WHEN** the app starts in any profile and only the legacy platform launcher file exists
+- **THEN** the app SHALL NOT read it at runtime
+- **AND** it SHALL use the profile default until `data:migrate` has written the new launcher configuration
+
 ### Requirement: Workspace path query API
 
-The app SHALL expose the workspace path state through the existing `getWorkspaceConfig` RPC with resolution metadata.
+The app SHALL expose the workspace path state through the existing `getWorkspaceConfig` RPC with resolution and profile metadata.
 
 #### Scenario: Return current path and metadata
 - **WHEN** the extension calls `getWorkspaceConfig`
-- **THEN** the app SHALL return `path`, `defaultPath`, and `source`
+- **THEN** the app SHALL return `path`, `defaultPath`, `source`, `profile`, and `dataHomePath`
 - **AND** `path` SHALL equal the workspace used by the running process
 
 #### Scenario: Report a pending path
@@ -113,14 +125,14 @@ The app SHALL expose a `setWorkspacePath` RPC that validates and persists a new 
 
 ### Requirement: Workspace target validation
 
-The app SHALL validate a candidate workspace path before saving and again before using it at startup.
+The app SHALL validate a candidate workspace path before saving and again before using it at startup. Validation SHALL include the profile admission rules (marker compatibility plus profile containment).
 
 #### Scenario: Require an absolute path
 - **WHEN** the candidate path is relative after tilde expansion
 - **THEN** validation SHALL fail with a message asking for an absolute path
 
 #### Scenario: Reject dangerous locations
-- **WHEN** the candidate path is the filesystem root, the user's home directory, the current workspace, or any path inside the current workspace
+- **WHEN** the candidate path is the filesystem root, the user's home directory, the data home root, the current workspace, or any path inside the current workspace
 - **THEN** validation SHALL fail
 
 #### Scenario: Require an existing writable parent
@@ -141,10 +153,23 @@ The app SHALL validate a candidate workspace path before saving and again before
 - **THEN** validation SHALL pass
 - **AND** the workspace SHALL be initialized with default configuration on the next start
 
-#### Scenario: Accept an existing workspace
-- **WHEN** the candidate directory contains `vfs.db`
-- **THEN** validation SHALL pass
+#### Scenario: Accept an existing production workspace
+- **WHEN** the candidate directory contains `vfs.db` and its marker is `production` or absent
+- **THEN** validation SHALL pass for the production profile
 - **AND** the app SHALL adopt the existing workspace and its `config.json` on the next start
+
+#### Scenario: Development candidate outside the subtree
+- **WHEN** the development profile validates a candidate outside `<data-home>/development`
+- **THEN** validation SHALL fail with a profile containment error
+
+#### Scenario: Production external workspace remains allowed
+- **WHEN** the production profile validates a mounted external directory containing `vfs.db`
+- **THEN** validation SHALL pass
+- **AND** the workspace SHALL be admitted as production
+
+#### Scenario: Marker mismatch
+- **WHEN** a production profile validates a workspace marked `development` or `test`, or a development profile validates a workspace marked `production`
+- **THEN** validation SHALL fail with a profile-mismatch error
 
 #### Scenario: Reject a non-empty non-workspace directory
 - **WHEN** the candidate directory is non-empty, contains no `vfs.db`, and contains entries other than `.DS_Store`
@@ -152,7 +177,7 @@ The app SHALL validate a candidate workspace path before saving and again before
 
 #### Scenario: Revalidate at startup
 - **WHEN** the app starts with a configured workspace path
-- **THEN** it SHALL repeat the validation
+- **THEN** it SHALL repeat the validation and profile admission
 - **AND** a workspace that became unavailable after saving SHALL NOT be opened or replaced silently
 
 ### Requirement: Workspace change requires restart
@@ -186,22 +211,22 @@ Changing the workspace path SHALL leave the previous workspace's data untouched.
 
 ### Requirement: Startup fails fast when the configured workspace is unavailable
 
-The app SHALL refuse to start when a configured workspace cannot be used, instead of falling back to another location.
+The app SHALL refuse to start when a configured workspace cannot be used, instead of falling back to another location or profile.
 
 #### Scenario: Configured workspace is unusable
-- **WHEN** the app starts and the resolved workspace cannot be validated or opened
-- **THEN** the app SHALL print the resolved path, the failure reason, the resolution source, and the launcher configuration path
+- **WHEN** the app starts and the resolved workspace cannot be validated or opened, or fails profile admission
+- **THEN** the app SHALL print the resolved path, the failure reason, the resolution source, the profile, and the launcher configuration path
 - **AND** it SHALL exit with a non-zero status
 - **AND** it SHALL NOT start the WebSocket or HTTP servers
 
 #### Scenario: Recovery guidance
 - **WHEN** the app exits because the configured workspace is unavailable
-- **THEN** the error output SHALL describe how to recover by making the path available, using `--workspace` to override, or removing the path from the launcher configuration to return to the default
+- **THEN** the error output SHALL describe how to recover by making the path available, using `--workspace` to override within the profile rules, or removing the path from the launcher configuration to return to the profile default
 
 #### Scenario: No automatic fallback
-- **WHEN** a configured workspace is unavailable
-- **THEN** the app SHALL NOT fall back to `~/.vfs-workspace` or to a previously used workspace
+- **WHEN** a configured workspace is unavailable or rejected by profile admission
+- **THEN** the app SHALL NOT fall back to another workspace, the legacy `~/.vfs-workspace`, or another profile's default
 
 #### Scenario: Default workspace is created normally
-- **WHEN** the resolved source is `default` and the default directory does not exist
-- **THEN** the app SHALL create the default workspace and start normally
+- **WHEN** the resolved source is `default` and the profile default directory does not exist
+- **THEN** the app SHALL create the profile default workspace and start normally

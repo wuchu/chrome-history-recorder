@@ -35,6 +35,11 @@ import {
 import { defaultOneShotFeedback, reportOneShotResult } from '../../background/one-shot-feedback';
 import type { OneShotMediaCandidate, SessionAiStatus } from '../../shared/extension-runtime';
 import { DEFAULT_EXTENSION_CONFIG, type ExtensionConfig } from '../../shared/extension-runtime';
+import { BUILD_PROFILE, profileStorageKey } from '../../shared/profile';
+
+/** Profile-scoped local mirrors so a dev build never reads production state. */
+const VFS_CONFIG_STORAGE_KEY = profileStorageKey('vfsConfig');
+const CONFIG_MIGRATION_STORAGE_KEY = profileStorageKey('configMigrationDone');
 
 export default defineBackground(() => {
   console.log('[Media Extension] Background service worker starting...');
@@ -158,7 +163,7 @@ export default defineBackground(() => {
     };
     getExistingDebuggerCaptureController()?.updateConfig(mirroredConfig);
     if (persist) {
-      void chrome.storage.local.set({ vfsConfig: mirroredConfig });
+      void chrome.storage.local.set({ [VFS_CONFIG_STORAGE_KEY]: mirroredConfig });
     }
   }
 
@@ -173,11 +178,21 @@ export default defineBackground(() => {
   ): Promise<void> {
     try {
       if (migrate) {
-        const stored = await chrome.storage.local.get(['vfsConfig', 'configMigrationDone']);
-        if (!stored.configMigrationDone && stored.vfsConfig) {
+        const stored = await chrome.storage.local.get([
+          VFS_CONFIG_STORAGE_KEY,
+          CONFIG_MIGRATION_STORAGE_KEY,
+        ]);
+        let legacyConfig = stored[VFS_CONFIG_STORAGE_KEY] as Partial<ExtensionConfig> | undefined;
+        // Only the production build may read the unprefixed key written by
+        // older versions; a development build must not inherit real config.
+        if (!legacyConfig && BUILD_PROFILE === 'production') {
+          const legacy = await chrome.storage.local.get('vfsConfig');
+          legacyConfig = legacy.vfsConfig as Partial<ExtensionConfig> | undefined;
+        }
+        if (!stored[CONFIG_MIGRATION_STORAGE_KEY] && legacyConfig) {
           try {
-            await client.migrateConfig(stored.vfsConfig as Partial<ExtensionConfig>);
-            await chrome.storage.local.set({ configMigrationDone: true });
+            await client.migrateConfig(legacyConfig);
+            await chrome.storage.local.set({ [CONFIG_MIGRATION_STORAGE_KEY]: true });
           } catch (error) {
             // Leave the flag unset so the next connection retries.
             console.warn('[Media Extension] Config migration failed:', error);
@@ -924,13 +939,18 @@ export default defineBackground(() => {
 
           // Status checks
           case 'isVFSConnected': {
-            sendResponse({ connected: fileManager.isConnected() });
+            sendResponse({
+              connected: fileManager.isConnected(),
+              profileMismatch: vfsWsClient.getProfileMismatch(),
+              serverProfile: vfsWsClient.getServerProfile(),
+            });
             break;
           }
 
           case 'reconnectVFS': {
-            vfsWsClient.disconnect();
-            vfsWsClient.connect();
+            // `retry()` clears a terminal profile mismatch so the manual
+            // retry button can reconnect after the backend is fixed.
+            vfsWsClient.retry();
             sendResponse({ success: true });
             break;
           }
@@ -945,6 +965,8 @@ export default defineBackground(() => {
             sendResponse({
               vfsConnected: fileManager.isConnected(),
               ollamaAvailable,
+              profileMismatch: vfsWsClient.getProfileMismatch(),
+              serverProfile: vfsWsClient.getServerProfile(),
             });
             break;
           }

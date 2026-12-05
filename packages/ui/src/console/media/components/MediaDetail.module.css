@@ -24,6 +24,16 @@
   align-items: center;
   justify-content: center;
   padding: 56px 24px 24px;
+  container-type: size;
+}
+
+/* Written by MediaDetail once the video's intrinsic dimensions are known.
+   Container units resolve against the viewer stage's content box, so the
+   player fits the available area at the correct aspect ratio without waiting
+   for the first frame to paint. */
+.videoSized {
+  width: min(100cqw, calc(100cqh * var(--video-ar)));
+  aspect-ratio: var(--video-ar);
 }
 
 .titleBar {

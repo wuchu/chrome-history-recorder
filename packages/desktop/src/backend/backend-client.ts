@@ -1,5 +1,6 @@
 import http from 'node:http';
 import WebSocket from 'ws';
+import type { DataProfile } from 'vfs';
 import type {
   BackendClientState,
   BackendEvent,
@@ -12,6 +13,7 @@ import type {
 export interface BackendClientOptions {
   wsUrl: string;
   httpBaseUrl: string;
+  profile?: DataProfile;
   requestTimeoutMs?: number;
 }
 
@@ -23,6 +25,7 @@ interface PendingRequest {
 export class BackendClient {
   private readonly wsUrl: string;
   private readonly httpBaseUrl: string;
+  private readonly profile?: DataProfile;
   private readonly requestTimeoutMs: number;
   private socket: WebSocket | null = null;
   private stopped = true;
@@ -35,7 +38,8 @@ export class BackendClient {
   private state: BackendClientState = 'disconnected';
 
   constructor(options: BackendClientOptions) {
-    this.wsUrl = options.wsUrl;
+    this.profile = options.profile;
+    this.wsUrl = withProfileQuery(options.wsUrl, options.profile);
     this.httpBaseUrl = options.httpBaseUrl.replace(/\/+$/, '');
     this.requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
   }
@@ -122,6 +126,7 @@ export class BackendClient {
       'Content-Type': input.mimeType,
       'Content-Length': String(input.bytes.length),
     };
+    if (this.profile) headers['X-BMR-Profile'] = this.profile;
     if (input.sourceUrl) headers['X-Source-Url'] = input.sourceUrl;
     if (input.capturedAt) headers['X-Captured-At'] = input.capturedAt;
 
@@ -223,6 +228,7 @@ export class BackendClient {
     return {
       wsUrl: this.wsUrl,
       httpBaseUrl: this.httpBaseUrl,
+      profile: this.profile,
       workspacePath,
     };
   }
@@ -308,5 +314,16 @@ export class BackendClient {
     if (this.state === state) return;
     this.state = state;
     for (const listener of this.stateListeners) listener(state);
+  }
+}
+
+function withProfileQuery(wsUrl: string, profile: DataProfile | undefined): string {
+  if (!profile) return wsUrl;
+  try {
+    const url = new URL(wsUrl);
+    url.searchParams.set('profile', profile);
+    return url.toString();
+  } catch {
+    return wsUrl;
   }
 }

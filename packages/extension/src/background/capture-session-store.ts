@@ -19,8 +19,9 @@ import type {
   SessionSummary,
   SessionTopReason,
 } from '../shared/extension-runtime';
+import { profileStorageKey } from '../shared/profile';
 
-export const CAPTURE_SESSION_STORAGE_KEY = 'captureSessionSnapshot';
+export const CAPTURE_SESSION_STORAGE_KEY = profileStorageKey('captureSessionSnapshot');
 export const MAX_SESSION_EVENTS = 200;
 export const MAX_RECENT_ITEMS = 20;
 export const DEFAULT_PERSIST_THROTTLE_MS = 750;

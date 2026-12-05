@@ -6,11 +6,16 @@ import type {
 } from '../capture/types';
 import type { AgentProfile } from '../session/profiles';
 import type { AgentRun, AgentRunEvent, AgentRunEventRecord, AgentStep } from '../agent/types';
-import type { ChatSnapshot } from '../copilot/types';
-import type { SectionId } from '../window/layout';
+import type { ChatDock, SectionId } from '../window/layout';
+import type { ChatSnapshot, ChatThread } from '../copilot/types';
 
 export type { CaptureSessionSnapshot, MediaCandidate, PageScanResult, VideoMode };
+
+export interface CaptureStateSnapshot extends CaptureSessionSnapshot {
+  tabId: string | null;
+}
 export type { SectionId };
+export type { ChatDock };
 export type { AgentProfile };
 export type { AgentRun, AgentRunEvent, AgentRunEventRecord, AgentStep };
 export type {
@@ -79,9 +84,20 @@ export const IPC = {
   copilotGetState: 'desktop:copilot-get-state',
   copilotSend: 'desktop:copilot-send',
   copilotControl: 'desktop:copilot-control',
+  copilotThreads: 'desktop:copilot-threads',
+  copilotCreateThread: 'desktop:copilot-create-thread',
+  copilotSwitchThread: 'desktop:copilot-switch-thread',
+  copilotRenameThread: 'desktop:copilot-rename-thread',
+  copilotPinThread: 'desktop:copilot-pin-thread',
+  copilotListModels: 'desktop:copilot-list-models',
+  copilotSetModel: 'desktop:copilot-set-model',
+  copilotSetPermissionMode: 'desktop:copilot-set-permission-mode',
+  copilotResolveApproval: 'desktop:copilot-resolve-approval',
   confirmRespond: 'desktop:confirm-respond',
   appSetPanelState: 'desktop:app-set-panel-state',
+  appGetPanelState: 'desktop:app-get-panel-state',
   appGetPreferences: 'desktop:app-get-preferences',
+  appSetTheme: 'desktop:app-set-theme',
   appSetLaunchAtLogin: 'desktop:app-set-launch-at-login',
   sectionGetState: 'desktop:section-get-state',
   sectionActivate: 'desktop:section-activate',
@@ -90,7 +106,9 @@ export const IPC = {
   libraryToolbarCommand: 'desktop:library-toolbar-command',
   navSetCollapsed: 'desktop:nav-set-collapsed',
   windowGetChrome: 'desktop:window-get-chrome',
+  windowGetGlass: 'desktop:window-get-glass',
   windowToggleZoom: 'desktop:window-toggle-zoom',
+  chromePopover: 'desktop:chrome-popover',
   omniboxQuery: 'desktop:omnibox-query',
   omniboxSnapshot: 'desktop:omnibox-snapshot',
   omniboxAccept: 'desktop:omnibox-accept',
@@ -125,6 +143,7 @@ export const EVENTS = {
   libraryToolbar: 'desktop:library-toolbar',
   libraryToolbarCommand: 'desktop:library-toolbar-command-event',
   windowChrome: 'desktop:window-chrome',
+  glass: 'desktop:glass',
   omniboxResults: 'desktop:omnibox-results',
   omniboxHighlight: 'desktop:omnibox-highlight-event',
   omniboxClosed: 'desktop:omnibox-closed',
@@ -233,13 +252,24 @@ export interface ZoomState {
 
 export type SearchEngineId = 'google' | 'bing' | 'duckduckgo' | 'baidu';
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+export interface ThemeStateInput {
+  mode: ThemeMode;
+  resolved: 'light' | 'dark';
+}
+
 export interface AppPreferences {
   launchAtLogin: boolean;
   chatOpen: boolean;
+  activeChatThread: string | null;
+  chatModel: string | null;
+  chatPermissionMode: ChatPermissionMode;
   captureOpen: boolean;
   activeSection: SectionId;
   navCollapsed: boolean;
   searchEngine: SearchEngineId;
+  themeMode: ThemeMode;
 }
 
 export interface OmniboxRect {
@@ -309,11 +339,28 @@ export function isSearchEngineId(value: unknown): value is SearchEngineId {
 export interface PanelState {
   chatOpen: boolean;
   captureOpen: boolean;
+  chatDock: ChatDock;
+}
+
+export interface PanelStateResult extends IpcResult {
+  panels?: PanelState;
 }
 
 export interface WindowChromeState {
   fullscreen: boolean;
   customTitlebar: boolean;
+}
+
+/** macOS translucent-material backend currently driving the window. */
+export type GlassBackend = 'liquid' | 'vibrancy' | 'opaque';
+
+export interface GlassState {
+  /** True when the native material is visible behind the chrome and chat. */
+  active: boolean;
+  backend: GlassBackend;
+  /** Human-readable reason for the current backend/active choice. */
+  reason: string;
+  fullscreen: boolean;
 }
 
 export interface ConfirmRequestState {
@@ -326,6 +373,35 @@ export interface ConfirmRequestState {
 
 export type CopilotAction = 'pause' | 'resume' | 'stop' | 'takeover';
 
+export type ChatPermissionMode = 'auto' | 'ask' | 'full';
+
+export type ChatApprovalDecision = 'allow' | 'deny';
+
+export interface ChatApprovalState {
+  id: string;
+  title: string;
+  source: string;
+  toolName: string;
+  arguments: string;
+}
+
+export interface CopilotThreadsResult {
+  ok: boolean;
+  error?: string;
+  threads?: ChatThread[];
+}
+
+export interface CopilotModelsResult extends IpcResult {
+  models?: string[];
+  modelId?: string | null;
+}
+
+export interface CopilotThreadActionResult {
+  ok: boolean;
+  error?: string;
+  state?: CopilotState;
+}
+
 export interface CopilotState extends ChatSnapshot {
   available: boolean;
   provider: AgentProviderStatus | null;
@@ -333,6 +409,9 @@ export interface CopilotState extends ChatSnapshot {
   agentTargetTab: BrowserTabState | null;
   tabs: BrowserTabState[];
   queuedCount: number;
+  modelId: string | null;
+  permissionMode: ChatPermissionMode;
+  pendingApproval: ChatApprovalState | null;
 }
 
 export interface AgentStartInput {

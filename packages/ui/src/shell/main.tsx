@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { DesktopTheme } from '../theme';
+import { DesktopThemeProvider } from '../theme';
 import { Shell } from './Shell';
 import '../styles/shell.css';
 import '../chat/styles.css';
@@ -7,8 +7,8 @@ import '../chat/styles.css';
 const root = document.getElementById('root');
 if (root) {
   createRoot(root).render(
-    <DesktopTheme>
+    <DesktopThemeProvider>
       <Shell />
-    </DesktopTheme>
+    </DesktopThemeProvider>
   );
 }

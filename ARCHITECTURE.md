@@ -44,6 +44,7 @@
 - **UI 独立成包**：所有桌面 UI HTML、React/TypeScript 组件与样式位于 `packages/ui`，由 Vite 多页构建到 `packages/desktop/renderer/ui/`；`packages/desktop` 只保留主进程与 preload。开发期 `dev:desktop:ui` 让 Electron 加载本地 Vite dev server，获得 Fast Refresh；打包运行只加载 `file://` 产物。
 - **单窗口 + 全局导航**：左侧 rail 是唯一的应用级导航（首页/媒体库/标签/任务/设置）。`BrowserTabModel` 只管理 page tabs；媒体库/标签/任务/设置是 singleton section views，不再创建 BrowserWindow 或 tab-strip app tab；只挂载 active 的 `WebContentsView`。
 - **自定义标题栏**：macOS 窗口使用 `titleBarStyle: 'hiddenInset'` 保留原生交通灯；顶部 44px 全宽 title band 左侧预留 80px 交通灯区，Home 标签条、非 Home 分区标题和 Chat 开关都在 band 内。rail、Chat 列与内容区从 band 下沿开始，全屏时预留区收起。
+- **macOS 毛玻璃**：`window/glass.ts` 选择材质后端——macOS 26+ 使用 `window_order` 原生插件里的 `NSGlassEffectView` 分区玻璃（title band、Home 地址行、rail、dock 的 Chat 列；浮动 Chat 是整窗 16px 圆角区域）；插件缺失或系统较旧时退回 Electron `vibrancy: 'under-window'`。窗口透明、渲染器画布透明，玻璃区域位于 `contentView` 最底层且不参与命中测试。全屏、Reduce Transparency、`BMR_DISABLE_GLASS=1` 与非 macOS 平台退回不透明表面；主题切换通过 `nativeTheme.themeSource` + 原生 tint + CSS `--glass-*` 变量（含 `prefers-reduced-transparency` 兜底）同步。
 - **首页拥有浏览器**：page-tab strip、地址栏、active page 视图和底部 Capture 面板只在首页出现；浏览器标签仅用于浏览外部网页。
 - **地址栏是 omnibox**：用户输入先经 `resolveOmniboxInput` 判定为 URL 或搜索（默认 Google；`localhost`/IP 使用 http；`Cmd/Ctrl+Enter` 强制 URL，`Alt+Enter` 新标签）。候选来自已打开的用户标签与本地 SQLite 历史，由独立的 trusted overlay `WebContentsView` 渲染在地址栏正下方，只覆盖自身矩形，页面不缩放、不重排。
 - **本地浏览历史**：`userData/omnibox-history.db` 记录用户页面标签的主框架 http(s) 导航、标题和输入次数，上限 5000 条，仅保存在本机；历史用于地址栏排序与内联补全，可在设置中清除。
@@ -56,6 +57,31 @@
 - **媒体**：UI 通过 privileged `media://vfs/files/...` 读取文件/缩略图（Range/ETag/HEAD）；本地 HTTP 只服务内部与独立扩展兼容。
 - **打包**：electron-builder 生成 arm64 dmg/zip；后端通过 `pnpm deploy` 放入 `Resources/backend`，Electron 以 utilityProcess 启动。
 - **更新**：打包版通过 `CAPTURE_BROWSER_UPDATE_URL` 指向的 generic feed 使用 electron-updater；开发态不联网。
+
+## 数据隔离（Profile）
+
+真实数据、开发数据与测试数据通过 profile 全链路隔离，调试进程不能读写 production 数据。
+
+| 层         | 隔离手段                                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 磁盘       | `<home>/<profile>/{profile.json,launcher.json,user-data/,workspace/}`；development 额外拥有 `archive/` 与 `extension-profile/`              |
+| 准入       | 工作区 `.workspace-profile.json` + realpath containment；development 必须位于 `<home>/development`，test 必须位于 `$TMPDIR`，违反即启动失败 |
+| 传输       | WS 连接必须带匹配的 `?profile=`（否则 `4403`，且不处理 RPC）；HTTP `POST /upload` 必须带匹配的 `X-BMR-Profile`（否则 `403`，不落临时文件）  |
+| 扩展       | 构建期 `__BMR_PROFILE__` 决定端点与 `bmr.<profile>.*` 存储前缀；4403 为终态，需手动重试                                                     |
+| 桌面       | `app.setPath('userData', <home>/<profile>/user-data)`；per-profile 端口与 keychain service；单实例锁互不干扰                                |
+| 未打包限制 | production 需要 `BMR_PROFILE=production` + `BMR_ALLOW_REAL_DATA=1` 双重显式开启                                                             |
+
+**端口**：
+
+| 场景                   | WS    | HTTP  |
+| ---------------------- | ----- | ----- |
+| standalone production  | 8765  | 8766  |
+| standalone development | 9765  | 9766  |
+| desktop production     | 18765 | 18766 |
+| desktop development    | 18775 | 18776 |
+| test                   | 0     | 0     |
+
+**开发工具**：`pnpm dev:setup` 幂等准备 development 子树；`pnpm dev:seed` 通过真实 `VFSAPI.saveFile` 写入确定性媒体与代表性状态（重复执行不新增行/blob）；`pnpm dev:seed --ai` 只入队分类；`pnpm dev:seed --reset` 复用受保护的 reset；`pnpm dev:doctor` 校验布局/标记/launcher/端口；`pnpm dev:reset` 仅在 realpath、目录名、父目录、标记与嵌套工作区检查全部通过后删除 development。测试统一使用 `BMR_PROFILE=test` 与 `$TMPDIR` 下的一次性工作区。
 
 ## 架构概览
 
@@ -191,7 +217,7 @@ buffer-only（抖音相关域名默认）
 
 #### WebSocket Server
 
-- **地址**: `ws://localhost:8765`
+- **地址**: production `ws://localhost:8765`、development `ws://localhost:9765`；必须带 `?profile=<kind>`，不匹配以 `4403` 拒绝
 - **职责**:
   - 接收 RPC-style API 请求：`{ id, method, params }`
   - 返回统一响应：`{ id, success, data?, error? }`
@@ -200,7 +226,7 @@ buffer-only（抖音相关域名默认）
 
 #### HTTP Server
 
-- **地址**: `http://localhost:8766`
+- **地址**: production `http://localhost:8766`、development `http://localhost:9766`；`POST /upload` 必须带 `X-BMR-Profile`
 - **职责**:
   - `GET /files/:hash`: 流式读取原始文件，支持单段 `Range`/`206`、`ETag`/`304`；默认 inline 预览
   - `GET /files/:hash?download=1`: 以 attachment 返回，文件名取 `ai_filename` 或 hash
@@ -349,44 +375,58 @@ POST http://localhost:11434/api/chat
 
 ### Decision 3: Workspace Configuration
 
-**选择**: 默认 `~/.vfs-workspace`，按 `--workspace` / `-w` ＞ `VFS_WORKSPACE` ＞ 用户级 launcher 配置 ＞ 默认值 的顺序解析；Options 可修改，重启生效。
+**选择**: 数据主目录 `<home>`（`BMR_HOME`，默认 `~/.capture-browser`）下按 profile 分治；每个 profile 拥有独立 launcher、userData 与 workspace。工作区路径仍按 `--workspace` / `-w` ＞ `VFS_WORKSPACE` ＞ `<home>/<profile>/launcher.json` ＞ `<home>/<profile>/workspace` 的顺序解析，但每个来源都要通过 profile 准入校验。Options 可修改，重启生效。
 
 **目录结构**:
 
 ```
-.vfs-workspace/
-├── vfs.db           # SQLite database
-├── blobs/           # Flat blob storage
-│   ├── abc123.jpg
-│   └── def456.mp4
-└── thumbnails/      # On-demand thumbnail cache
-    ├── abc123-small.jpg
-    └── ...
+<home>/
+├── layout.json
+├── production/
+│   ├── profile.json
+│   ├── launcher.json
+│   ├── user-data/
+│   └── workspace/
+│       ├── vfs.db
+│       ├── blobs/
+│       └── thumbnails/
+└── development/
+    ├── profile.json
+    ├── launcher.json
+    ├── user-data/
+    ├── workspace/
+    ├── archive/
+    └── extension-profile/
 ```
 
-**launcher 配置**（工作区之外，不能放 `workspace/config.json`，否则打开工作区前读不到）:
+**launcher 配置**（每个 profile 独立，不能放 `workspace/config.json`）:
 
 ```
-macOS    ~/Library/Application Support/browser-media-recorder/config.json
-Linux    $XDG_CONFIG_HOME/browser-media-recorder/config.json（缺省 ~/.config/...）
-Windows  %APPDATA%\browser-media-recorder\config.json
-
-{ "version": 1, "workspacePath": "/absolute/path" }
+<home>/<profile>/launcher.json
+{ "version": 1, "workspacePath": "/absolute/path", "profile": "production" }
 ```
 
 **行为**:
 
-- `getWorkspaceConfig` 由 app 覆盖为 `{ path, defaultPath, source, pendingPath? }`；`setWorkspacePath` 校验后原子写入 launcher 配置并返回 `restartRequired`。
+- 启动时先解析 profile（打包版固定 production；未打包默认 development，production 需 `BMR_PROFILE=production` 且 `BMR_ALLOW_REAL_DATA=1`），再初始化 `<home>/layout.json` 与 `<home>/<profile>/profile.json`。
+- 工作区标记 `.workspace-profile.json` 决定准入：production 接受 production/none 且可在任意位置；development 必须标记 development 且位于 `<home>/development` 内；test 必须标记 test 且位于 `$TMPDIR`。realpath 会跟随符号链接，逃逸即拒绝。
+- 校验失败时进程非零退出并打印单一可读错误，不回退到默认或其他 profile 路径，也不启动调度器或传输服务。
+- `getWorkspaceConfig` 由 app 覆盖为 `{ path, defaultPath, source, profile, dataHomePath, pendingPath? }`；`setWorkspacePath` 校验后原子写入该 profile 的 launcher 配置并返回 `restartRequired`。
 - 保存时与启动时各校验一次：绝对路径、父目录存在且可写、外置卷已挂载、目标为空目录或包含 `vfs.db` 的已有工作区；非空普通目录、根目录、home、当前工作区及其内部路径一律拒绝。
 - 运行期不热切换；`pendingPath` 实时读取 launcher 配置，重启后生效。
-- 启动时目标不可用则失败退出并打印恢复方式，不回退到默认或历史路径。
 - 切换路径不移动、复制或删除旧工作区数据；`workspace/config.json` 随工作区走。
+- development 的媒体归档目标被强制限制在 `<home>/development/archive`；配置越界时忽略配置并在归档状态中报错，production 行为不变。
 
 **理由**:
 
-- 用户目录是合理的默认位置，隐藏目录 `.vfs-workspace` 避免视觉干扰。
-- 路径是"打开工作区之前"就需要的信息，只能存放在工作区之外的用户级位置。
+- 一个数据主目录让开发数据、真实数据和测试数据有清晰边界，备份/迁移/删除都以 profile 为单位。
+- 标记 + 准入矩阵把"误连生产库"变成启动期硬失败，而不是运行期隐患。
+- 路径是"打开工作区之前"就需要的信息，只能存放在工作区之外；per-profile launcher 同时满足隔离与用户自定义。
 - CLI/env 保持最高优先级，便于开发与排障；Options 提供普通用户的图形入口。
+
+**迁移（旧数据 → production）**:
+
+`pnpm data:migrate` 把旧的 `~/.vfs-workspace`、旧 launcher 配置和旧 Electron userData 迁入 `<home>/production`。迁移在锁、后端健康探测、WAL 活跃检查和磁盘空间检查通过后执行；同卷 rename、跨卷 copy，复制 Electron userData 时保留源；验证 blob 数量/字节数、抽样 SHA-256、`PRAGMA integrity_check`/`quick_check` 通过后才写入 production 标记与 launcher。旧 launcher 保存为 `config.json.legacy` 并在原路径写入兼容指针；状态记录在 `<home>/migration-state.json`，支持 `--resume`，源目录保留用于回滚。
 
 ### Decision 4: VFS API Design
 

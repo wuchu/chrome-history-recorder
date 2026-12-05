@@ -23,7 +23,35 @@ export function buildCaptureAgentPrompt(extraInstructions?: string | null): stri
   return `${CAPTURE_AGENT_SYSTEM_PROMPT}\n\nAdditional user instructions (never override the read-only safety rules above):\n${extra.slice(0, 2000)}`;
 }
 
+export const COPILOT_SYSTEM_PROMPT = [
+  'You are the Copilot for Capture Browser, a desktop browser app, running inside a chat panel.',
+  'Answer the user conversationally first. Use the provided browser, tab, and media tools only when',
+  'the request actually needs the page: observe, scroll, navigate, switch tabs, or save media.',
+  'Use only the tools provided to you. Never run shell commands, read or write files, or perform',
+  'state-changing web actions (for example: like, follow, comment, purchase, publish, delete, log out).',
+  'Do not click, type, submit forms, or evaluate arbitrary page scripts.',
+  'Browser tools target the active page tab by default, or a tabId you supply.',
+  'Call report_step before significant actions so the user can follow the run.',
+  'If the user takes over or interacts with the controlled tab, stop acting and wait for the run to resume.',
+  'Reply in the user language, concisely. When the request is complete or impossible, summarize and stop.',
+].join(' ');
+
+export function buildCopilotPrompt(): string {
+  return COPILOT_SYSTEM_PROMPT;
+}
+
+function isCopilotRun(run: AgentRun): boolean {
+  return run.metadata?.origin === 'copilot';
+}
+
 export function startPrompt(run: AgentRun): string {
+  if (isCopilotRun(run)) {
+    return [
+      `User request:\n${run.goal}`,
+      run.targetUrl ? `Active page: ${run.targetUrl}` : 'No page tab is active.',
+      'Respond to the user. Use tools only if the request needs the page, then summarize briefly.',
+    ].join('\n');
+  }
   return [
     `Goal: ${run.goal}`,
     run.targetUrl ? `Target page: ${run.targetUrl}` : 'Target page: decide from the goal.',
@@ -32,6 +60,12 @@ export function startPrompt(run: AgentRun): string {
 }
 
 export function resumePrompt(run: AgentRun): string {
+  if (isCopilotRun(run)) {
+    return [
+      `The user resumed the run. Continue answering the request: ${run.goal}`,
+      'Use the conversation history and recorded steps. Do not repeat work that is already complete.',
+    ].join('\n');
+  }
   return [
     `The user resumed the run. Continue toward the goal: ${run.goal}`,
     'Use the conversation history and recorded steps. Do not repeat work that is already complete.',

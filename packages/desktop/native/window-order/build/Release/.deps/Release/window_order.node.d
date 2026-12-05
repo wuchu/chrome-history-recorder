@@ -1,0 +1,1 @@
+cmd_Release/window_order.node := c++ -bundle -undefined dynamic_lookup -Wl,-search_paths_first -mmacosx-version-min=11.0 -arch arm64 -L./Release -stdlib=libc++  -o Release/window_order.node Release/obj.target/window_order/src/window_order.o -framework AppKit -framework QuartzCore

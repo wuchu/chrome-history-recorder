@@ -33,8 +33,8 @@ Chrome 扩展，通过 `chrome.debugger` 拦截当前标签页的网络媒体响
 ## 开发
 
 ```bash
-# 开发模式
-pnpm dev
+# 开发模式（app 后端 + extension）
+pnpm dev:extension-app
 
 # 构建
 pnpm build
@@ -45,7 +45,7 @@ pnpm zip
 
 ## 使用
 
-1. 启动本地 app（`pnpm dev` 或 `pnpm --filter app start`）。
+1. 启动本地 app（`pnpm dev:extension-app` 或 `pnpm --filter app start`）。
 2. 在任意普通网页点击扩展图标，打开 Chrome 右侧 Side Panel。
 3. 点击「开始捕获」开始当前标签页的会话。
 4. 会话中可查看实时捕获流；展开「事件日志」查看跳过/失败原因。

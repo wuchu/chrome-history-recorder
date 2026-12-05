@@ -7,11 +7,7 @@
 import { getVFSWebSocketClient, VFSFileMetadata } from './vfs-ws-client';
 import { uploadMedia } from './http-upload';
 import { debugEventLog } from '../shared/debug';
-
-/**
- * HTTP Server base URL for thumbnail and file access
- */
-const HTTP_BASE_URL = 'http://localhost:8766';
+import { VFS_HTTP_BASE_URL as HTTP_BASE_URL } from '../shared/profile';
 
 /**
  * Event types
@@ -95,13 +91,18 @@ export class FileManager {
     this.vfsWsClient.onConnect(() => {
       console.log('[FileManager] ✓ VFS WebSocket onConnect callback triggered!');
       console.log('[FileManager] Broadcasting vfs:connected event to DevTools Panel');
-      this.broadcastEvent('vfs:connected', {});
+      this.broadcastEvent('vfs:connected', {
+        profile: this.vfsWsClient.getServerProfile(),
+      });
     });
 
     this.vfsWsClient.onDisconnect((error) => {
       console.log('[FileManager] ✗ VFS WebSocket onDisconnect callback triggered, error:', error);
       console.log('[FileManager] Broadcasting vfs:disconnected event to DevTools Panel');
-      this.broadcastEvent('vfs:disconnected', { error });
+      this.broadcastEvent('vfs:disconnected', {
+        error,
+        profileMismatch: this.vfsWsClient.getProfileMismatch(),
+      });
     });
 
     console.log('[FileManager] VFS WebSocket Client callbacks registered');

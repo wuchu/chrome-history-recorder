@@ -7,6 +7,7 @@
  * It never fills gaps, retries, or re-downloads the resource.
  */
 
+import { profileStorageKey } from '../shared/profile';
 import {
   coversTotal,
   evaluateSourceEvidence,
@@ -32,7 +33,7 @@ const DIAGNOSTIC_DETAIL_LIMIT = 240;
 const GAP_FILL_CHUNK_BYTES = 1024 * 1024;
 const GAP_FILL_DEBOUNCE_MS = 1500;
 const GAP_FILL_MAX_ATTEMPTS = 3;
-export const VIDEO_ASSEMBLY_STORAGE_KEY = 'videoAssemblySnapshot';
+export const VIDEO_ASSEMBLY_STORAGE_KEY = profileStorageKey('videoAssemblySnapshot');
 
 export interface BufferedVideoResponseInput {
   tabId: number;

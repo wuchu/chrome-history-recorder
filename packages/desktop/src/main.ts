@@ -8,7 +8,9 @@ import {
   Menu,
   net,
   nativeImage,
+  nativeTheme,
   protocol,
+  screen,
   session,
   Tray,
 } from 'electron';
@@ -24,12 +26,28 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import {
-  computeCaptureOverlay,
+  computeCapturePanel,
   computeLayout,
   computeOmniboxOverlayRect,
   OMNIBOX_MAX_ROWS,
+  resolveChatDock,
   type SectionId,
 } from './window/layout';
+import { computeGlassRegions } from './window/glass-regions';
+import {
+  createGlassController,
+  glassTint,
+  probeGlassSupport,
+  resolveGlassState,
+  type GlassRegionController,
+} from './window/glass';
+import {
+  loadWindowState,
+  resolveWindowBounds,
+  saveWindowState,
+  type WindowBounds,
+  type WindowState,
+} from './window/window-state';
 import {
   EVENTS,
   IPC,
@@ -42,9 +60,13 @@ import {
   type AgentProviderStatus,
   type AppPreferences,
   type BrowserTabState,
+  type CaptureStateSnapshot,
+  type ChatPermissionMode,
   type ConfirmRequestState,
   type CopilotAction,
   type CopilotState,
+  type GlassBackend,
+  type GlassState,
   type LibraryToolbarState,
   type OmniboxRect,
   type OmniboxResults,
@@ -58,10 +80,12 @@ import {
   type SessionInfo,
   type TabActionResult,
   type TabsState,
+  type ThemeMode,
   type ZoomState,
   type WindowChromeState,
 } from './ipc/contract';
-import { BrowserTabModel } from './browser/tab-model';
+import { isChatSenderTrusted } from './ipc/sender-gate';
+import { BrowserTabModel, canCloseTab } from './browser/tab-model';
 import {
   isHttpUrl,
   isValidSearchTemplate,
@@ -98,11 +122,12 @@ import { AgentRunStore } from './agent/run-store';
 import { AgentRunManager } from './agent/run-manager';
 import { isTerminalRunStatus } from './agent/types';
 import { ChatStore } from './copilot/chat-store';
-import { PiChatService } from './copilot/chat-service';
+import { CopilotManager } from './copilot/copilot-manager';
+import { CopilotApprovalBroker, parseApprovalResolution } from './copilot/copilot-approval-broker';
 import { loadElectronDatabaseConstructor } from './agent/native';
 import { PiAgentHost } from './agent/pi/host';
 import { createElectronPiWorkerTransport } from './agent/pi/electron-transport';
-import { buildCaptureAgentPrompt } from './agent/pi/prompt';
+import { buildCaptureAgentPrompt, buildCopilotPrompt } from './agent/pi/prompt';
 import { DEFAULT_PI_TOOLS } from './agent/pi/tools';
 import {
   AgentProviderConfigStore,
@@ -111,7 +136,7 @@ import {
   type ResolvedAgentProvider,
 } from './agent/providers/config';
 import { readProviderSecret } from './agent/providers/keychain';
-import { isOllamaModelAvailable } from './agent/providers/ollama';
+import { isOllamaModelAvailable, listOllamaModels } from './agent/providers/ollama';
 import { RuleBasedAgentDriver } from './agent/rule-driver';
 import { FallbackAgentDriver } from './agent/fallback-driver';
 import { SignInMonitor } from './agent/sign-in';
@@ -133,7 +158,22 @@ import {
   hardenContentView,
   hardenWebSession,
 } from './security';
+import { ChatWindowHost, type ChatPresentation } from './chat-host/chat-window';
+import { windowOrderBackend } from './window/window-order';
 import { installApplicationMenu } from './menu';
+import { prepareDesktopUserData, resolveDesktopProfile } from './profile';
+
+const DESKTOP_PROFILE = resolveDesktopProfile({ env: process.env, isPackaged: app.isPackaged });
+// Propagate the resolved profile to every later consumer in this process and
+// to spawned children. A packaged host may open production data.
+process.env.BMR_PROFILE = DESKTOP_PROFILE.profile;
+process.env.BMR_HOME = DESKTOP_PROFILE.dataHomePath;
+process.env.BMR_ALLOW_REAL_DATA = '1';
+prepareDesktopUserData(DESKTOP_PROFILE);
+app.setName(DESKTOP_PROFILE.appName);
+app.setPath('userData', DESKTOP_PROFILE.paths.userDataPath);
+
+const APP_DISPLAY_NAME = DESKTOP_PROFILE.appName;
 
 const APP_ROOT = path.join(__dirname, '..');
 const UI_DIR = path.join(APP_ROOT, 'renderer', 'ui');
@@ -141,10 +181,11 @@ const UI_PAGES_DIR = path.join(UI_DIR, 'pages');
 const RENDERER_PAGE = 'index.html';
 const CAPTURE_PANEL_PAGE = 'capture.html';
 const OMNIBOX_PAGE = 'omnibox.html';
+const CHAT_PAGE = 'chat.html';
 const START_PAGE = 'static/start.html';
 const ERROR_PAGE = 'static/error.html';
-const BACKEND_WS_PORT = backendPort('CAPTURE_BACKEND_WS_PORT', 18765);
-const BACKEND_HTTP_PORT = backendPort('CAPTURE_BACKEND_HTTP_PORT', 18766);
+const BACKEND_WS_PORT = backendPort('CAPTURE_BACKEND_WS_PORT', DESKTOP_PROFILE.ports.ws);
+const BACKEND_HTTP_PORT = backendPort('CAPTURE_BACKEND_HTTP_PORT', DESKTOP_PROFILE.ports.http);
 const CUSTOM_TITLEBAR = process.platform === 'darwin';
 
 /**
@@ -256,6 +297,9 @@ let captureView: WebContentsView | null = null;
 let captureViewAttached = false;
 let omniboxView: WebContentsView | null = null;
 let omniboxViewAttached = false;
+let chatSidecar: ChatWindowHost | null = null;
+let mainGlass: GlassRegionController | null = null;
+const glassSupport = probeGlassSupport();
 let omniboxReady = false;
 let omniboxRect: OmniboxRect | null = null;
 let omniboxSuggestions: OmniboxSuggestion[] = [];
@@ -268,14 +312,22 @@ let agentRunTargetTabId: string | null = null;
 let ipcRegistered = false;
 let captureService: CaptureService | null = null;
 let captureTabId: string | null = null;
+let chromePopoverOpen = false;
+
+function captureSnapshotForUi(): CaptureStateSnapshot | null {
+  const snapshot = captureService?.getSnapshot();
+  return snapshot ? { ...snapshot, tabId: captureTabId } : null;
+}
 let backendManager: BackendManager | null = null;
 let agentProfile: AgentProfile = 'shared';
 let agentPartition = SHARED_PARTITION;
 let quitting = false;
 let agentRunStore: AgentRunStore | null = null;
 let agentRunManager: AgentRunManager | null = null;
-let chatService: PiChatService | null = null;
 let chatStore: ChatStore | null = null;
+let copilotManager: CopilotManager | null = null;
+let approvalBroker: CopilotApprovalBroker | null = null;
+let agentProviderModelId: string | null = null;
 let agentHost: PiAgentHost | null = null;
 let signInMonitor: SignInMonitor | null = null;
 let agentProviderStatus: AgentProviderStatus | null = null;
@@ -289,12 +341,17 @@ let navCollapsed = true;
 let appPreferences: AppPreferences = {
   launchAtLogin: false,
   chatOpen: true,
+  activeChatThread: null,
+  chatModel: null,
+  chatPermissionMode: 'auto',
   captureOpen: false,
   activeSection: 'home',
   navCollapsed: true,
   searchEngine: DEFAULT_SEARCH_ENGINE,
+  themeMode: 'system',
 };
-let panelState: PanelState = { chatOpen: true, captureOpen: false };
+let panelState: PanelState = { chatOpen: true, captureOpen: false, chatDock: 'off' };
+let bootThemeResolved: ResolvedTheme = 'dark';
 let tray: Tray | null = null;
 
 interface TabRuntime {
@@ -330,10 +387,13 @@ const tabModel = new BrowserTabModel();
 const tabRuntime = new Map<string, TabRuntime>();
 let sessionReady = false;
 let sessionSaveTimer: NodeJS.Timeout | null = null;
+let rememberedWindowState: WindowState | null = null;
+let lastNormalBounds: WindowBounds | null = null;
+let windowStateSaveTimer: NodeJS.Timeout | null = null;
 
 let state: NavigationState = {
-  url: '',
-  title: 'Capture Browser',
+  url: 'about:blank',
+  title: APP_DISPLAY_NAME,
   loading: false,
   canGoBack: false,
   canGoForward: false,
@@ -388,13 +448,21 @@ function tabToolInfo(tab: TabRuntime): TabToolInfo {
     owner: tab.owner,
     loading: tab.view.webContents.isLoading(),
     error: tab.error,
-    closable: tabModel.canClose(tab.id),
+    closable: tabClosable(tab),
   };
 }
 
 function displayUrl(contents: { getURL(): string }): string {
   const url = contents.getURL();
-  return url.startsWith('file://') ? '' : url;
+  return !url || url.startsWith('file://') || isUiDevUrl(url) ? 'about:blank' : url;
+}
+
+function isBlankTab(tab: TabRuntime): boolean {
+  return !tab.loadingErrorPage && displayUrl(tab.view.webContents) === 'about:blank';
+}
+
+function tabClosable(tab: TabRuntime): boolean {
+  return canCloseTab(tabModel.get(tab.id), tabModel.pageCount(), isBlankTab(tab));
 }
 
 function publishState(patch: Partial<NavigationState>): void {
@@ -419,7 +487,7 @@ function tabState(): TabsState {
       canGoForward: contents.navigationHistory.canGoForward(),
       error: runtime.error,
       active: record.id === activeId,
-      closable: tabModel.canClose(record.id),
+      closable: tabClosable(runtime),
       owner: runtime.owner,
     });
   }
@@ -509,6 +577,45 @@ function scheduleBrowserSessionSave(): void {
   }, 300);
 }
 
+function windowStatePath(): string {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function currentWindowState(target: BaseWindow): WindowState | null {
+  if (target.isDestroyed()) return null;
+  const fullscreen = target.isFullScreen();
+  const maximized = target.isMaximized();
+  const bounds =
+    fullscreen || maximized ? (lastNormalBounds ?? target.getNormalBounds()) : target.getBounds();
+  return { bounds, maximized, fullscreen };
+}
+
+function saveWindowStateNow(): void {
+  if (!win) return;
+  const state = currentWindowState(win);
+  if (!state) return;
+  rememberedWindowState = state;
+  lastNormalBounds = state.bounds;
+  if (!saveWindowState(windowStatePath(), state)) {
+    console.warn('[window] failed to save window state');
+  }
+}
+
+function scheduleWindowStateSave(): void {
+  if (windowStateSaveTimer) clearTimeout(windowStateSaveTimer);
+  windowStateSaveTimer = setTimeout(() => {
+    windowStateSaveTimer = null;
+    saveWindowStateNow();
+  }, 500);
+}
+
+function trackNormalWindowGeometry(): void {
+  if (!win || win.isDestroyed()) return;
+  if (win.isFullScreen() || win.isMaximized()) return;
+  lastNormalBounds = win.getBounds();
+  scheduleWindowStateSave();
+}
+
 function broadcastToUi(channel: string, payload: unknown): void {
   chromeView?.webContents.send(channel, payload);
   if (captureView && !captureView.webContents.isDestroyed()) {
@@ -536,26 +643,54 @@ function broadcastWindowChrome(): void {
 function copilotState(): CopilotState {
   const tabs = tabState();
   const snapshot = chatStore?.snapshot() ?? {
-    thread: { id: 'main', title: 'Copilot', createdAt: 0, updatedAt: 0 },
+    thread: { id: 'main', title: 'Copilot', pinned: false, createdAt: 0, updatedAt: 0 },
+    threads: [],
     messages: [],
     turns: [],
     activeTurnId: null,
   };
   const target = activePageTab();
   return {
-    available: Boolean(chatService),
+    available: Boolean(agentHost),
     ...snapshot,
     provider: agentProviderStatus,
     activeTab: tabs.tabs.find((tab) => tab.active) ?? null,
     agentTargetTab: target ? (tabs.tabs.find((tab) => tab.id === target.id) ?? null) : null,
     tabs: tabs.tabs,
-    queuedCount: 0,
+    queuedCount: snapshot.turns.filter((turn) => turn.status === 'queued').length,
+    modelId: effectiveChatModel(),
+    permissionMode: appPreferences.chatPermissionMode,
+    pendingApproval: approvalBroker?.pendingForThread(snapshot.thread.id) ?? null,
   };
+}
+
+function effectiveChatModel(): string | null {
+  return appPreferences.chatModel ?? agentProviderModelId;
+}
+
+function isChatPermissionMode(value: unknown): value is ChatPermissionMode {
+  return value === 'auto' || value === 'ask' || value === 'full';
 }
 
 function broadcastCopilot(): void {
   if (!chatStore) return;
-  broadcastToUi(EVENTS.copilot, copilotState());
+  broadcastToChat(EVENTS.copilot, copilotState());
+}
+
+function broadcastToChat(channel: string, payload: unknown): void {
+  broadcastToUi(channel, payload);
+  const contents = chatSidecar?.view?.webContents;
+  if (contents && !contents.isDestroyed()) contents.send(channel, payload);
+}
+
+/**
+ * Remember the active chat thread so the next launch restores it.
+ */
+function rememberChatThread(): void {
+  if (!chatStore) return;
+  if (appPreferences.activeChatThread === chatStore.threadId) return;
+  appPreferences = { ...appPreferences, activeChatThread: chatStore.threadId };
+  persistAppPreferences();
 }
 
 function setAgentProviderStatus(status: AgentProviderStatus): void {
@@ -574,19 +709,29 @@ function loadAppPreferences(): AppPreferences {
     return {
       launchAtLogin: raw.launchAtLogin === true,
       chatOpen: raw.chatOpen !== false,
+      activeChatThread: typeof raw.activeChatThread === 'string' ? raw.activeChatThread : null,
+      chatModel: typeof raw.chatModel === 'string' && raw.chatModel ? raw.chatModel : null,
+      chatPermissionMode: isChatPermissionMode(raw.chatPermissionMode)
+        ? raw.chatPermissionMode
+        : 'auto',
       captureOpen: raw.captureOpen === true,
       activeSection: isSectionId(raw.activeSection) ? raw.activeSection : 'home',
       navCollapsed: raw.navCollapsed !== false,
       searchEngine: normalizeSearchEngine(raw.searchEngine),
+      themeMode: normalizeThemeMode(raw.themeMode),
     };
   } catch {
     return {
       launchAtLogin: false,
       chatOpen: true,
+      activeChatThread: null,
+      chatModel: null,
+      chatPermissionMode: 'auto',
       captureOpen: false,
       activeSection: 'home',
       navCollapsed: true,
       searchEngine: DEFAULT_SEARCH_ENGINE,
+      themeMode: 'system',
     };
   }
 }
@@ -597,6 +742,87 @@ function persistAppPreferences(): void {
   } catch (error) {
     console.warn('[app] failed to save preferences:', redactText(String(error)));
   }
+}
+
+type ResolvedTheme = 'light' | 'dark';
+
+const THEME_WINDOW_BACKGROUNDS: Record<ResolvedTheme, string> = {
+  light: '#EFEFEE',
+  dark: '#1F1F1F',
+};
+
+function normalizeThemeMode(value: unknown): ThemeMode {
+  if (value === 'light' || value === 'dark' || value === 'system') return value;
+  // Migrate the legacy `auto` preference name.
+  if (value === 'auto') return 'system';
+  return 'system';
+}
+
+function applyNativeTheme(mode: ThemeMode): ResolvedTheme {
+  nativeTheme.themeSource = mode;
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
+function bootGlassBackend(): GlassBackend {
+  const state = resolveGlassState({
+    platform: process.platform,
+    disabled: process.env.BMR_DISABLE_GLASS === '1',
+    reduceTransparency: glassSupport.reduceTransparency,
+    fullscreen: false,
+    liquidSupported: glassSupport.liquid,
+  });
+  return state.active ? state.backend : 'opaque';
+}
+
+function glassState(): GlassState {
+  return resolveGlassState({
+    platform: process.platform,
+    disabled: process.env.BMR_DISABLE_GLASS === '1',
+    reduceTransparency: glassSupport.reduceTransparency,
+    fullscreen: win?.isFullScreen() ?? false,
+    liquidSupported: glassSupport.liquid,
+  });
+}
+
+function broadcastGlass(): void {
+  if (!win) return;
+  const state = glassState();
+  broadcastToUi(EVENTS.glass, state);
+  const contents = chatSidecar?.view?.webContents;
+  if (contents && !contents.isDestroyed()) contents.send(EVENTS.glass, state);
+  if (omniboxView && !omniboxView.webContents.isDestroyed()) {
+    omniboxView.webContents.send(EVENTS.glass, state);
+  }
+}
+
+/** Glass needs a transparent window; fullscreen swaps back to an opaque canvas. */
+function applyGlassWindowMode(): void {
+  if (!win || win.isDestroyed()) return;
+  const state = glassState();
+  const resolved: ResolvedTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  if (state.active) {
+    win.setBackgroundColor('#00000000');
+    if (process.platform === 'darwin') {
+      win.setVibrancy(state.backend === 'vibrancy' ? 'under-window' : null);
+    }
+  } else {
+    win.setBackgroundColor(THEME_WINDOW_BACKGROUNDS[resolved]);
+    if (process.platform === 'darwin') win.setVibrancy(null);
+    mainGlass?.clear();
+  }
+  chatSidecar?.setBackgroundColor(state.active ? '#00000000' : THEME_WINDOW_BACKGROUNDS[resolved]);
+  broadcastGlass();
+  layout();
+}
+
+function applyWindowTheme(resolved: ResolvedTheme): void {
+  const state = glassState();
+  if (win && !win.isDestroyed()) {
+    win.setBackgroundColor(state.active ? '#00000000' : THEME_WINDOW_BACKGROUNDS[resolved]);
+  }
+  chatSidecar?.setBackgroundColor(state.active ? '#00000000' : THEME_WINDOW_BACKGROUNDS[resolved]);
+  mainGlass?.setTint(glassTint(resolved));
+  chatSidecar?.setGlassTint(glassTint(resolved));
 }
 
 function applyLoginItem(): boolean {
@@ -612,7 +838,58 @@ function applyLoginItem(): boolean {
 }
 
 function broadcastPanels(): void {
-  broadcastToUi(EVENTS.panels, panelState);
+  broadcastToChat(EVENTS.panels, panelState);
+}
+
+function resolveChatPresentation(): ChatPresentation {
+  if (!win || !panelState.chatOpen) return 'off';
+  const bounds = win.getBounds();
+  const display = screen.getDisplayMatching(bounds);
+  return resolveChatDock({
+    nativeAvailable: windowOrderBackend().mode === 'native',
+    fullscreen: win.isFullScreen(),
+    spaceRight: display.workArea.x + display.workArea.width - (bounds.x + bounds.width),
+  });
+}
+
+function chatDockRect(): ReturnType<typeof computeLayout>['chatRect'] {
+  if (!win) return null;
+  const [width, height] = win.getContentSize();
+  return computeLayout(
+    { width, height },
+    {
+      section: activeSection,
+      navCollapsed,
+      chatDock: resolveChatPresentation(),
+      captureOpen: panelState.captureOpen,
+    }
+  ).chatRect;
+}
+
+/**
+ * Apply the presentation state machine (`off | floating | docked`) whenever the
+ * window moves, resizes, enters fullscreen, or the toggle changes.
+ */
+function evaluateChatPresentation(options: { animate?: boolean; focus?: boolean } = {}): void {
+  if (!chatSidecar || !win) return;
+  const next = resolveChatPresentation();
+  if (next === chatSidecar.currentPresentation()) {
+    if (next === 'docked') {
+      const rect = chatDockRect();
+      if (rect) chatSidecar.updateDockRect(rect);
+    }
+    if (panelState.chatDock !== next) {
+      panelState = { ...panelState, chatDock: next };
+      broadcastPanels();
+    }
+    return;
+  }
+  void chatSidecar.apply(next, chatDockRect(), options);
+  if (panelState.chatDock !== next) {
+    panelState = { ...panelState, chatDock: next };
+    broadcastPanels();
+  }
+  layout();
 }
 
 function setPanelOpen(panel: 'chat' | 'capture', open: boolean): PanelState {
@@ -626,6 +903,7 @@ function setPanelOpen(panel: 'chat' | 'capture', open: boolean): PanelState {
   persistAppPreferences();
   layout();
   broadcastPanels();
+  if (panel === 'chat') evaluateChatPresentation();
   return panelState;
 }
 
@@ -679,7 +957,7 @@ function updateTrayMenu(): void {
   };
   const statusLabel = active ? statusLabels[active.status] || active.status : '未运行';
   const items: MenuItemConstructorOptions[] = [
-    { label: '显示 Capture Browser', click: showMainWindow },
+    { label: `显示 ${APP_DISPLAY_NAME}`, click: showMainWindow },
     {
       label: '新建标签页',
       click: () => {
@@ -720,7 +998,7 @@ function updateTrayMenu(): void {
   }
   items.push({ type: 'separator' }, { label: '退出', role: 'quit' });
   tray.setContextMenu(Menu.buildFromTemplate(items));
-  tray.setToolTip(`Capture Browser · Agent ${statusLabel}`);
+  tray.setToolTip(`${APP_DISPLAY_NAME} · Agent ${statusLabel}`);
 }
 
 function setupTray(): void {
@@ -976,12 +1254,12 @@ function ensureCaptureView(): WebContentsView | null {
   return view;
 }
 
-function layoutCaptureOverlay(size: { width: number; height: number }): void {
+function layoutCapturePanel(size: { width: number; height: number }): void {
   if (!win) return;
-  const rect = computeCaptureOverlay(size, {
+  const rect = computeCapturePanel(size, {
     section: activeSection,
     navCollapsed,
-    chatOpen: panelState.chatOpen,
+    chatDock: resolveChatPresentation(),
     captureOpen: panelState.captureOpen,
   });
   if (!rect) {
@@ -1004,7 +1282,7 @@ function layoutCaptureOverlay(size: { width: number; height: number }): void {
   }
 }
 
-function raiseCaptureOverlay(): void {
+function raiseCapturePanel(): void {
   if (!win || !captureView || !captureViewAttached) return;
   raiseChildView(captureView);
 }
@@ -1214,10 +1492,11 @@ function layout(): void {
   if (!win || !chromeView) return;
   const [width, height] = win.getContentSize();
   const size = { width, height };
+  const chatDock = resolveChatPresentation();
   const homeLayout = computeLayout(size, {
     section: 'home',
     navCollapsed,
-    chatOpen: panelState.chatOpen,
+    chatDock,
     captureOpen: panelState.captureOpen,
   });
   chromeView.setBounds(homeLayout.chrome);
@@ -1228,13 +1507,20 @@ function layout(): void {
     const sectionLayout = computeLayout(size, {
       section: activeSection,
       navCollapsed,
-      chatOpen: panelState.chatOpen,
+      chatDock,
       captureOpen: panelState.captureOpen,
     });
     const runtime = sectionRuntime.get(activeSection);
     runtime?.view.setBounds(sectionLayout.content);
   }
-  layoutCaptureOverlay(size);
+  layoutCapturePanel(size);
+  if (homeLayout.chatRect) chatSidecar?.updateDockRect(homeLayout.chatRect);
+  const glass = glassState();
+  mainGlass?.sync(
+    glass.active && glass.backend === 'liquid'
+      ? computeGlassRegions(homeLayout, { section: activeSection, chatDock })
+      : []
+  );
   if (omniboxViewAttached) {
     positionOmniboxOverlay();
     raiseOmniboxOverlay();
@@ -1266,7 +1552,7 @@ function attachActiveContent(focus = true): void {
     const tab = activeTab();
     if (tab) win.contentView.addChildView(tab.view);
     layout();
-    raiseCaptureOverlay();
+    raiseCapturePanel();
     if (focus) tab?.view.webContents.focus();
     return;
   }
@@ -1377,6 +1663,23 @@ async function executeOmniboxTarget(
       ok: false,
       error: target.reason === 'empty' ? 'empty-input' : 'blocked-scheme',
     };
+  }
+
+  if (target.kind === 'start') {
+    const tab = activeTab();
+    if (target.disposition === 'newTab' || activeSection !== 'home' || !tab) {
+      const created = await createPageTab(null, 'user');
+      return created.ok ? { ok: true } : { ok: false, error: created.error };
+    }
+    tab.loadingErrorPage = false;
+    tab.error = null;
+    try {
+      await loadUiPage(tab.view.webContents, START_PAGE);
+      tab.view.webContents.focus();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: String(error) };
+    }
   }
 
   if (target.kind === 'url' && options.typed !== false) {
@@ -1643,7 +1946,7 @@ function wireContentEvents(tab: TabRuntime): void {
     }
     recordHistoryVisit(tab, url);
     if (isActiveTab(tab)) {
-      publishState({ url });
+      publishState({ url: displayUrl(contents) });
       refreshNavigationState();
     } else {
       publishTabs();
@@ -1654,7 +1957,7 @@ function wireContentEvents(tab: TabRuntime): void {
     if (!isMainFrame || tab.loadingErrorPage) return;
     tab.lastUrl = url;
     if (isActiveTab(tab)) {
-      publishState({ url });
+      publishState({ url: displayUrl(contents) });
       refreshNavigationState();
     } else {
       publishTabs();
@@ -2013,7 +2316,7 @@ async function closeTab(
 ): Promise<TabActionResult> {
   const tab = tabById(tabId);
   if (!tab) return { ok: false, error: 'tab-not-found' };
-  if (!tabModel.canClose(tabId)) {
+  if (!tabClosable(tab)) {
     return {
       ok: false,
       error: 'last-tab',
@@ -2028,6 +2331,11 @@ async function closeTab(
   if (captureService?.isActive() && (wasActive || captureTabId === tabId)) {
     await captureService.stop();
     captureTabId = null;
+  }
+
+  if (tabModel.pageCount() === 1) {
+    const replacement = await createPageTab(null, 'user');
+    if (!replacement.ok) return { ok: false, error: replacement.error };
   }
 
   try {
@@ -2061,16 +2369,21 @@ function registerIpc(): void {
   if (ipcRegistered) return;
   ipcRegistered = true;
 
-  const isTrusted = (event: IpcMainInvokeEvent): boolean => {
-    if (event.sender === chromeView?.webContents) return true;
-    if (event.sender === captureView?.webContents) return true;
+  const isBaseTrusted = (sender: unknown): boolean => {
+    if (sender === chromeView?.webContents) return true;
+    if (sender === captureView?.webContents) return true;
     for (const runtime of sectionRuntime.values()) {
       if (!runtime.view.webContents.isDestroyed()) {
-        if (event.sender === runtime.view.webContents) return true;
+        if (sender === runtime.view.webContents) return true;
       }
     }
     return false;
   };
+
+  const isTrusted = (event: IpcMainInvokeEvent): boolean => isBaseTrusted(event.sender);
+
+  const isChatTrusted = (event: IpcMainInvokeEvent): boolean =>
+    isChatSenderTrusted(event.sender, isBaseTrusted, chatSidecar?.view?.webContents);
 
   const isOmniboxSender = (event: IpcMainInvokeEvent): boolean =>
     event.sender === chromeView?.webContents || event.sender === omniboxView?.webContents;
@@ -2269,7 +2582,9 @@ function registerIpc(): void {
     try {
       await captureService.start(tab.view.webContents, 'page');
       captureTabId = tab.id;
-      return { ok: true, state: captureService.getSnapshot() };
+      const state = captureSnapshotForUi();
+      if (state) broadcastToUi(EVENTS.captureState, state);
+      return { ok: true, state };
     } catch (error) {
       return { ok: false, error: String(error) };
     }
@@ -2279,7 +2594,7 @@ function registerIpc(): void {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     await captureService?.stop();
     captureTabId = null;
-    return { ok: true, state: captureService?.getSnapshot() ?? null };
+    return { ok: true, state: captureSnapshotForUi() };
   });
 
   ipcMain.handle(IPC.captureSetVideoMode, (event, raw: unknown) => {
@@ -2298,7 +2613,7 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.captureGetState, (event) => {
     if (!isTrusted(event)) return null;
-    return captureService?.getSnapshot() ?? null;
+    return captureSnapshotForUi();
   });
 
   ipcMain.handle(IPC.captureScan, async (event) => {
@@ -2426,6 +2741,28 @@ function registerIpc(): void {
   ipcMain.handle(IPC.windowGetChrome, (event) => {
     if (!isTrusted(event)) return { fullscreen: false, customTitlebar: false };
     return windowChromeState();
+  });
+
+  ipcMain.handle(IPC.windowGetGlass, (event) => {
+    if (!isTrusted(event) && !isChatTrusted(event)) {
+      return { active: false, backend: 'opaque', reason: 'untrusted', fullscreen: false };
+    }
+    return glassState();
+  });
+
+  ipcMain.handle(IPC.chromePopover, (event, raw: unknown) => {
+    if (!chromeView || event.sender !== chromeView.webContents) {
+      return { ok: false, error: 'untrusted' };
+    }
+    if (typeof raw !== 'boolean') return { ok: false, error: 'invalid-value' };
+    if (raw && activeSection !== 'home') return { ok: false, error: 'not-home' };
+    chromePopoverOpen = raw;
+    if (raw) {
+      bringChromeToFront();
+    } else if (pendingPermissions.size === 0 && pendingConfirmations.size === 0) {
+      attachActiveContent(false);
+    }
+    return { ok: true };
   });
 
   ipcMain.handle(IPC.windowToggleZoom, (event) => {
@@ -2686,13 +3023,22 @@ function registerIpc(): void {
       return {
         launchAtLogin: false,
         chatOpen: true,
+        activeChatThread: null,
+        chatModel: null,
+        chatPermissionMode: 'auto',
         captureOpen: false,
         activeSection: 'home',
         navCollapsed: true,
         searchEngine: DEFAULT_SEARCH_ENGINE,
+        themeMode: 'system',
       } satisfies AppPreferences;
     }
     return appPreferences;
+  });
+
+  ipcMain.handle(IPC.appGetPanelState, (event) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    return { ok: true, panels: panelState };
   });
 
   ipcMain.handle(IPC.appSetLaunchAtLogin, (event, raw: unknown) => {
@@ -2709,6 +3055,25 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle(IPC.appSetTheme, (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, error: 'invalid-input' };
+    }
+    const mode = normalizeThemeMode((raw as Record<string, unknown>).mode);
+    try {
+      if (appPreferences.themeMode !== mode) {
+        appPreferences = { ...appPreferences, themeMode: mode };
+        persistAppPreferences();
+      }
+      const resolved = applyNativeTheme(mode);
+      applyWindowTheme(resolved);
+      return { ok: true, resolved };
+    } catch (error) {
+      return { ok: false, error: String(error) };
+    }
+  });
+
   ipcMain.handle(IPC.agentCheckProvider, async (event) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     if (!agentProviderSettings) {
@@ -2719,7 +3084,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.copilotGetState, (event) => {
-    if (!isTrusted(event)) {
+    if (!isChatTrusted(event)) {
       return {
         ...copilotState(),
         available: false,
@@ -2729,8 +3094,8 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.copilotSend, async (event, raw: unknown) => {
-    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    if (!chatService) return { ok: false, error: 'chat-unavailable' };
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!copilotManager) return { ok: false, error: 'chat-unavailable' };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return { ok: false, error: 'invalid-input' };
     }
@@ -2739,7 +3104,7 @@ function registerIpc(): void {
     if (!content) return { ok: false, error: 'message-required' };
     if (content.length > 20_000) return { ok: false, error: 'message-too-long' };
     try {
-      await chatService.send(content);
+      await copilotManager.sendMessage(content, { interrupt: record.interrupt === true });
       broadcastCopilot();
       return { ok: true, state: copilotState() };
     } catch (error) {
@@ -2748,7 +3113,8 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.copilotControl, async (event, raw: unknown) => {
-    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!copilotManager) return { ok: false, error: 'chat-unavailable' };
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return { ok: false, error: 'invalid-input' };
     }
@@ -2757,14 +3123,140 @@ function registerIpc(): void {
     if (!actions.includes(action as CopilotAction)) {
       return { ok: false, error: 'invalid-action' };
     }
-    if (action === 'stop' && chatService?.isBusy()) {
-      const cancelled = chatService.cancel();
+    try {
+      if (action === 'pause') await copilotManager.pause();
+      else if (action === 'resume') await copilotManager.resume();
+      else if (action === 'stop') await copilotManager.stop();
+      else await copilotManager.takeover();
+      if (action === 'stop' || action === 'takeover') {
+        approvalBroker?.dropAll('运行已停止，审批已取消');
+      }
       broadcastCopilot();
-      return cancelled
-        ? { ok: true, state: copilotState() }
-        : { ok: false, error: 'chat-not-active', state: copilotState() };
+      return { ok: true, state: copilotState() };
+    } catch (error) {
+      return { ok: false, error: String(error), state: copilotState() };
     }
-    return { ok: false, error: 'execution-disabled', state: copilotState() };
+  });
+
+  ipcMain.handle(IPC.copilotResolveApproval, (event, raw: unknown) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!approvalBroker) return { ok: false, error: 'chat-unavailable' };
+    const parsed = parseApprovalResolution(raw);
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    const resolved = approvalBroker.resolve(parsed.id, parsed.decision);
+    broadcastCopilot();
+    return resolved
+      ? { ok: true, state: copilotState() }
+      : { ok: false, error: 'approval-not-found', state: copilotState() };
+  });
+
+  ipcMain.handle(IPC.copilotThreads, (event) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!chatStore) return { ok: false, error: 'chat-unavailable' };
+    return { ok: true, threads: chatStore.listThreads() };
+  });
+
+  ipcMain.handle(IPC.copilotCreateThread, (event) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!chatStore) return { ok: false, error: 'chat-unavailable' };
+    try {
+      chatStore.createThread();
+      rememberChatThread();
+      broadcastCopilot();
+      return { ok: true, state: copilotState() };
+    } catch (error) {
+      return { ok: false, error: String(error), state: copilotState() };
+    }
+  });
+
+  ipcMain.handle(IPC.copilotSwitchThread, (event, raw: unknown) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!chatStore) return { ok: false, error: 'chat-unavailable' };
+    const id = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).id : null;
+    if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid-thread' };
+    try {
+      chatStore.switchThread(id);
+      rememberChatThread();
+      broadcastCopilot();
+      return { ok: true, state: copilotState() };
+    } catch {
+      return { ok: false, error: 'thread-not-found', state: copilotState() };
+    }
+  });
+
+  ipcMain.handle(IPC.copilotRenameThread, (event, raw: unknown) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!chatStore) return { ok: false, error: 'chat-unavailable' };
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const id = record?.id;
+    const title = record?.title;
+    if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid-thread' };
+    if (typeof title !== 'string') return { ok: false, error: 'invalid-title' };
+    try {
+      chatStore.renameThread(id, title);
+      broadcastCopilot();
+      return { ok: true, state: copilotState() };
+    } catch (error) {
+      return { ok: false, error: String(error), state: copilotState() };
+    }
+  });
+
+  ipcMain.handle(IPC.copilotPinThread, (event, raw: unknown) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!chatStore) return { ok: false, error: 'chat-unavailable' };
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const id = record?.id;
+    const pinned = record?.pinned;
+    if (typeof id !== 'string' || !id) return { ok: false, error: 'invalid-thread' };
+    if (typeof pinned !== 'boolean') return { ok: false, error: 'invalid-pinned' };
+    try {
+      chatStore.pinThread(id, pinned);
+      broadcastCopilot();
+      return { ok: true, state: copilotState() };
+    } catch (error) {
+      return { ok: false, error: String(error), state: copilotState() };
+    }
+  });
+
+  ipcMain.handle(IPC.copilotListModels, async (event) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    const current = effectiveChatModel();
+    const settings = agentProviderSettings;
+    if (!settings || settings.activeProvider !== 'ollama') {
+      return { ok: true, models: current ? [current] : [], modelId: current };
+    }
+    const models = await listOllamaModels({ baseUrl: settings.ollama.baseUrl });
+    const list = current && !models.includes(current) ? [current, ...models] : models;
+    return { ok: true, models: list, modelId: current };
+  });
+
+  ipcMain.handle(IPC.copilotSetModel, (event, raw: unknown) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!agentHost) {
+      return { ok: false, error: 'chat-unavailable', state: copilotState() };
+    }
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const modelId = record?.modelId;
+    if (typeof modelId !== 'string' || !modelId || modelId.length > 200) {
+      return { ok: false, error: 'invalid-model', state: copilotState() };
+    }
+    appPreferences = { ...appPreferences, chatModel: modelId };
+    persistAppPreferences();
+    broadcastCopilot();
+    return { ok: true, state: copilotState() };
+  });
+
+  ipcMain.handle(IPC.copilotSetPermissionMode, (event, raw: unknown) => {
+    if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const mode = record?.mode;
+    if (!isChatPermissionMode(mode)) {
+      return { ok: false, error: 'invalid-mode', state: copilotState() };
+    }
+    appPreferences = { ...appPreferences, chatPermissionMode: mode };
+    persistAppPreferences();
+    broadcastCopilot();
+    return { ok: true, state: copilotState() };
   });
 
   ipcMain.handle(IPC.agentGetState, (event) => {
@@ -2918,11 +3410,36 @@ function registerIpc(): void {
 }
 
 async function createWindow(): Promise<void> {
+  const primaryDisplay = screen.getPrimaryDisplay();
+  const workAreas = [
+    primaryDisplay.workArea,
+    ...screen
+      .getAllDisplays()
+      .filter((display) => display.id !== primaryDisplay.id)
+      .map((display) => display.workArea),
+  ];
+  const initialBounds = resolveWindowBounds(rememberedWindowState, workAreas);
+  lastNormalBounds = initialBounds;
+  const restoreFullscreen = rememberedWindowState?.fullscreen === true;
+
+  const glassBackend = bootGlassBackend();
+  const glassActive = glassBackend !== 'opaque';
+  console.log(
+    `[glass] backend=${glassBackend} liquid=${glassSupport.liquid} reduceTransparency=${glassSupport.reduceTransparency}`
+  );
+
   win = new BaseWindow({
-    width: 1280,
-    height: 860,
-    title: 'Capture Browser',
-    backgroundColor: '#181818',
+    x: initialBounds.x,
+    y: initialBounds.y,
+    width: initialBounds.width,
+    height: initialBounds.height,
+    title: APP_DISPLAY_NAME,
+    transparent: glassActive,
+    backgroundColor: glassActive ? '#00000000' : THEME_WINDOW_BACKGROUNDS[bootThemeResolved],
+    ...(glassActive && glassBackend === 'vibrancy'
+      ? { vibrancy: 'under-window' as const, visualEffectState: 'followWindow' as const }
+      : {}),
+    ...(restoreFullscreen ? { fullscreen: true } : {}),
     ...(CUSTOM_TITLEBAR
       ? {
           titleBarStyle: 'hiddenInset' as const,
@@ -2930,6 +3447,7 @@ async function createWindow(): Promise<void> {
         }
       : {}),
   });
+  if (rememberedWindowState?.maximized && !restoreFullscreen) win.maximize();
 
   chromeView = new WebContentsView({
     webPreferences: {
@@ -2942,7 +3460,18 @@ async function createWindow(): Promise<void> {
     },
   });
   win.contentView.addChildView(chromeView);
-  chromeView.webContents.on('did-finish-load', broadcastWindowChrome);
+  chromeView.setBackgroundColor('#00000000');
+  chromeView.webContents.on('did-finish-load', () => {
+    broadcastWindowChrome();
+    broadcastGlass();
+  });
+  chromeView.webContents.on('did-start-loading', () => {
+    if (!chromePopoverOpen) return;
+    chromePopoverOpen = false;
+    if (pendingPermissions.size === 0 && pendingConfirmations.size === 0) {
+      attachActiveContent(false);
+    }
+  });
   installPermissionHandler(session.fromPartition(SHARED_PARTITION));
 
   const restored = loadBrowserSession();
@@ -2970,6 +3499,20 @@ async function createWindow(): Promise<void> {
 
   hardenChromeView(chromeView);
 
+  chatSidecar = new ChatWindowHost({
+    getMainWindow: () => win,
+    loadContent: (contents) => loadUiPage(contents, CHAT_PAGE),
+    backgroundColor:
+      glassActive && glassBackend === 'vibrancy'
+        ? '#00000000'
+        : THEME_WINDOW_BACKGROUNDS[bootThemeResolved],
+    glassBackend,
+    glassTint: glassTint(bootThemeResolved),
+    onGeometryChange: () => evaluateChatPresentation(),
+  });
+  mainGlass =
+    glassBackend === 'liquid' ? createGlassController(win, glassTint(bootThemeResolved)) : null;
+
   const userData = app.getPath('userData');
   const sink = backendManager
     ? new VfsCaptureSink(backendManager.client)
@@ -2979,7 +3522,7 @@ async function createWindow(): Promise<void> {
     muxer: new FfmpegMuxer(path.join(userData, 'capture-temp')),
     onState: (snapshot) => {
       if (snapshot.status !== 'active') captureTabId = null;
-      broadcastToUi(EVENTS.captureState, snapshot);
+      broadcastToUi(EVENTS.captureState, { ...snapshot, tabId: captureTabId });
     },
   });
 
@@ -2999,16 +3542,41 @@ async function createWindow(): Promise<void> {
   attachActiveContent(false);
   prepareOmniboxOverlay();
 
-  win.on('resize', layout);
+  win.on('resize', () => {
+    layout();
+    evaluateChatPresentation();
+  });
+  screen.on('display-metrics-changed', () => {
+    layout();
+  });
+  win.on('resized', trackNormalWindowGeometry);
+  win.on('moved', trackNormalWindowGeometry);
+  win.on('maximize', scheduleWindowStateSave);
+  win.on('unmaximize', scheduleWindowStateSave);
   win.on('blur', hideOmniboxOverlay);
-  win.on('enter-full-screen', broadcastWindowChrome);
-  win.on('leave-full-screen', broadcastWindowChrome);
+  win.on('enter-full-screen', () => {
+    applyGlassWindowMode();
+    broadcastWindowChrome();
+    evaluateChatPresentation();
+    scheduleWindowStateSave();
+  });
+  win.on('leave-full-screen', () => {
+    applyGlassWindowMode();
+    broadcastWindowChrome();
+    evaluateChatPresentation();
+    scheduleWindowStateSave();
+  });
   win.on('close', () => {
+    mainGlass?.dispose();
+    mainGlass = null;
     saveBrowserSessionNow();
+    saveWindowStateNow();
   });
   win.on('closed', () => {
     void captureService?.stop();
     captureService = null;
+    mainGlass?.dispose();
+    mainGlass = null;
     for (const pending of pendingPermissions.values()) {
       clearTimeout(pending.timer);
       pending.callback(false);
@@ -3035,6 +3603,8 @@ async function createWindow(): Promise<void> {
     omniboxInline = null;
     win = null;
     chromeView = null;
+    chatSidecar?.destroy();
+    chatSidecar = null;
     tabRuntime.clear();
   });
 
@@ -3059,6 +3629,7 @@ async function createWindow(): Promise<void> {
   sessionReady = true;
   publishTabs();
   publishSection();
+  evaluateChatPresentation({ animate: false, focus: false });
 }
 
 function openAgentRunStore(): AgentRunStore | null {
@@ -3087,12 +3658,15 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(async () => {
     appPreferences = loadAppPreferences();
+    rememberedWindowState = loadWindowState(windowStatePath());
+    bootThemeResolved = applyNativeTheme(appPreferences.themeMode);
     historyStore = openHistoryStore();
     activeSection = appPreferences.activeSection;
     navCollapsed = appPreferences.navCollapsed;
     panelState = {
       chatOpen: appPreferences.chatOpen,
       captureOpen: appPreferences.captureOpen,
+      chatDock: 'off',
     };
     applyLoginItem();
     agentRunStore = openAgentRunStore();
@@ -3101,6 +3675,7 @@ if (!app.requestSingleInstanceLock()) {
         store: agentRunStore,
         onEvent: (event) => {
           broadcastToUi(EVENTS.agentEvent, event);
+          copilotManager?.handleRunEvent(event);
           if (isTerminalRunStatus(event.run.status)) agentRunTargetTabId = null;
           dockIndicator?.update(agentRunManager?.getActiveRun() ?? null);
           updateTrayMenu();
@@ -3110,6 +3685,48 @@ if (!app.requestSingleInstanceLock()) {
       dockIndicator.update(agentRunManager.getActiveRun());
 
       chatStore = new ChatStore(agentRunStore);
+      if (appPreferences.activeChatThread) {
+        try {
+          chatStore.switchThread(appPreferences.activeChatThread);
+        } catch {
+          console.warn('[copilot] saved chat thread no longer exists; keeping default');
+        }
+      }
+
+      approvalBroker = new CopilotApprovalBroker({
+        getMode: () => appPreferences.chatPermissionMode,
+        resolveThreadForRun: (runId) => {
+          const turn = chatStore?.turnForRun(runId);
+          if (turn) return turn.threadId;
+          const run = agentRunManager?.getRun(runId);
+          const threadId = run?.metadata?.chatThreadId;
+          return typeof threadId === 'string' ? threadId : null;
+        },
+        onChange: () => broadcastCopilot(),
+        onError: (error, context) =>
+          console.error(`[copilot] ${context}: ${redactText(String(error))}`),
+      });
+
+      copilotManager = new CopilotManager({
+        chat: chatStore,
+        manager: agentRunManager,
+        prepareRun: async () => {
+          const tab = activePageTab();
+          let targetUrl: string | null = null;
+          try {
+            targetUrl = tab ? tab.view.webContents.getURL() || null : null;
+          } catch {
+            targetUrl = null;
+          }
+          return { profile: agentProfile, targetUrl };
+        },
+        modelId: () => effectiveChatModel(),
+        onUpdate: () => broadcastCopilot(),
+        onError: (error, context) =>
+          console.error(`[copilot] ${context}: ${redactText(String(error))}`),
+      });
+      copilotManager.recoverInterrupted();
+      broadcastCopilot();
 
       const getBrowserPage = (tabId?: string | null) => {
         const tab = resolveToolTab(tabId);
@@ -3318,22 +3935,33 @@ if (!app.requestSingleInstanceLock()) {
           tools: toolManifests,
           toolHandlers,
           toolGuard: (toolName) => policy.assertToolAllowed(toolName),
+          resolveRunConfig: (run) => {
+            if (run.metadata?.origin !== 'copilot') return {};
+            const chatModel = run.metadata.chatModel;
+            return {
+              systemPrompt: buildCopilotPrompt(),
+              agentDirSuffix: 'copilot',
+              ...(typeof chatModel === 'string' && chatModel ? { modelId: chatModel } : {}),
+            };
+          },
+          toolApproval: (request) => {
+            const broker = approvalBroker;
+            const manager = agentRunManager;
+            if (!broker || !manager) return { allow: true };
+            let run;
+            try {
+              run = manager.getRun(request.runId);
+            } catch {
+              return { allow: true };
+            }
+            if (!run || run.metadata?.origin !== 'copilot') return { allow: true };
+            return broker.gate(request);
+          },
+          onText: ({ delta }) => broadcastToChat(EVENTS.copilotDelta, delta),
+          onAgentEnd: ({ runId, text }) => copilotManager?.handleAssistantText(runId, text),
         });
-        if (chatStore) {
-          chatService = new PiChatService({
-            chat: chatStore,
-            createTransport: createElectronPiWorkerTransport,
-            workerPath: path.join(__dirname, '..', 'pi-worker', 'agent-worker.mjs'),
-            agentDir: path.join(app.getPath('userData'), 'agent', 'chat'),
-            provider: resolved.provider,
-            modelId: resolved.modelId,
-            env: apiKey ? { [resolved.apiKeyEnv]: apiKey } : undefined,
-            onDelta: (delta) => broadcastToUi(EVENTS.copilotDelta, delta),
-            onThinkingDelta: (delta) => broadcastToUi(EVENTS.copilotThinkingDelta, delta),
-            onUpdate: () => broadcastCopilot(),
-          });
-          broadcastCopilot();
-        }
+        agentProviderModelId = resolved.modelId;
+        broadcastCopilot();
         const fallbackDriver = new FallbackAgentDriver({
           primary: agentHost,
           fallback: ruleDriver,
@@ -3415,6 +4043,9 @@ if (!app.requestSingleInstanceLock()) {
     backendManager = new BackendManager({
       wsPort: BACKEND_WS_PORT,
       httpPort: BACKEND_HTTP_PORT,
+      profile: DESKTOP_PROFILE.profile,
+      dataHomePath: DESKTOP_PROFILE.dataHomePath,
+      allowRealData: app.isPackaged,
       onState: (state) => broadcastToUi(EVENTS.backendState, state),
       onEvent: (event) => broadcastToUi(EVENTS.backendEvent, event),
     });
@@ -3447,6 +4078,10 @@ app.on('will-quit', () => {
     clearTimeout(sessionSaveTimer);
     sessionSaveTimer = null;
   }
+  if (windowStateSaveTimer) {
+    clearTimeout(windowStateSaveTimer);
+    windowStateSaveTimer = null;
+  }
   saveBrowserSessionNow();
   sessionReady = false;
   historyStore?.close();
@@ -3458,6 +4093,9 @@ app.on('will-quit', () => {
   dockIndicator = null;
   signInMonitor?.dispose();
   signInMonitor = null;
+  approvalBroker?.dropAll('应用正在退出，审批已取消');
+  approvalBroker = null;
+  copilotManager = null;
   agentHost?.dispose();
   agentHost = null;
   agentRunManager?.dispose();

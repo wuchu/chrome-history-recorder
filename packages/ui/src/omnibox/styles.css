@@ -26,7 +26,7 @@ body.omnibox-page {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
 }
 
@@ -41,11 +41,11 @@ body.omnibox-page {
 }
 
 .omnibox-row:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--interactive-hover);
 }
 
 .omnibox-row.selected {
-  background: rgba(79, 140, 255, 0.18);
+  background: var(--selection-bg);
 }
 
 .omnibox-icon {

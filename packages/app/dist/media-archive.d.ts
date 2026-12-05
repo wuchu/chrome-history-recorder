@@ -70,6 +70,11 @@ export interface MediaArchiveDependencies {
     store: Pick<ConfigStore, 'get' | 'update'>;
     events: Pick<EventBus, 'emit'>;
     workspacePath: string;
+    /**
+     * Development confinement: when set, every archive operation uses this fixed
+     * target and a configured path outside it is ignored.
+     */
+    fixedTargetPath?: string;
     now?: () => number;
     copyFile?: (source: string, destination: string) => Promise<void>;
     pollIntervalMs?: number;
@@ -100,6 +105,7 @@ export declare class MediaArchiveWorker {
     private readonly store;
     private readonly events;
     private readonly workspacePath;
+    private readonly fixedTargetPath?;
     private readonly now;
     private readonly copyFile;
     private readonly pollIntervalMs;
@@ -117,10 +123,17 @@ export declare class MediaArchiveWorker {
     private reconciling;
     private lastRunAt?;
     private lastError?;
+    private confinementError?;
     private lastKnownEnabled;
     private readonly queueCoalescer;
     private readonly statusCoalescer;
     constructor(dependencies: MediaArchiveDependencies);
+    /**
+     * The target used for every archive operation. In development this is the
+     * fixed profile archive; otherwise it is the configured target.
+     */
+    private effectiveTarget;
+    private updateConfinement;
     /**
      * Start the runner: restore the baseline, apply a pending target change, and
      * schedule task polling plus enqueue reconciliation.

@@ -16,22 +16,26 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MessageOutlined,
+  MoreOutlined,
   PictureOutlined,
   PlusOutlined,
   ReloadOutlined,
   RobotOutlined,
+  SearchOutlined,
   SettingOutlined,
   StopOutlined,
   TagsOutlined,
   ThunderboltOutlined,
   UpOutlined,
-  VideoCameraOutlined,
   ZoomInOutlined,
   ZoomOutOutlined,
 } from '@ant-design/icons';
+import { Dropdown } from 'antd';
 import type {
   BrowserTabState,
+  CaptureStateSnapshot,
   ConfirmRequestState,
+  GlassState,
   LibraryToolbarState,
   NavigationState,
   OmniboxRect,
@@ -44,7 +48,6 @@ import type {
   WindowChromeState,
 } from '../bridge/types';
 import { useDesktopEvent } from '../bridge/hooks';
-import { ChatPanel } from '../chat/ChatPanel';
 import { shouldApplyInlineCompletion, shouldKeepAddressDraft } from './omnibox-state';
 import { elideUrl } from './url-display';
 
@@ -105,7 +108,11 @@ function formatSize(bytes: number): string {
 export function Shell() {
   const [nav, setNav] = useState<NavigationState | null>(null);
   const [tabs, setTabs] = useState<TabsState>({ tabs: [], activeTabId: null });
-  const [panels, setPanels] = useState<PanelState>({ chatOpen: true, captureOpen: false });
+  const [panels, setPanels] = useState<PanelState>({
+    chatOpen: true,
+    captureOpen: false,
+    chatDock: 'off',
+  });
   const [section, setSection] = useState<SectionState>(INITIAL_SECTION);
   const [libraryToolbar, setLibraryToolbar] = useState<LibraryToolbarState | null>(null);
   const [zoom, setZoom] = useState<ZoomState | null>(null);
@@ -113,12 +120,22 @@ export function Shell() {
     fullscreen: false,
     customTitlebar: true,
   });
+  const [glass, setGlass] = useState<GlassState>({
+    active: false,
+    backend: 'opaque',
+    reason: '',
+    fullscreen: false,
+  });
   const [shellError, setShellError] = useState('');
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findCount, setFindCount] = useState('');
   const [permission, setPermission] = useState<PermissionRequestState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequestState | null>(null);
+  const [dataProfile, setDataProfile] = useState<string | null>(null);
+  const [capture, setCapture] = useState<CaptureStateSnapshot | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsOpenRef = useRef(false);
 
   const [address, setAddress] = useState('');
   const [addressFocused, setAddressFocused] = useState(false);
@@ -152,6 +169,7 @@ export function Shell() {
     setPanels((current) => ({
       chatOpen: state.chatOpen !== undefined ? state.chatOpen : current.chatOpen,
       captureOpen: state.captureOpen !== undefined ? state.captureOpen : current.captureOpen,
+      chatDock: state.chatDock ?? current.chatDock,
     }));
   }, []);
 
@@ -169,13 +187,31 @@ export function Shell() {
   }, [section]);
 
   useEffect(() => {
-    document.body.classList.toggle('chat-open', panels.chatOpen);
-  }, [panels.chatOpen]);
+    document.body.classList.toggle('chat-docked', panels.chatDock === 'docked');
+  }, [panels.chatDock]);
 
   useEffect(() => {
     document.body.classList.toggle('window-fullscreen', chrome.fullscreen);
     document.body.classList.toggle('custom-titlebar', chrome.customTitlebar);
   }, [chrome]);
+
+  useEffect(() => {
+    document.body.classList.toggle('window-glass', glass.active);
+    document.body.classList.toggle('glass-liquid', glass.active && glass.backend === 'liquid');
+  }, [glass]);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .getGlass()
+      .then((state) => {
+        if (active && state) setGlass(state);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useDesktopEvent(api.onState, setNav);
   useDesktopEvent(api.onTabs, setTabs);
@@ -203,9 +239,29 @@ export function Shell() {
     setFindCount(result.matches ? `${result.activeMatchOrdinal}/${result.matches}` : '0/0');
   });
   useDesktopEvent(api.onZoom, setZoom);
+  useDesktopEvent(api.onCaptureState, setCapture);
   useDesktopEvent(api.onWindowChrome, (state) => {
     if (state) setChrome(state);
   });
+  useDesktopEvent(api.onGlass, (state) => {
+    if (state) setGlass(state);
+  });
+  useDesktopEvent(api.onBackendState, (state) => {
+    if (state?.profile) setDataProfile(state.profile);
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .backendGetInfo()
+      .then((info) => {
+        if (!cancelled && info?.profile) setDataProfile(info.profile);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -250,6 +306,12 @@ export function Shell() {
       .zoomGet()
       .then((result) => {
         if (active && result?.zoom) setZoom(result.zoom);
+      })
+      .catch(() => undefined);
+    api
+      .captureGetState()
+      .then((state) => {
+        if (active) setCapture(state);
       })
       .catch(() => undefined);
     return () => {
@@ -432,6 +494,35 @@ export function Shell() {
     [applyPanelState, panels.chatOpen, panels.captureOpen]
   );
 
+  const setChromePopover = useCallback(
+    async (open: boolean) => {
+      toolsOpenRef.current = open;
+      setToolsOpen(open);
+      try {
+        const result = await api.setChromePopover(open);
+        if (open && !result?.ok) {
+          toolsOpenRef.current = false;
+          setToolsOpen(false);
+        }
+      } catch (err) {
+        if (open) {
+          toolsOpenRef.current = false;
+          setToolsOpen(false);
+        }
+        showError(errorText(err));
+      }
+    },
+    [showError]
+  );
+
+  function onToolsOpenChange(open: boolean): void {
+    if (open === toolsOpenRef.current) return;
+    void setChromePopover(open);
+  }
+
+  const capturingActiveTab =
+    capture?.status === 'active' && capture.tabId !== null && capture.tabId === tabs.activeTabId;
+
   const respond = useCallback(
     async (allowed: boolean) => {
       const request = confirm ?? permission;
@@ -578,6 +669,7 @@ export function Shell() {
   }
 
   function onAddressFocus(): void {
+    if (toolsOpenRef.current) void setChromePopover(false);
     if (omniboxBlurTimer.current) {
       clearTimeout(omniboxBlurTimer.current);
       omniboxBlurTimer.current = null;
@@ -902,6 +994,11 @@ export function Shell() {
         ) : (
           <div id="titleband-title">
             <h1 id="section-title">{sectionTitleFor(section.activeSection)}</h1>
+            {dataProfile && dataProfile !== 'production' && (
+              <span className={`profile-badge profile-${dataProfile}`} title="当前数据 profile">
+                {dataProfile.toUpperCase()}
+              </span>
+            )}
           </div>
         )}
         {section.activeSection === 'library' && libraryToolbar?.ready && (
@@ -946,6 +1043,7 @@ export function Shell() {
             type="button"
             title="显示/收起 Chat"
             aria-label="显示或收起 Chat"
+            aria-pressed={panels.chatOpen}
             className={panels.chatOpen ? 'active' : undefined}
             onClick={() => void togglePanel('chat')}
           >
@@ -1100,40 +1198,82 @@ export function Shell() {
               </button>
             </div>
           )}
-          <button id="go" onClick={() => void submitAddress()}>
-            打开
-          </button>
-          <button id="zoom-out" title="缩小" aria-label="缩小" onClick={() => changeZoom(-0.5)}>
-            <ZoomOutOutlined aria-hidden="true" />
-          </button>
-          <button id="zoom-reset" title="重置缩放" onClick={resetZoom}>
-            {zoom ? `${zoom.percent}%` : '100%'}
-          </button>
-          <button id="zoom-in" title="放大" aria-label="放大" onClick={() => changeZoom(0.5)}>
-            <ZoomInOutlined aria-hidden="true" />
-          </button>
           <div className="panel-toggles">
             <button
               id="toggle-capture"
               type="button"
-              title="显示/收起捕获面板"
+              title={capturingActiveTab ? '正在捕获 · 显示/收起捕获面板' : '显示/收起捕获面板'}
               aria-label="显示或收起捕获面板"
-              className={panels.captureOpen ? 'active' : undefined}
+              aria-pressed={panels.captureOpen}
+              className={
+                [panels.captureOpen ? 'active' : '', capturingActiveTab ? 'capturing' : '']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               onClick={() => void togglePanel('capture')}
             >
-              <VideoCameraOutlined aria-hidden="true" />
+              <span className="capture-dot" aria-hidden="true" />
             </button>
           </div>
+          <Dropdown
+            trigger={['click']}
+            placement="bottomRight"
+            open={toolsOpen}
+            onOpenChange={onToolsOpenChange}
+            menu={{
+              items: [
+                {
+                  key: 'find',
+                  icon: <SearchOutlined aria-hidden="true" />,
+                  label: (
+                    <span className="menu-item-label">
+                      页内查找<span className="menu-shortcut">⌘F</span>
+                    </span>
+                  ),
+                },
+                { type: 'divider' },
+                {
+                  key: 'zoom-out',
+                  icon: <ZoomOutOutlined aria-hidden="true" />,
+                  label: (
+                    <span className="menu-item-label">
+                      缩小<span className="menu-shortcut">⌘−</span>
+                    </span>
+                  ),
+                },
+                {
+                  key: 'zoom-reset',
+                  label: (
+                    <span className="menu-item-label">
+                      重置缩放 ({zoom ? zoom.percent : 100}%)
+                      <span className="menu-shortcut">⌘0</span>
+                    </span>
+                  ),
+                },
+                {
+                  key: 'zoom-in',
+                  icon: <ZoomInOutlined aria-hidden="true" />,
+                  label: (
+                    <span className="menu-item-label">
+                      放大<span className="menu-shortcut">⌘+</span>
+                    </span>
+                  ),
+                },
+              ],
+              onClick: ({ key }) => {
+                if (key === 'find') openFindBar();
+                else if (key === 'zoom-out') changeZoom(-0.5);
+                else if (key === 'zoom-reset') resetZoom();
+                else if (key === 'zoom-in') changeZoom(0.5);
+              },
+            }}
+          >
+            <button id="more" type="button" title="更多工具" aria-label="更多工具">
+              <MoreOutlined aria-hidden="true" />
+            </button>
+          </Dropdown>
         </div>
       </header>
-
-      <aside id="sidebar">
-        <section id="copilot">
-          <div id="copilot-root" data-testid="copilot-root">
-            <ChatPanel />
-          </div>
-        </section>
-      </aside>
 
       <p
         id="error"

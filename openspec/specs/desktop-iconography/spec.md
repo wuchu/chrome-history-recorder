@@ -3,9 +3,7 @@
 ## Purpose
 
 Defines a consistent Ant Design icon language for the desktop UI, replacing emoji and Unicode glyph substitutes in navigation and action controls while preserving layout dimensions, theme-driven colors, accessibility, and non-icon emoji content.
-
 ## Requirements
-
 ### Requirement: Desktop navigation uses Ant Design icons
 
 The desktop UI SHALL render navigation affordances with `@ant-design/icons` components instead of emoji or Unicode glyph substitutes.
@@ -32,9 +30,10 @@ The desktop UI SHALL replace existing emoji or Unicode glyphs in action buttons 
 - **WHEN** the Home toolbar renders
 - **THEN** back and forward SHALL use `ArrowLeftOutlined` and `ArrowRightOutlined`
 - **AND** reload and stop SHALL use `ReloadOutlined` and `StopOutlined` according to loading state
+- **AND** the tools menu trigger SHALL use `MoreOutlined`
 - **AND** find previous, next, and close SHALL use `UpOutlined`, `DownOutlined`, and `CloseOutlined`
-- **AND** zoom out and zoom in SHALL use `ZoomOutOutlined` and `ZoomInOutlined`
-- **AND** the capture toggle SHALL use `VideoCameraOutlined`
+- **AND** the tools menu SHALL use `SearchOutlined` for 页内查找, `ZoomOutOutlined` and `ZoomInOutlined` for 缩小 and 放大, and SHALL keep the 重置缩放 label with the current percentage as text
+- **AND** the capture toggle SHALL render the red capture-status dot instead of an icon
 - **AND** the global chat toggle SHALL use `MessageOutlined`
 
 #### Scenario: Media action icons
@@ -81,3 +80,29 @@ Emoji used as user-visible content or data SHALL NOT be converted to icons as pa
 - **WHEN** tag labels, the pinned marker, or media-search suggestion prefixes render
 - **THEN** their existing emoji SHALL be preserved
 - **AND** placeholder hints and the zoom reset percentage SHALL remain text
+
+### Requirement: Borderless toolbar icon buttons share a hover highlight
+
+The Home toolbar SHALL render back, forward, reload/stop, the tools trigger (更多), and the capture toggle as borderless icon buttons with no resting border and no resting fill. Hovering an enabled one SHALL apply a rounded highlight background that is visibly stronger than the app's default subtle hover tint, and its icon SHALL switch to the primary foreground color. Disabled controls SHALL stay flat.
+
+#### Scenario: Rest state
+
+- **WHEN** the Home toolbar renders
+- **THEN** back, forward, reload/stop, 更多, and the capture toggle SHALL show no border and no resting fill
+- **AND** their icons SHALL use the muted foreground color
+- **AND** the capture dot SHALL remain red
+- **AND** hit areas and the trailing control order SHALL be unchanged
+
+#### Scenario: Hover feedback
+
+- **WHEN** the pointer hovers an enabled back, forward, reload/stop, 更多, or capture control
+- **THEN** the control SHALL show a rounded highlight background
+- **AND** its icon SHALL switch to the primary foreground color
+- **AND** the capture dot SHALL keep its red color and capture-state indication
+
+#### Scenario: Disabled navigation controls
+
+- **WHEN** back or forward is disabled
+- **THEN** the control SHALL show no border, no fill, and no hover highlight
+- **AND** its icon SHALL use the disabled foreground color
+

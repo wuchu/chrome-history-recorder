@@ -135,10 +135,14 @@ class VFSHTTPServer {
     maxUploadSize;
     assembly;
     ownsAssembly;
+    profile;
+    websocketPort;
     constructor(api, config) {
         this.api = api;
         this.port = config.port;
         this.maxUploadSize = config.maxUploadSize ?? exports.DEFAULT_MAX_UPLOAD_SIZE;
+        this.profile = config.profile ?? null;
+        this.websocketPort = config.websocketPort ?? 8765;
         this.ownsAssembly = !config.assembly;
         this.assembly =
             config.assembly ??
@@ -179,7 +183,7 @@ class VFSHTTPServer {
             res.setHeader('Vary', 'Origin');
         }
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Source-Url, X-Captured-At, X-Assembly-Token');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Source-Url, X-Captured-At, X-Assembly-Token, X-BMR-Profile');
         res.setHeader('Access-Control-Allow-Private-Network', 'true');
         // Handle OPTIONS request for CORS preflight
         if (req.method === 'OPTIONS') {
@@ -233,7 +237,9 @@ class VFSHTTPServer {
         const info = {
             name: 'VFS Service',
             version: '1.0.0',
-            websocketPort: 8765,
+            profile: this.profile,
+            workspacePath: this.api.getWorkspaceConfig().path,
+            websocketPort: this.websocketPort,
             httpPort: this.port,
             endpoints: [
                 '/files/:hash - Download file',
@@ -257,7 +263,12 @@ class VFSHTTPServer {
     handleHealth(res) {
         res.setHeader('Content-Type', 'application/json');
         res.writeHead(200);
-        res.end(JSON.stringify({ status: 'ok', version: '1.0.0' }));
+        res.end(JSON.stringify({
+            status: 'ok',
+            version: '1.0.0',
+            profile: this.profile,
+            workspacePath: this.api.getWorkspaceConfig().path,
+        }));
     }
     /**
      * Handle stats endpoint
@@ -273,6 +284,16 @@ class VFSHTTPServer {
      * Handle `POST /upload`.
      */
     async handleUpload(req, res) {
+        if (this.profile) {
+            const requested = this.getHeaderValue(req.headers['x-bmr-profile'])?.trim() ?? '';
+            if (requested !== this.profile) {
+                this.handleError(res, requested
+                    ? `Profile mismatch: upload declared "${requested}" but this backend serves "${this.profile}"`
+                    : `Profile required: POST /upload must include X-BMR-Profile: ${this.profile}`, 403);
+                req.resume();
+                return;
+            }
+        }
         const rawMimeType = this.getHeaderValue(req.headers['content-type']) ?? '';
         const mimeType = rawMimeType.split(';', 1)[0].trim().toLowerCase();
         if (!mimeType) {

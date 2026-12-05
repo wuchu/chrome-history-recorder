@@ -1,4 +1,19 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig } from 'wxt';
+
+/**
+ * Build profile. `BMR_PROFILE=development` produces a build that talks to the
+ * development backend (9765/9766) and namespaces its storage; anything else is
+ * treated as production.
+ */
+const RAW_PROFILE = process.env.BMR_PROFILE?.trim();
+const BUILD_PROFILE =
+  RAW_PROFILE === 'development' || RAW_PROFILE === 'test' ? RAW_PROFILE : 'production';
+
+/** Development Chromium profile lives inside the development data subtree. */
+const DATA_HOME = process.env.BMR_HOME?.trim() || join(homedir(), '.capture-browser');
+const DEV_EXTENSION_PROFILE = join(DATA_HOME, 'development', 'extension-profile');
 
 // Fixed public key for consistent Extension ID in development
 // This ensures the Extension ID stays the same across reloads
@@ -9,10 +24,22 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   srcDir: 'src',
   outDir: '.wxt',
+  vite: () => ({
+    define: {
+      __BMR_PROFILE__: JSON.stringify(BUILD_PROFILE),
+    },
+  }),
   manifest: {
     name: 'Media Recorder',
     description: 'Capture images and videos from web pages using a Chrome Side Panel',
     version: '0.4.0',
+    icons: {
+      16: 'icon/16.png',
+      32: 'icon/32.png',
+      48: 'icon/48.png',
+      96: 'icon/96.png',
+      128: 'icon/128.png',
+    },
     permissions: [
       'activeTab',
       'storage',
@@ -31,6 +58,13 @@ export default defineConfig({
     ],
     action: {
       default_title: 'Media Recorder',
+      default_icon: {
+        16: 'icon/16.png',
+        32: 'icon/32.png',
+        48: 'icon/48.png',
+        96: 'icon/96.png',
+        128: 'icon/128.png',
+      },
     },
     side_panel: {
       default_path: 'sidepanel.html',
@@ -48,9 +82,11 @@ export default defineConfig({
       }
     : {
         chromiumArgs: ['https://www.baidu.com'],
-        ...(process.env.CHROME_PROFILE_PATH && {
-          chromiumProfile: process.env.CHROME_PROFILE_PATH,
-          keepProfileChanges: true,
-        }),
+        // Development builds default to an isolated Chromium profile inside the
+        // development data subtree; CHROME_PROFILE_PATH still overrides it.
+        chromiumProfile:
+          process.env.CHROME_PROFILE_PATH ||
+          (BUILD_PROFILE === 'development' ? DEV_EXTENSION_PROFILE : undefined),
+        keepProfileChanges: true,
       },
 });

@@ -3,9 +3,7 @@
 ## Purpose
 
 Defines the desktop console implemented entirely in the `ui` workspace package — its section composition, typed desktop bridge data access, live backend updates, theme modes, and media actions — without relying on the Chrome extension's Options bundle.
-
 ## Requirements
-
 ### Requirement: Desktop-owned console source
 
 The desktop console SHALL be implemented entirely in the `ui` workspace package. The desktop host SHALL load only HTML and assets emitted by the `ui` build for console sections, and SHALL NOT load the Chrome extension's built Options bundle. The `ui` package SHALL NOT import code from the `extension` package, and the `extension` package SHALL NOT import code from the `ui` package.
@@ -108,27 +106,34 @@ Console sections SHALL keep their displayed state current by subscribing to desk
 
 ### Requirement: Console theme modes
 
-The desktop console SHALL support `auto`, `light`, and `dark` theme modes, persisted locally and shared across all console sections.
+The desktop console SHALL support `system`, `light`, and `dark` theme modes, persisted locally and shared across all desktop surfaces.
 
 #### Scenario: Persist the selected mode
 - **WHEN** the user selects a theme mode in 设置
-- **THEN** the mode SHALL be stored under one console theme key in `localStorage`
+- **THEN** the mode SHALL be stored under one desktop theme key in `localStorage`
 - **AND** 媒体库, 标签, 任务, and 设置 SHALL apply the same mode
+- **AND** 设置 SHALL offer 跟随系统, 亮色, and 暗色
 
-#### Scenario: Follow the system in auto mode
-- **WHEN** the saved mode is `auto`
+#### Scenario: Migrate the legacy mode
+- **WHEN** the stored mode is the legacy `auto` value
+- **THEN** the console SHALL resolve and display it as `system`
+- **AND** a subsequent change SHALL persist the new mode value
+
+#### Scenario: Follow the system in system mode
+- **WHEN** the saved mode is `system`
 - **THEN** each console section SHALL follow `prefers-color-scheme`
 - **AND** it SHALL update immediately when the system theme changes
 
 #### Scenario: Apply theme to Ant Design and page styles
 - **WHEN** a console section renders in light or dark mode
-- **THEN** it SHALL pass the matching Ant Design algorithm to `ConfigProvider`
-- **AND** it SHALL set a matching `data-theme` value on the document so the console CSS variables resolve
+- **THEN** it SHALL receive the matching Ant Design algorithm and palette from the shared desktop theme provider
+- **AND** it SHALL set a matching `data-theme` value and `color-scheme` on the document
+- **AND** its CSS SHALL resolve from the shared semantic variables rather than a console-private palette
 
-#### Scenario: Home shell remains dark
-- **WHEN** the console is in light mode
-- **THEN** the Home shell SHALL keep the existing dark desktop theme
-- **AND** the console SHALL NOT restyle browser chrome in this change
+#### Scenario: All desktop surfaces share the mode
+- **WHEN** the console is in light or dark mode
+- **THEN** the Home shell, capture panel, omnibox overlay, and chat SHALL apply the same resolved mode
+- **AND** the console SHALL NOT assume a fixed dark chrome
 
 ### Requirement: Console media actions
 
@@ -147,3 +152,4 @@ The console media library SHALL perform media management through the typed deskt
 #### Scenario: Requeue AI work
 - **WHEN** the user requeues classification or renaming for an item or a selection
 - **THEN** the library SHALL call the corresponding backend scheduler RPC method
+

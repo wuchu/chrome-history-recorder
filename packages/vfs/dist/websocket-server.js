@@ -5,10 +5,12 @@
  * Provides WebSocket endpoint for API calls and real-time events.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.VFSSWebSocketServer = void 0;
+exports.VFSSWebSocketServer = exports.PROFILE_MISMATCH_CLOSE_CODE = void 0;
 exports.createWebSocketServer = createWebSocketServer;
 const ws_1 = require("ws");
 const dispatcher_1 = require("./dispatcher");
+/** Close code used when the client profile does not match the server profile. */
+exports.PROFILE_MISMATCH_CLOSE_CODE = 4403;
 /**
  * WebSocket Server class
  */
@@ -20,11 +22,13 @@ class VFSSWebSocketServer {
     heartbeatInterval = null;
     port;
     workspacePath;
+    profile;
     constructor(api, workspacePath, config, external) {
         this.api = api;
         this.dispatcher = (0, dispatcher_1.createDispatcher)(api, external);
         this.port = config.port;
         this.workspacePath = workspacePath;
+        this.profile = config.profile ?? null;
         // Create WebSocket server
         this.server = new ws_1.WebSocketServer({
             port: config.port,
@@ -37,8 +41,8 @@ class VFSSWebSocketServer {
      * Setup WebSocket server handlers
      */
     setupServer() {
-        this.server.on('connection', (ws) => {
-            this.handleConnection(ws);
+        this.server.on('connection', (ws, req) => {
+            this.handleConnection(ws, req);
         });
         this.server.on('error', (error) => {
             console.error(`WebSocket Server error: ${error.message}`);
@@ -46,14 +50,42 @@ class VFSSWebSocketServer {
         console.error(`WebSocket Server listening on port ${this.port}`);
     }
     /**
+     * Verify the client-declared profile before the connection joins the client
+     * set, sends a confirmation, or dispatches any RPC.
+     */
+    admitConnection(ws, req) {
+        if (!this.profile)
+            return true;
+        let requested = null;
+        try {
+            requested = new URL(req.url ?? '/', 'ws://localhost').searchParams.get('profile');
+        }
+        catch {
+            requested = null;
+        }
+        if (requested === this.profile)
+            return true;
+        const reason = requested
+            ? `Profile mismatch: client requested "${requested}" but this backend serves "${this.profile}"`
+            : `Profile required: this backend serves "${this.profile}"; connect with ?profile=${this.profile}`;
+        console.error(`WebSocket connection refused (${reason})`);
+        ws.close(exports.PROFILE_MISMATCH_CLOSE_CODE, reason);
+        return false;
+    }
+    /**
      * Handle new WebSocket connection
      */
-    handleConnection(ws) {
+    handleConnection(ws, req) {
+        if (!this.admitConnection(ws, req)) {
+            return;
+        }
         this.clients.add(ws);
         ws.pingReceived = true; // Initialize as true
         // Send connection confirmation
         this.sendMessage(ws, {
             type: 'connected',
+            profile: this.profile,
+            workspacePath: this.workspacePath,
             timestamp: new Date().toISOString(),
         });
         // Broadcast VFS connected event
@@ -62,6 +94,7 @@ class VFSSWebSocketServer {
             event: 'vfs:connected',
             data: {
                 version: '1.0.0',
+                profile: this.profile,
                 workspacePath: this.workspacePath,
             },
             timestamp: new Date().toISOString(),
@@ -251,6 +284,16 @@ class VFSSWebSocketServer {
         // Close server
         this.server.close();
         console.error('WebSocket Server closed');
+    }
+    /**
+     * Get the bound port (useful when listening on port 0).
+     */
+    getPort() {
+        const address = this.server.address();
+        if (address && typeof address === 'object') {
+            return address.port;
+        }
+        return this.port;
     }
     /**
      * Get connected clients count

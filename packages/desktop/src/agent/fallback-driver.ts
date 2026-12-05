@@ -25,10 +25,12 @@ export class FallbackAgentDriver implements AgentRunDriver {
   }
 
   async start(run: AgentRun): Promise<void> {
+    const chatOnly = run.metadata?.origin === 'copilot';
     try {
       await this.primary.start(run);
       this.active.set(run.id, this.primary);
     } catch (error) {
+      if (chatOnly) throw error;
       try {
         this.onFallback?.(error, run);
       } catch {
@@ -48,7 +50,7 @@ export class FallbackAgentDriver implements AgentRunDriver {
     try {
       await driver.resume(run);
     } catch (error) {
-      if (driver !== this.primary) throw error;
+      if (driver !== this.primary || run.metadata?.origin === 'copilot') throw error;
       try {
         this.onFallback?.(error, run);
       } catch {

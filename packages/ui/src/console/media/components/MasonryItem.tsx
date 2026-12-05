@@ -158,9 +158,9 @@ const MasonryItem = memo(function MasonryItem({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: selected ? '#1677ff' : 'rgba(255,255,255,0.9)',
-              color: selected ? '#fff' : '#555',
-              border: '1px solid #1677ff',
+              background: selected ? 'var(--link)' : 'rgba(255, 255, 255, 0.9)',
+              color: selected ? 'var(--text-on-primary)' : '#555',
+              border: '1px solid var(--link)',
               fontSize: 14,
             }}
           >

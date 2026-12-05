@@ -1,30 +1,40 @@
 /**
  * Workspace path resolution and launcher configuration.
  *
- * The workspace path must be known before the workspace is opened, so it
- * cannot live in `workspace/config.json`. This module owns the user-level
- * launcher configuration and the validation rules shared by the save RPC and
- * the startup path.
+ * The profile is resolved once by the app entry. Every path below is derived
+ * from that profile: the launcher file lives at
+ * `<data-home>/<profile>/launcher.json`, the default workspace at
+ * `<data-home>/<profile>/workspace`, and every resolved workspace must pass
+ * the profile admission rules before it is opened.
  */
-import { type WorkspaceSource } from 'vfs';
+import { type DataProfile, type WorkspaceSource } from 'vfs';
 export type AppWorkspaceSource = WorkspaceSource | 'config';
 export interface LauncherConfig {
     version: number;
     workspacePath: string;
+    profile: DataProfile;
 }
 export interface WorkspaceResolution {
     workspacePath: string;
     defaultPath: string;
     source: AppWorkspaceSource;
     launcherConfigPath: string;
+    profile: DataProfile;
+    dataHomePath: string;
 }
 export interface WorkspaceInfo {
     path: string;
     defaultPath: string;
     source: AppWorkspaceSource;
+    profile: DataProfile;
+    dataHomePath: string;
+    /** Profile recorded in the workspace marker, or null when unmarked. */
+    markerProfile: DataProfile | null;
+    /** Populated when the marker exists but cannot be read. */
+    markerError?: string;
     pendingPath?: string;
 }
-export type WorkspaceErrorCode = 'invalid-path' | 'forbidden-path' | 'parent-missing' | 'not-writable' | 'not-a-directory' | 'not-a-workspace' | 'volume-missing' | 'override-active';
+export type WorkspaceErrorCode = 'invalid-path' | 'forbidden-path' | 'parent-missing' | 'not-writable' | 'not-a-directory' | 'not-a-workspace' | 'volume-missing' | 'override-active' | 'profile-mismatch' | 'profile-containment' | 'missing-data-home';
 export declare class WorkspaceConfigError extends Error {
     readonly code: WorkspaceErrorCode;
     constructor(code: WorkspaceErrorCode, messageText: string);
@@ -32,6 +42,9 @@ export declare class WorkspaceConfigError extends Error {
 export interface WorkspaceOptions {
     env?: NodeJS.ProcessEnv;
     platform?: NodeJS.Platform;
+    homedir?: string;
+    profile?: DataProfile;
+    dataHome?: string;
     launcherConfigPath?: string;
 }
 export interface ValidateWorkspaceOptions extends WorkspaceOptions {
@@ -41,21 +54,22 @@ export interface WorkspaceUpdateResult {
     pendingPath: string;
 }
 /**
- * Resolve the platform-specific launcher configuration path.
+ * Resolve the profile-scoped launcher configuration path on every platform.
  */
 export declare function getLauncherConfigPath(options?: WorkspaceOptions): string;
 /**
- * Read the launcher configuration. Missing, malformed, or unreadable files
- * are treated as "not configured" so startup is never blocked by this file.
+ * Read the launcher configuration. Missing, malformed, unreadable, or
+ * profile-mismatched files are treated as "not configured". Legacy platform
+ * launcher files are never read.
  */
-export declare function readLauncherConfig(configPath?: string): LauncherConfig | null;
+export declare function readLauncherConfig(configPath?: string, expectedProfile?: DataProfile): LauncherConfig | null;
 /**
- * Atomically persist the launcher configuration.
+ * Atomically persist the launcher configuration with owner-only permissions.
  */
-export declare function writeLauncherConfig(workspacePath: string, configPath?: string): void;
+export declare function writeLauncherConfig(workspacePath: string, profile: DataProfile, configPath?: string): void;
 /**
- * Resolve the workspace path using CLI, environment, launcher configuration,
- * then the default path.
+ * Resolve the workspace path using CLI, environment, the profile launcher
+ * configuration, then the profile default.
  */
 export declare function resolveWorkspace(argv: string[], options?: WorkspaceOptions): WorkspaceResolution;
 /**

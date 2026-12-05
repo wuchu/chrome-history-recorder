@@ -14,6 +14,7 @@ export type ChatTurnStatus =
 export interface ChatThread {
   id: string;
   title: string;
+  pinned: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -59,6 +60,7 @@ export interface ChatTurnView extends ChatTurn {
 
 export interface ChatSnapshot {
   thread: ChatThread;
+  threads: ChatThread[];
   messages: ChatMessage[];
   turns: ChatTurnView[];
   activeTurnId: string | null;

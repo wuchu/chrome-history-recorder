@@ -7,8 +7,13 @@ import {
   type AgentPanelState,
   type AgentProviderStatus,
   type AppPreferences,
+  type ChatPermissionMode,
+  type ChatApprovalDecision,
   type CopilotAction,
+  type CopilotModelsResult,
   type CopilotState,
+  type CopilotThreadActionResult,
+  type CopilotThreadsResult,
   type ConfirmRequestState,
   type IpcResult,
   type PanelState,
@@ -21,11 +26,13 @@ import {
   type BackendRequestResult,
   type BackendState,
   type FindResultState,
+  type GlassState,
   type LibraryToolbarCommand,
   type LibraryToolbarState,
   type PermissionRequestState,
+  type ThemeStateInput,
   type ZoomState,
-  type CaptureSessionSnapshot,
+  type CaptureStateSnapshot,
   type MediaCandidate,
   type NavigationState,
   type OmniboxAcceptInput,
@@ -62,7 +69,7 @@ export const api = {
   captureSetVideoMode: (mode: string) => ipcRenderer.invoke(IPC.captureSetVideoMode, mode),
   captureSetGapFill: (enabled: boolean) => ipcRenderer.invoke(IPC.captureSetGapFill, enabled),
   captureGetState: () =>
-    ipcRenderer.invoke(IPC.captureGetState) as Promise<CaptureSessionSnapshot | null>,
+    ipcRenderer.invoke(IPC.captureGetState) as Promise<CaptureStateSnapshot | null>,
   captureScan: () => ipcRenderer.invoke(IPC.captureScan),
   captureSaveCandidates: (candidates: MediaCandidate[]) =>
     ipcRenderer.invoke(IPC.captureSaveCandidates, candidates),
@@ -108,6 +115,12 @@ export const api = {
       error?: string;
     }>,
   appGetPreferences: () => ipcRenderer.invoke(IPC.appGetPreferences) as Promise<AppPreferences>,
+  setTheme: (input: ThemeStateInput) =>
+    ipcRenderer.invoke(IPC.appSetTheme, input) as Promise<{
+      ok: boolean;
+      resolved?: 'light' | 'dark';
+      error?: string;
+    }>,
   appSetLaunchAtLogin: (enabled: boolean) =>
     ipcRenderer.invoke(IPC.appSetLaunchAtLogin, { enabled }) as Promise<{
       ok: boolean;
@@ -121,6 +134,14 @@ export const api = {
       preferences?: AppPreferences;
       error?: string;
     }>,
+  appGetPanelState: () =>
+    ipcRenderer.invoke(IPC.appGetPanelState) as Promise<{
+      ok: boolean;
+      error?: string;
+      panels?: PanelState;
+    }>,
+  setChromePopover: (open: boolean) =>
+    ipcRenderer.invoke(IPC.chromePopover, open) as Promise<IpcResult>,
   sectionGetState: () => ipcRenderer.invoke(IPC.sectionGetState) as Promise<SectionState>,
   sectionActivate: (section: SectionId) =>
     ipcRenderer.invoke(IPC.sectionActivate, { section }) as Promise<SectionActionResult>,
@@ -162,6 +183,31 @@ export const api = {
       state?: CopilotState;
       error?: string;
     }>,
+  copilotThreads: () => ipcRenderer.invoke(IPC.copilotThreads) as Promise<CopilotThreadsResult>,
+  copilotCreateThread: () =>
+    ipcRenderer.invoke(IPC.copilotCreateThread) as Promise<CopilotThreadActionResult>,
+  copilotSwitchThread: (id: string) =>
+    ipcRenderer.invoke(IPC.copilotSwitchThread, { id }) as Promise<CopilotThreadActionResult>,
+  copilotRenameThread: (id: string, title: string) =>
+    ipcRenderer.invoke(IPC.copilotRenameThread, {
+      id,
+      title,
+    }) as Promise<CopilotThreadActionResult>,
+  copilotPinThread: (id: string, pinned: boolean) =>
+    ipcRenderer.invoke(IPC.copilotPinThread, { id, pinned }) as Promise<CopilotThreadActionResult>,
+  copilotListModels: () =>
+    ipcRenderer.invoke(IPC.copilotListModels) as Promise<CopilotModelsResult>,
+  copilotSetModel: (modelId: string) =>
+    ipcRenderer.invoke(IPC.copilotSetModel, { modelId }) as Promise<CopilotThreadActionResult>,
+  copilotSetPermissionMode: (mode: ChatPermissionMode) =>
+    ipcRenderer.invoke(IPC.copilotSetPermissionMode, {
+      mode,
+    }) as Promise<CopilotThreadActionResult>,
+  copilotResolveApproval: (id: string, decision: ChatApprovalDecision) =>
+    ipcRenderer.invoke(IPC.copilotResolveApproval, {
+      id,
+      decision,
+    }) as Promise<CopilotThreadActionResult>,
   confirmRespond: (id: string, allowed: boolean) =>
     ipcRenderer.invoke(IPC.confirmRespond, { id, allowed }) as Promise<{
       ok: boolean;
@@ -196,8 +242,8 @@ export const api = {
     ipcRenderer.on(EVENTS.focusAddressBar, listener);
     return () => ipcRenderer.removeListener(EVENTS.focusAddressBar, listener);
   },
-  onCaptureState: (callback: (state: CaptureSessionSnapshot) => void) => {
-    const listener = (_event: unknown, state: CaptureSessionSnapshot) => callback(state);
+  onCaptureState: (callback: (state: CaptureStateSnapshot) => void) => {
+    const listener = (_event: unknown, state: CaptureStateSnapshot) => callback(state);
     ipcRenderer.on(EVENTS.captureState, listener);
     return () => ipcRenderer.removeListener(EVENTS.captureState, listener);
   },
@@ -266,6 +312,12 @@ export const api = {
     const listener = (_event: unknown, state: WindowChromeState) => callback(state);
     ipcRenderer.on(EVENTS.windowChrome, listener);
     return () => ipcRenderer.removeListener(EVENTS.windowChrome, listener);
+  },
+  getGlass: () => ipcRenderer.invoke(IPC.windowGetGlass) as Promise<GlassState>,
+  onGlass: (callback: (state: GlassState) => void) => {
+    const listener = (_event: unknown, state: GlassState) => callback(state);
+    ipcRenderer.on(EVENTS.glass, listener);
+    return () => ipcRenderer.removeListener(EVENTS.glass, listener);
   },
   onOmniboxResults: (callback: (results: OmniboxResults) => void) => {
     const listener = (_event: unknown, results: OmniboxResults) => callback(results);

@@ -62,11 +62,12 @@ describe('CopilotManager', () => {
 
     const run = manager.getActiveRun();
     expect(run).not.toBeNull();
+    expect(run?.metadata).toMatchObject({ turnId: turn.id, origin: 'copilot' });
     manager.complete(run!.id, 'goal-reached');
     snapshot = copilot.snapshot();
     expect(snapshot.turns[0]?.status).toBe('completed');
     expect(snapshot.messages.at(-1)?.role).toBe('assistant');
-    expect(snapshot.messages.at(-1)?.content).toContain('保存 0');
+    expect(snapshot.messages.at(-1)?.content).toBe('已完成。');
   });
 
   it('queues a message while blocked and starts it after completion', async () => {

@@ -2,7 +2,9 @@
  * Media utilities for DevTools Panel.
  */
 
-const DEFAULT_VFS_HTTP_BASE_URL = 'http://localhost:8766';
+import { VFS_HTTP_BASE_URL } from '../../../shared/profile';
+
+const DEFAULT_VFS_HTTP_BASE_URL = VFS_HTTP_BASE_URL;
 
 function vfsHttpBaseUrl(): string {
   const override = (globalThis as Record<string, unknown>).__VFS_HTTP_BASE_URL__;

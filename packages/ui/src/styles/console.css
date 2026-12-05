@@ -1,25 +1,13 @@
-:root {
-  --options-bg: #f5f7fb;
-  --options-shell-gradient: linear-gradient(180deg, #f7f9ff 0%, #eef2f8 100%);
-  --options-text: #5f6b7a;
-  --options-strong: #1f2937;
-  --options-nav-bg: #ffffff;
-  --options-nav-border: #e6ebf2;
-  --options-card-shadow: 0 8px 28px rgb(31 45 61 / 8%);
-  --options-meta: #8c8c8c;
-  color-scheme: light;
-}
+@import './global.css';
 
-:root[data-theme='dark'] {
-  --options-bg: #141414;
-  --options-shell-gradient: linear-gradient(180deg, #1f1f1f 0%, #141414 100%);
-  --options-text: #a6adb4;
-  --options-strong: #f0f0f0;
-  --options-nav-bg: #19191b;
-  --options-nav-border: #2a2a2d;
-  --options-card-shadow: 0 8px 28px rgb(0 0 0 / 45%);
-  --options-meta: #8c8c8c;
-  color-scheme: dark;
+/*
+ * Reserve the document scrollbar gutter. Console sections can have content
+ * height land exactly on the viewport edge; without a stable gutter the
+ * scrollbar appearing shrinks the content width, which reflows the masonry
+ * grid and can flip the overflow state back and forth every frame.
+ */
+html {
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -104,8 +92,8 @@ body {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #1677ff, #6aa1ff);
-  color: #fff;
+  background: var(--primary);
+  color: var(--text-on-primary);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.4px;
@@ -140,12 +128,8 @@ body {
 }
 
 .options-navToggle:hover {
-  background: rgb(15 23 42 / 6%);
+  background: var(--interactive-hover);
   color: var(--options-strong);
-}
-
-:root[data-theme='dark'] .options-navToggle:hover {
-  background: rgb(255 255 255 / 9%);
 }
 
 .options-menu {

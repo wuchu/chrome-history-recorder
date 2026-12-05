@@ -3,21 +3,19 @@
 ## Purpose
 
 Defines the `ui` workspace package as the sole home of desktop UI documents, React/TypeScript front-end code, components, and styles, and the build and packaging contract that delivers those documents to the Electron desktop host.
-
 ## Requirements
-
 ### Requirement: UI package owns all desktop UI documents
 
 The repository SHALL provide a workspace package `ui` that is the sole source of desktop UI HTML, front-end code, components, and styles. No hand-written desktop UI document SHALL remain under `packages/desktop`.
 
 #### Scenario: UI document inventory
 - **WHEN** developers inspect `packages/ui/pages/`
-- **THEN** it SHALL contain the trusted shell, library, tags, tasks, settings, and capture entry documents
+- **THEN** it SHALL contain the trusted shell, library, tags, tasks, settings, capture, and chat entry documents
 - **AND** it SHALL contain the start and error static documents
 - **AND** `packages/desktop` SHALL NOT contain hand-written `.html`, renderer `.js`, or renderer `.css` UI sources after migration completes
 
 #### Scenario: Electron loads UI outputs
-- **WHEN** the desktop main process loads the trusted shell, a section, the capture panel, or a static page
+- **WHEN** the desktop main process loads the trusted shell, a section, the capture panel, the chat surface, or a static page
 - **THEN** it SHALL load the HTML emitted by the `ui` package build
 - **AND** the loaded document SHALL reference UI assets with relative paths
 - **AND** it SHALL NOT load a document from the extension build output for any section
@@ -25,7 +23,7 @@ The repository SHALL provide a workspace package `ui` that is the sole source of
 
 ### Requirement: React and TypeScript UI stack
 
-The `ui` package SHALL implement desktop UI with React 18, TypeScript, and Ant Design, compiled by Vite.
+The `ui` package SHALL implement desktop UI with React 18, TypeScript, and Ant Design, compiled by Vite, and SHALL render every trusted desktop surface with one shared light/dark Ant Design theme supplied by the desktop theme system.
 
 #### Scenario: Source conventions
 - **WHEN** developers inspect `packages/ui/src/`
@@ -35,8 +33,20 @@ The `ui` package SHALL implement desktop UI with React 18, TypeScript, and Ant D
 
 #### Scenario: Ant Design theming
 - **WHEN** a trusted page renders Ant Design components
-- **THEN** the page SHALL provide a dark Ant Design theme consistent with the existing chrome palette
-- **AND** it SHALL load Ant Design and React from the local application bundle rather than a CDN
+- **THEN** the shell, section, capture, omnibox, and chat pages SHALL obtain their Ant Design theme from the shared desktop theme configuration
+- **AND** no page SHALL declare its own inline `ConfigProvider` palette overrides
+- **AND** the chat page SHALL use the same palette as the chrome instead of an independent theme
+- **AND** the page SHALL load Ant Design and React from the local application bundle rather than a CDN
+
+#### Scenario: Theme switching
+- **WHEN** the resolved theme mode is light or dark
+- **THEN** every trusted page SHALL apply the matching Ant Design algorithm and palette
+- **AND** the page SHALL apply the matching semantic CSS variables so page-level styles agree with Ant Design components
+
+#### Scenario: Single source of truth
+- **WHEN** developers inspect palette values in the UI package
+- **THEN** they SHALL be defined only in `src/theme/tokens.ts`
+- **AND** no entry, component, or stylesheet SHALL hard-code a palette color that duplicates a token
 
 ### Requirement: Typed desktop bridge
 
@@ -137,3 +147,30 @@ The Electron preload implementations and main-process orchestration SHALL remain
 - **WHEN** developers inspect workspace dependencies and imports
 - **THEN** `packages/ui` SHALL NOT depend on or import the `extension` package
 - **AND** `packages/extension` SHALL NOT depend on or import the `ui` package
+
+### Requirement: Glass surface theme tokens
+
+The shared desktop theme SHALL define glass surface tokens for both the light and dark themes in `src/theme/tokens.ts`, expose matching semantic CSS variables, and make the resolved glass availability available to every trusted renderer. Pages SHALL NOT hard-code glass colors or decide on their own whether native glass is enabled.
+
+#### Scenario: Tokens exist in both themes
+- **WHEN** developers inspect the desktop theme palette
+- **THEN** glass chrome tint, chat tint, edge, and highlight values SHALL be defined for both light and dark themes
+- **AND** the same values SHALL be exposed as semantic CSS variables used by the chrome and chat styles
+- **AND** the theme consistency test SHALL assert every glass variable in both theme blocks
+
+#### Scenario: Shared availability state
+- **WHEN** a trusted chrome, section, capture, omnibox, or chat page loads
+- **THEN** it SHALL obtain glass availability and backend from the desktop host
+- **AND** it SHALL apply the shared glass-active class and tokens
+- **AND** no page SHALL infer glass availability from the platform on its own
+
+#### Scenario: Opaque equivalents
+- **WHEN** glass is unavailable
+- **THEN** pages SHALL render the existing opaque surface variables
+- **AND** glass-specific variables SHALL NOT alter layout or text contrast
+
+#### Scenario: Theme switching
+- **WHEN** the resolved theme changes while glass is active
+- **THEN** every trusted page SHALL apply the matching theme's glass variables
+- **AND** Ant Design components SHALL continue to use the same resolved theme algorithm
+

@@ -3,6 +3,7 @@
  *
  * Handles workspace configuration and CLI arguments.
  */
+import { type DataProfile } from './profile';
 /**
  * Where the resolved workspace path came from.
  */
@@ -20,10 +21,18 @@ export interface VFSConfig {
  * Precedence: `--workspace` / `-w` > `VFS_WORKSPACE` > default path.
  */
 export declare function parseArgs(args: string[], env?: NodeJS.ProcessEnv): VFSConfig;
+export interface DefaultWorkspaceOptions {
+    profile?: DataProfile;
+    env?: NodeJS.ProcessEnv;
+    homedir?: string;
+}
 /**
- * Get default workspace path
+ * Get the profile-derived default workspace path.
+ *
+ * The test profile never derives a data-home workspace; tests create their own
+ * temporary workspace under the OS temporary directory.
  */
-export declare function getDefaultWorkspacePath(): string;
+export declare function getDefaultWorkspacePath(options?: DefaultWorkspaceOptions): string;
 /**
  * Expand ~ to home directory
  */

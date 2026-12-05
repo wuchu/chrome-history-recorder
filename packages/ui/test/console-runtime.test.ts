@@ -9,7 +9,7 @@ import {
   requeueAllTasks,
 } from '../src/console/runtime';
 import { readJson, readLocal, writeJson, writeLocal } from '../src/console/preferences';
-import { isThemeMode, resolveIsDark } from '../src/console/theme-mode';
+import { isThemeMode, normalizeThemeMode, resolveIsDark } from '../src/console/theme-mode';
 
 type BridgeCall = { method: string; params?: Record<string, unknown> };
 
@@ -120,15 +120,22 @@ describe('console preference helpers', () => {
 
 describe('console theme resolution', () => {
   it('validates theme modes', () => {
-    expect(isThemeMode('auto')).toBe(true);
+    expect(isThemeMode('system')).toBe(true);
     expect(isThemeMode('light')).toBe(true);
     expect(isThemeMode('dark')).toBe(true);
+    expect(isThemeMode('auto')).toBe(false);
     expect(isThemeMode('sepia')).toBe(false);
   });
 
-  it('resolves auto against the system preference', () => {
-    expect(resolveIsDark('auto', true)).toBe(true);
-    expect(resolveIsDark('auto', false)).toBe(false);
+  it('migrates the legacy auto value to system', () => {
+    expect(normalizeThemeMode('auto')).toBe('system');
+    expect(normalizeThemeMode('light')).toBe('light');
+    expect(normalizeThemeMode('unknown')).toBeNull();
+  });
+
+  it('resolves system against the OS preference', () => {
+    expect(resolveIsDark('system', true)).toBe(true);
+    expect(resolveIsDark('system', false)).toBe(false);
     expect(resolveIsDark('dark', false)).toBe(true);
     expect(resolveIsDark('light', true)).toBe(false);
   });

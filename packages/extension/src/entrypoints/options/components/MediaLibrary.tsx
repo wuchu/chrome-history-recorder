@@ -406,10 +406,11 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
     [isTrash, loadTags]
   );
 
-  const { events, vfsConnected, sendMessage } = useBackgroundMessaging({
-    collectEvents: !isTrash,
-    onEvent: handleBackgroundEvent,
-  });
+  const { events, vfsConnected, profileMismatch, serverProfile, sendMessage } =
+    useBackgroundMessaging({
+      collectEvents: !isTrash,
+      onEvent: handleBackgroundEvent,
+    });
 
   const loadTrashStats = useCallback(async () => {
     try {
@@ -1055,7 +1056,9 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
           <Tag>共 {total} 个</Tag>
           {isTrash && trashStats.size > 0 && <Tag>占用 {formatSize(trashStats.size)}</Tag>}
           <Tag color={vfsConnected ? 'green' : 'red'}>
-            {vfsConnected ? 'VFS 已连接' : 'VFS 未连接'}
+            {vfsConnected
+              ? `VFS 已连接${serverProfile ? ` (${serverProfile})` : ''}`
+              : 'VFS 未连接'}
           </Tag>
           {isTrash && (
             <>
@@ -1075,7 +1078,22 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
         </Space>
       </div>
 
-      {!vfsConnected && (
+      {!vfsConnected && profileMismatch && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="数据 Profile 不匹配"
+          description={`${profileMismatch}。请启动与当前扩展构建一致的 profile，然后手动重试。`}
+          action={
+            <Button size="small" danger onClick={() => void reconnectVFS()}>
+              重试连接
+            </Button>
+          }
+        />
+      )}
+
+      {!vfsConnected && !profileMismatch && (
         <Alert
           type="warning"
           showIcon

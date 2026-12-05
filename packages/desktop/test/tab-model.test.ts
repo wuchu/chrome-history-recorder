@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BrowserTabModel } from '../src/browser/tab-model';
+import { BrowserTabModel, canCloseTab } from '../src/browser/tab-model';
 
 function setup(): BrowserTabModel {
   const model = new BrowserTabModel();
@@ -65,5 +65,27 @@ describe('BrowserTabModel', () => {
     expect(() => model.add({ id: 'page-1', closable: true })).toThrow(/already exists/);
     model.add({ id: 'pinned-agent', closable: false });
     expect(model.canClose('pinned-agent')).toBe(false);
+  });
+});
+
+describe('canCloseTab', () => {
+  const record = { id: 'page-1', closable: true };
+
+  it('allows closing the sole non-blank tab', () => {
+    expect(canCloseTab(record, 1, false)).toBe(true);
+  });
+
+  it('protects the sole blank tab', () => {
+    expect(canCloseTab(record, 1, true)).toBe(false);
+  });
+
+  it('allows any closable tab while others remain', () => {
+    expect(canCloseTab(record, 2, true)).toBe(true);
+    expect(canCloseTab(record, 2, false)).toBe(true);
+  });
+
+  it('rejects non-closable or missing records', () => {
+    expect(canCloseTab({ id: 'pinned', closable: false }, 2, false)).toBe(false);
+    expect(canCloseTab(null, 2, false)).toBe(false);
   });
 });

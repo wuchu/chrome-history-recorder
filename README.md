@@ -8,8 +8,9 @@
 
 ```bash
 pnpm install
-pnpm dev:desktop        # 构建 app + extension + UI，启动 Electron 桌面版
-pnpm dev:desktop:ui     # 启动 UI dev server（热更新）+ Electron，仅开发期
+pnpm dev                # 默认桌面版：构建 app，启动 UI dev server（热更新）+ Electron
+pnpm dev:desktop        # 构建 app + UI，用构建产物启动 Electron（无热更新）
+pnpm dev:desktop:ui     # 仅启动 UI dev server（热更新）+ Electron
 
 # 打包（arm64，dmg/zip）
 pnpm --filter desktop dist:mac
@@ -66,6 +67,36 @@ chrome-history-recorder/
 └── pnpm-workspace.yaml     # pnpm 工作区配置
 ```
 
+## 数据目录与 Profile
+
+所有数据统一放在一个数据主目录下，按 profile 分治：
+
+```text
+${BMR_HOME:-~/.capture-browser}/
+├── layout.json                 # 数据主目录版本
+├── production/
+│   ├── profile.json
+│   ├── launcher.json
+│   ├── user-data/              # Electron userData
+│   └── workspace/              # SQLite + blobs + thumbnails
+└── development/
+    ├── profile.json
+    ├── launcher.json
+    ├── user-data/
+    ├── workspace/
+    ├── archive/                # 开发期媒体归档固定目标
+    └── extension-profile/      # 开发扩展专用 Chromium profile
+```
+
+- `production` 是真实数据；`development` 用于日常调试；`test` 只用于测试，工作区必须位于 `$TMPDIR` 且端口为 0。
+- 每个工作区带 `.workspace-profile.json` 标记；启动时校验标记与所在 profile 一致，不一致直接拒绝启动，不会回退到其他目录。
+- 开发进程不能读取生产数据：未打包运行时，production 需要 `BMR_PROFILE=production` 与 `BMR_ALLOW_REAL_DATA=1` 双重显式开启。
+- 端口按 profile 隔离：独立后端 production `8765/8766`、development `9765/9766`；桌面内嵌后端 production `18765/18766`、development `18775/18776`。
+- 扩展在构建期写入 profile：WebSocket 连接带 `?profile=`，HTTP 上传带 `X-BMR-Profile`；不匹配时服务端返回 `4403`/`403`，扩展显示两端 profile 并要求手动重试。
+- 扩展的本地存储键同样带 `bmr.<profile>.` 前缀，开发构建看不到生产 UI 状态。
+
+> 破坏性变更：工作区不再默认使用 `~/.vfs-workspace`。旧数据请先执行 `pnpm data:migrate --dry-run` 查看计划，再执行 `pnpm data:migrate` 迁移到 `~/.capture-browser/production`。迁移会保留源目录与 `config.json.legacy` 以便回滚。
+
 ## 架构说明
 
 本项目使用 **WebSocket + HTTP 双通道**架构：
@@ -120,7 +151,7 @@ app 需要在 Extension 加载前启动（它负责 WebSocket + HTTP 服务、�
 pnpm --filter app start
 
 # 或使用开发模式（同时启动 app 与 extension）
-pnpm dev
+pnpm dev:extension-app
 ```
 
 服务启动后会监听：
@@ -142,7 +173,7 @@ pnpm dev
 2. 在任意网页点击扩展图标打开 Chrome 右侧 Side Panel
 3. 查看当前标签页身份和 VFS 连接状态（绿色 ● 表示已连接）
 4. 点击「开始捕获」开始捕获当前标签页；全局同时只允许一个捕获会话
-5. 捕获的图片将自动保存到 `~/.vfs-workspace/`
+5. 捕获的图片将自动保存到 `${BMR_HOME:-~/.capture-browser}/production/workspace/`
 6. 在 Options 控制台的「媒体库」中浏览和管理全局媒体
 
 媒体库顶部是一个统一搜索框，替代了分散的类型、站点、时间、标签和状态筛选控件。自由词默认按 AND 组合；用 `tag:`、`site:`、`type:`、`status:`、`date:`、`starred` 表达维度；`tag:a|b` 表示标签 OR，`-词` 表示排除。输入过程中会给出标签、站点、最近搜索和快捷筛选建议，已应用条件以可移除的 chip 展示，排序保留在搜索框右侧。
@@ -202,7 +233,9 @@ AI 只能处理能产出代表性图像的媒体（视觉模型原生格式，�
 
 ## VFS Service 端点
 
-### WebSocket API (ws://localhost:8765)
+### WebSocket API (production `ws://localhost:8765`, development `ws://localhost:9765`)
+
+连接 URL 需要追加 `?profile=production|development`；缺失、非法或不匹配时服务端以 `4403` 关闭且不处理任何 RPC。
 
 支持的 API 方法：
 
@@ -226,7 +259,9 @@ AI 只能处理能产出代表性图像的媒体（视觉模型原生格式，�
 - `retryFailedTasks`: 重试失败任务
 - `clearQueue`: 清空队列
 
-### HTTP API (http://localhost:8766)
+### HTTP API (production `http://localhost:8766`, development `http://localhost:9766`)
+
+配置 profile 后，`POST /upload` 必须携带 `X-BMR-Profile` 头（缺失或不匹配返回 `403`，且不会写入临时文件）；`GET /health` 与 `GET /` 返回 `profile` 和 `workspacePath`。
 
 | 端点                            | 说明                                         |
 | ------------------------------- | -------------------------------------------- |
@@ -281,8 +316,11 @@ WebSocket 会广播以下事件：
 ### 开发模式
 
 ```bash
-# 启动开发模式
+# 桌面版开发（默认）：构建 app，启动 UI dev server 与 Electron（热更新）
 pnpm dev
+
+# 扩展 + 独立后端开发（先准备 development 数据，再启动 app 与 extension）
+pnpm dev:extension-app
 
 # 不自动打开浏览器
 pnpm dev:no-browser
@@ -291,6 +329,19 @@ pnpm dev:no-browser
 pnpm --filter extension dev          # 启动 Extension 开发模式
 pnpm --filter app dev                # 监听 app 代码变化
 pnpm --filter app dev:start          # 启动 app
+```
+
+### 开发数据
+
+开发与调试只使用 `development` profile，不会读写 `production` 数据。
+
+```bash
+pnpm dev:setup          # 幂等创建 development 子树、launcher、空工作区与固定归档目录
+pnpm dev:seed           # 写入确定性示例媒体、标签、任务与暂停的 AI 配置
+pnpm dev:seed --reset   # 先经安全校验清空 development，再重新 seed
+pnpm dev:seed --ai      # 只入队分类任务，由 Ollama 稍后处理（默认离线写入分类结果）
+pnpm dev:doctor         # 校验 profile、标记、launcher、端口和迁移状态；异常时非零退出
+pnpm dev:reset          # 删除 development 子树（realpath/标记/嵌套工作区多重防护）
 ```
 
 ### 测试
@@ -323,10 +374,10 @@ pnpm --filter extension build
 
 ## 工作空间配置
 
-默认情况下，捕获的媒体文件保存在 `~/.vfs-workspace/` 目录：
+默认情况下，捕获的媒体文件保存在 `${BMR_HOME:-~/.capture-browser}/production/workspace/` 目录：
 
 ```
-.vfs-workspace/
+<home>/production/workspace/
 ├── vfs.db           # SQLite 数据库（元数据索引）
 ├── blobs/           # 物理文件存储（hash 平铺）
 │   ├── abc123.jpg
@@ -345,12 +396,14 @@ pnpm --filter extension build
 
 1. 启动参数 `--workspace` / `-w`
 2. 环境变量 `VFS_WORKSPACE`
-3. Options「设置 → 存储与工作空间」保存的路径（用户级 launcher 配置）
-4. 默认路径 `~/.vfs-workspace`
+3. `<home>/<profile>/launcher.json` 中保存的路径（用户级配置）
+4. 默认路径 `<home>/<profile>/workspace`
+
+无论来源是哪一种，解析后都会执行 profile 准入校验：工作区标记必须与当前 profile 一致，development 工作区必须位于 `<home>/development`，test 工作区必须位于 `$TMPDIR`。
 
 ```bash
-# 环境变量（对 pnpm dev 同样生效）
-VFS_WORKSPACE=/Volumes/Media/vfs-workspace pnpm dev
+# 环境变量（对 pnpm dev:extension-app 同样生效）
+VFS_WORKSPACE=/Volumes/Media/vfs-workspace pnpm dev:extension-app
 
 # 启动参数
 pnpm --filter app start -- --workspace /Volumes/Media/vfs-workspace
@@ -358,20 +411,21 @@ pnpm --filter app start -- --workspace /Volumes/Media/vfs-workspace
 
 ### 在 Options 中修改
 
-打开扩展 Options →「设置」→「存储与工作空间」，输入绝对路径并保存。**重启后端进程后才会切换**（开发模式下按 Ctrl+C 终止后重新运行 `pnpm dev`）；重启前捕获的内容仍写入原路径。卡片会显示当前路径、路径来源和待生效路径。
+打开扩展 Options →「设置」→「存储与工作空间」，输入绝对路径并保存。**重启后端进程后才会切换**（开发模式下按 Ctrl+C 终止后重新运行 `pnpm dev:extension-app`）；重启前捕获的内容仍写入原路径。卡片会显示当前路径、路径来源和待生效路径。
 
 - 目标目录必须不存在、为空，或包含 `vfs.db` 的已有工作区；非空且没有 `vfs.db` 的目录会被拒绝。
 - 切换路径**不会移动、复制或删除**旧工作区的数据，旧目录原地保留。
 - 新空工作区会按默认配置初始化（AI 分类默认暂停），旧工作区的 `config.json` 仍然保留；切回旧路径即可恢复原配置。
 - 通过 `--workspace` / `VFS_WORKSPACE` 指定的路径优先于 Options，此时 Options 中的编辑控件为只读。
 
-Launcher 配置文件位于工作区之外：
+Launcher 配置文件位于对应 profile 目录内：
 
 ```
-macOS    ~/Library/Application Support/browser-media-recorder/config.json
-Linux    $XDG_CONFIG_HOME/browser-media-recorder/config.json（缺省 ~/.config/...）
-Windows  %APPDATA%\browser-media-recorder\config.json
+<home>/production/launcher.json
+<home>/development/launcher.json
 ```
+
+旧版本位于 `~/Library/Application Support/browser-media-recorder/config.json`（Linux/Windows 对应平台目录）的配置不再读取；`pnpm data:migrate` 会将其保留为 `config.json.legacy`，并在旧路径写入兼容指针。
 
 ### 外置盘、网络共享与启动失败
 
@@ -379,7 +433,7 @@ Windows  %APPDATA%\browser-media-recorder\config.json
 
 1. 挂载对应磁盘后重新启动；
 2. 使用 `--workspace <path>` 临时指定其他工作区；
-3. 删除 launcher 配置中的 `workspacePath` 字段（或整个文件），回到默认 `~/.vfs-workspace`。
+3. 删除 `<home>/<profile>/launcher.json` 中的 `workspacePath` 字段（或整个文件），回到该 profile 的默认工作区。
 
 > **网络共享（SMB / NFS）不支持 SQLite WAL。** 新建的工作区在无法启用 WAL 时会自动退回 rollback journal（`delete`）模式，日志会打印一条警告，功能不受影响。但**已在 WAL 模式下创建或复制过来的 `vfs.db` 在该类卷上无法打开**，启动会失败并提示：把 `vfs.db` 复制到本地磁盘，执行 `PRAGMA journal_mode = DELETE;`，再复制回去。
 
@@ -398,13 +452,23 @@ Windows  %APPDATA%\browser-media-recorder\config.json
 - 更换目标目录时，会重建启用以来的归档任务，把新目标中缺失的文件补齐。
 - 复制先写入目标目录内的 `.<hash>.<ext>.part` 再 `rename`，避免出现半截文件；单个文件失败会留在任务队列中无限重试（指数退避，上限 1 小时），不会阻塞后续文件。
 
-状态文件 `~/.vfs-workspace/media-archive-state.json` 只保存启用基线、对账游标和换目标标记；逐文件的进度与失败在任务表中。归档失败不会阻止后端启动；设置卡片会显示上次运行时间、待处理/失败任务数和最后错误。
+状态文件 `<home>/<profile>/workspace/media-archive-state.json` 只保存启用基线、对账游标和换目标标记；逐文件的进度与失败在任务表中。归档失败不会阻止后端启动；设置卡片会显示上次运行时间、待处理/失败任务数和最后错误。
 
-> 如果 launcher 配置或 `--workspace` 仍指向 NAS 工作区，请先按上一节切回本地 `~/.vfs-workspace`。
+> 如果 launcher 配置或 `--workspace` 仍指向 NAS 工作区，请先按上一节切回本地 profile 工作区。
 
 ## 端口配置
 
-VFS Service 默认端口可通过环境变量自定义：
+VFS Service 默认端口由 profile 与产品面决定：
+
+| 场景                 | WebSocket | HTTP  |
+| -------------------- | --------- | ----- |
+| 独立后端 production  | 8765      | 8766  |
+| 独立后端 development | 9765      | 9766  |
+| 桌面内嵌 production  | 18765     | 18766 |
+| 桌面内嵌 development | 18775     | 18776 |
+| test（测试）         | 0         | 0     |
+
+独立后端仍可通过环境变量覆盖端口；开发时应保留 development 默认值，`pnpm dev:doctor` 会报告与 9765/9766 不一致的覆盖：
 
 ```bash
 # WebSocket Server 端口

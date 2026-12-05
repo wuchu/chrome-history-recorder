@@ -607,6 +607,11 @@ See `CAPTURE-CHECKLIST.md` for the verified local and real-Douyin scenarios.
   IPC accepts media URLs. Local HTTP remains internal and binds `127.0.0.1`.
 - `electron-builder.yml` packages arm64 dmg/zip; `scripts/prepare-package.mjs`
   deploys the backend under `Resources/backend` (shims for `vfs`/`ai`).
+- App icon: `build/icon.svg` is the single source of truth. `pnpm icons:generate`
+  rasterizes it to `build/icon.png` (electron-builder derives the `.icns`) and to
+  `packages/extension/public/icon/{16,32,48,96,128}.png`. The root `build` script
+  regenerates icons first; `pnpm icons:check` validates dimensions and the built
+  extension manifest.
 - `pnpm --filter desktop dist:mac` builds unsigned; signing uses the standard
   `CSC_*` identity, and `dist:mac:notarize` uses electron-builder's notarization
   with `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`.
@@ -618,6 +623,8 @@ See `CAPTURE-CHECKLIST.md` for the verified local and real-Douyin scenarios.
   recheck and `ollama serve` / `ollama pull <model>` guidance.
 
 See `MANUAL-CHECKLIST.md` for target-site and release verification.
+Internal unsigned test builds: see `INTERNAL-TEST-BUILD.md` for install steps,
+data location, Copilot requirements, and known limitations.
 Full checks: `pnpm lint`, `pnpm test`, `pnpm format:check`,
 `pnpm --filter desktop check:tabs`, `check:app-tabs`, `check:omnibox`,
 `check:dock`, `check:agent-panel`, and a packaged-app smoke launch. The omnibox

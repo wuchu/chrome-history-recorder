@@ -11,8 +11,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SQLiteDatabase = void 0;
 exports.normalizeTagName = normalizeTagName;
 exports.ensureWorkspace = ensureWorkspace;
-const path_1 = __importDefault(require("path"));
 const fs_1 = __importDefault(require("fs"));
+const path_1 = __importDefault(require("path"));
+const profile_1 = require("./profile");
 /**
  * The desktop utility process cannot use a Node-ABI native module. It sets
  * VFS_SQLITE_MODULE to an Electron-rebuilt better-sqlite3 copy; the Node
@@ -1937,10 +1938,33 @@ class SQLiteDatabase {
     }
 }
 exports.SQLiteDatabase = SQLiteDatabase;
-/**
- * Ensure workspace directory exists
- */
-function ensureWorkspace(workspacePath) {
+function ensureWorkspace(workspacePath, options = {}) {
+    const { profile } = options;
+    if (profile) {
+        if (profile !== 'production' && !options.dataHome) {
+            throw new profile_1.ProfileIsolationError('missing-data-home', `${profile} workspace admission requires the data home`);
+        }
+        const marker = (0, profile_1.readWorkspaceMarker)(workspacePath);
+        if (!marker && profile !== 'production') {
+            // A brand-new development/test workspace may be initialized here; an
+            // existing unmarked workspace with data must still fail admission.
+            const entries = fs_1.default.existsSync(workspacePath)
+                ? fs_1.default.readdirSync(workspacePath).filter((entry) => entry !== '.DS_Store')
+                : [];
+            if (entries.length === 0) {
+                fs_1.default.mkdirSync(workspacePath, { recursive: true, mode: 0o700 });
+                (0, profile_1.writeWorkspaceMarker)(workspacePath, profile);
+            }
+        }
+        const admission = (0, profile_1.assertWorkspaceAdmitted)({
+            workspacePath,
+            profile,
+            dataHome: options.dataHome,
+        });
+        if (!admission.marker) {
+            (0, profile_1.writeWorkspaceMarker)(workspacePath, profile);
+        }
+    }
     const blobsPath = path_1.default.join(workspacePath, 'blobs');
     const thumbnailsPath = path_1.default.join(workspacePath, 'thumbnails');
     if (!fs_1.default.existsSync(workspacePath)) {

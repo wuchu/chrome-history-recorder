@@ -129,6 +129,10 @@ export interface WorkspaceConfigInfo {
   path: string;
   defaultPath: string;
   source: 'cli' | 'env' | 'config' | 'default';
+  profile?: 'production' | 'development' | 'test';
+  dataHomePath?: string;
+  markerProfile?: 'production' | 'development' | 'test' | null;
+  markerError?: string;
   pendingPath?: string;
 }
 

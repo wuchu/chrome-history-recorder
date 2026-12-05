@@ -45,6 +45,7 @@ export default defineConfig(({ command }) => ({
     rollupOptions: {
       input: {
         shell: path.resolve(rootDir, 'pages/index.html'),
+        chat: path.resolve(rootDir, 'pages/chat.html'),
         library: path.resolve(rootDir, 'pages/library.html'),
         tags: path.resolve(rootDir, 'pages/tags.html'),
         tasks: path.resolve(rootDir, 'pages/tasks.html'),

@@ -13,9 +13,15 @@ export interface TabRemoval {
  * page tabs only; trusted application surfaces are navigation sections and are
  * not part of this model.
  *
- * The agent tab is pinned (never closable), and the last page tab cannot be
- * closed. Closing the active tab selects the nearest remaining tab.
+ * Pinned tabs are never closable. The model conservatively protects the last
+ * page tab; callers that know the tab is not blank may use `canCloseTab` to
+ * allow closing it. Closing the active tab selects the nearest remaining tab.
  */
+export function canCloseTab(record: TabRecord | null, pageCount: number, blank: boolean): boolean {
+  if (!record || !record.closable) return false;
+  return pageCount > 1 || !blank;
+}
+
 export class BrowserTabModel {
   private readonly records: TabRecord[] = [];
   private currentId: string | null = null;
@@ -59,9 +65,7 @@ export class BrowserTabModel {
   }
 
   canClose(id: string): boolean {
-    const record = this.get(id);
-    if (!record || !record.closable) return false;
-    return this.records.length > 1;
+    return canCloseTab(this.get(id), this.records.length, true);
   }
 
   remove(id: string): TabRemoval | null {

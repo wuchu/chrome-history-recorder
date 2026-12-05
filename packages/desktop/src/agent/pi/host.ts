@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { redactText } from '../../diagnostics/redact';
 import { AgentTerminalError } from '../errors';
 import type { AgentRunManager } from '../run-manager';
@@ -31,6 +32,22 @@ type ToolStartMessage = Extract<PiWorkerToMain, { type: 'tool-start' }>;
 type ToolEndMessage = Extract<PiWorkerToMain, { type: 'tool-end' }>;
 type ToolInvokeMessage = Extract<PiWorkerToMain, { type: 'tool-invoke' }>;
 
+export interface PiRunConfigOverride {
+  systemPrompt?: string;
+  modelId?: string;
+  agentDirSuffix?: string;
+}
+
+export interface PiToolApprovalRequest {
+  runId: string;
+  toolCallId: string;
+  toolName: string;
+  args: unknown;
+  signal: AbortSignal;
+}
+
+export type PiToolApprovalDecision = { allow: true } | { allow: false; reason: string };
+
 export interface PiAgentHostOptions {
   manager: AgentRunManager;
   createTransport: (options: PiWorkerTransportOptions) => PiWorkerTransport;
@@ -42,6 +59,10 @@ export interface PiAgentHostOptions {
   tools?: PiToolManifest[];
   toolHandlers?: Record<string, PiToolHandler>;
   toolGuard?: (toolName: string, args: unknown) => void;
+  toolApproval?: (
+    request: PiToolApprovalRequest
+  ) => Promise<PiToolApprovalDecision> | PiToolApprovalDecision;
+  resolveRunConfig?: (run: AgentRun) => PiRunConfigOverride | null | undefined;
   env?: Record<string, string>;
   onText?: (event: { runId: string; delta: string }) => void;
   onAgentEnd?: (event: { runId: string; text: string }) => void;
@@ -98,6 +119,8 @@ export class PiAgentHost {
   private readonly toolMap: Map<string, PiToolManifest>;
   private readonly toolHandlers: Record<string, PiToolHandler>;
   private readonly toolGuard?: (toolName: string, args: unknown) => void;
+  private readonly toolApproval?: PiAgentHostOptions['toolApproval'];
+  private readonly resolveRunConfig?: PiAgentHostOptions['resolveRunConfig'];
   private readonly env: Record<string, string>;
   private readonly onText?: (event: { runId: string; delta: string }) => void;
   private readonly onAgentEnd?: (event: { runId: string; text: string }) => void;
@@ -125,6 +148,8 @@ export class PiAgentHost {
       ...options.toolHandlers,
     };
     this.toolGuard = options.toolGuard;
+    this.toolApproval = options.toolApproval;
+    this.resolveRunConfig = options.resolveRunConfig;
     this.env = options.env ?? {};
     this.onText = options.onText;
     this.onAgentEnd = options.onAgentEnd;
@@ -239,12 +264,17 @@ export class PiAgentHost {
     const previous = this.connections.get(run.id);
     if (previous) this.closeConnection(previous);
 
+    const runtime = this.resolveRunConfig?.(run) ?? {};
+    const agentDir = runtime.agentDirSuffix
+      ? path.join(this.agentDir, runtime.agentDirSuffix)
+      : this.agentDir;
+
     const transport = this.createTransport({
       workerPath: this.workerPath,
       serviceName: `pi-agent-${run.id}`,
       env: {
         ...this.env,
-        PI_CODING_AGENT_DIR: this.agentDir,
+        PI_CODING_AGENT_DIR: agentDir,
       },
     });
 
@@ -285,10 +315,10 @@ export class PiAgentHost {
         goal: run.goal,
         targetUrl: run.targetUrl,
         resumeSessionFile,
-        agentDir: this.agentDir,
-        systemPrompt: this.systemPrompt,
+        agentDir,
+        systemPrompt: runtime.systemPrompt ?? this.systemPrompt,
         provider: this.provider,
-        modelId: this.modelId,
+        modelId: runtime.modelId ?? this.modelId,
         tools: this.tools,
       },
     };
@@ -450,6 +480,31 @@ export class PiAgentHost {
 
     const controller = new AbortController();
     conn.pendingToolCalls.set(message.callId, controller);
+
+    if (this.toolApproval) {
+      let decision: PiToolApprovalDecision;
+      try {
+        decision = await this.toolApproval({
+          runId: conn.runId,
+          toolCallId: message.callId,
+          toolName: message.toolName,
+          args: message.args,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        decision = {
+          allow: false,
+          reason: redactText(error instanceof Error ? error.message : String(error)),
+        };
+      }
+      if (conn.closed || controller.signal.aborted || !decision.allow) {
+        conn.pendingToolCalls.delete(message.callId);
+        const reason = decision.allow ? '审批已取消（运行已停止或连接已关闭）' : decision.reason;
+        conn.toolErrors.set(message.callId, reason);
+        this.sendToolResult(conn, message.callId, false, undefined, reason);
+        return;
+      }
+    }
 
     try {
       let timer: NodeJS.Timeout | null = null;

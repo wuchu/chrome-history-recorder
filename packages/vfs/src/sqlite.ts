@@ -5,8 +5,15 @@
  */
 
 import type Database from 'better-sqlite3';
-import path from 'path';
 import fs from 'fs';
+import path from 'path';
+import {
+  assertWorkspaceAdmitted,
+  ProfileIsolationError,
+  readWorkspaceMarker,
+  writeWorkspaceMarker,
+  type DataProfile,
+} from './profile';
 
 /**
  * The desktop utility process cannot use a Node-ABI native module. It sets
@@ -2461,7 +2468,45 @@ export class SQLiteDatabase {
 /**
  * Ensure workspace directory exists
  */
-export function ensureWorkspace(workspacePath: string): void {
+export interface EnsureWorkspaceOptions {
+  profile?: DataProfile;
+  dataHome?: string;
+}
+
+export function ensureWorkspace(workspacePath: string, options: EnsureWorkspaceOptions = {}): void {
+  const { profile } = options;
+
+  if (profile) {
+    if (profile !== 'production' && !options.dataHome) {
+      throw new ProfileIsolationError(
+        'missing-data-home',
+        `${profile} workspace admission requires the data home`
+      );
+    }
+
+    const marker = readWorkspaceMarker(workspacePath);
+    if (!marker && profile !== 'production') {
+      // A brand-new development/test workspace may be initialized here; an
+      // existing unmarked workspace with data must still fail admission.
+      const entries = fs.existsSync(workspacePath)
+        ? fs.readdirSync(workspacePath).filter((entry) => entry !== '.DS_Store')
+        : [];
+      if (entries.length === 0) {
+        fs.mkdirSync(workspacePath, { recursive: true, mode: 0o700 });
+        writeWorkspaceMarker(workspacePath, profile);
+      }
+    }
+
+    const admission = assertWorkspaceAdmitted({
+      workspacePath,
+      profile,
+      dataHome: options.dataHome,
+    });
+    if (!admission.marker) {
+      writeWorkspaceMarker(workspacePath, profile);
+    }
+  }
+
   const blobsPath = path.join(workspacePath, 'blobs');
   const thumbnailsPath = path.join(workspacePath, 'thumbnails');
 

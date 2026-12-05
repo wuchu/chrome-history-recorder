@@ -4,10 +4,10 @@ import path from 'path';
 import { expandPath, getDefaultWorkspacePath, parseArgs } from '../src/config';
 
 describe('VFS workspace configuration', () => {
-  it('falls back to the default workspace when nothing is configured', () => {
+  it('falls back to the development default when nothing is configured', () => {
     const config = parseArgs([], {});
     expect(config).toEqual({
-      workspacePath: path.join(os.homedir(), '.vfs-workspace'),
+      workspacePath: path.join(os.homedir(), '.capture-browser', 'development', 'workspace'),
       source: 'default',
     });
   });
@@ -35,13 +35,13 @@ describe('VFS workspace configuration', () => {
   it('ignores an empty environment value', () => {
     const config = parseArgs([], { VFS_WORKSPACE: '   ' });
     expect(config.source).toBe('default');
-    expect(config.workspacePath).toBe(getDefaultWorkspacePath());
+    expect(config.workspacePath).toBe(getDefaultWorkspacePath({ env: {} }));
   });
 
   it('ignores a workspace flag without a value', () => {
     const config = parseArgs(['--workspace'], {});
     expect(config.source).toBe('default');
-    expect(config.workspacePath).toBe(getDefaultWorkspacePath());
+    expect(config.workspacePath).toBe(getDefaultWorkspacePath({ env: {} }));
   });
 
   it('expands a leading tilde', () => {

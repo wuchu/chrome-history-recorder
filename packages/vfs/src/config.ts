@@ -6,6 +6,7 @@
 
 import path from 'path';
 import os from 'os';
+import { profilePaths, resolveDataHome, resolveProfile, type DataProfile } from './profile';
 
 /**
  * Where the resolved workspace path came from.
@@ -26,7 +27,7 @@ export interface VFSConfig {
  * Precedence: `--workspace` / `-w` > `VFS_WORKSPACE` > default path.
  */
 export function parseArgs(args: string[], env: NodeJS.ProcessEnv = process.env): VFSConfig {
-  let workspacePath = getDefaultWorkspacePath();
+  let workspacePath = getDefaultWorkspacePath({ env });
   let source: WorkspaceSource = 'default';
 
   const envWorkspace = env.VFS_WORKSPACE?.trim();
@@ -53,11 +54,29 @@ export function parseArgs(args: string[], env: NodeJS.ProcessEnv = process.env):
   };
 }
 
+export interface DefaultWorkspaceOptions {
+  profile?: DataProfile;
+  env?: NodeJS.ProcessEnv;
+  homedir?: string;
+}
+
 /**
- * Get default workspace path
+ * Get the profile-derived default workspace path.
+ *
+ * The test profile never derives a data-home workspace; tests create their own
+ * temporary workspace under the OS temporary directory.
  */
-export function getDefaultWorkspacePath(): string {
-  return path.join(os.homedir(), '.vfs-workspace');
+export function getDefaultWorkspacePath(options: DefaultWorkspaceOptions = {}): string {
+  const env = options.env ?? process.env;
+  const profile = options.profile ?? resolveProfile({ env });
+  const homedir = options.homedir ?? os.homedir();
+
+  if (profile === 'test') {
+    return path.join(os.tmpdir(), 'bmr-test-workspace');
+  }
+
+  const home = resolveDataHome(env, homedir);
+  return profilePaths(home, profile).workspacePath;
 }
 
 /**

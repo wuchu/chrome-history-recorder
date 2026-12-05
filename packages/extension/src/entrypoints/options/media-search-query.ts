@@ -7,6 +7,7 @@
  */
 
 import type { TaskStatus } from '../../shared/extension-runtime';
+import { profileStorageKey } from '../../shared/profile';
 
 export type MediaSearchChipKind =
   | 'term'
@@ -492,7 +493,7 @@ export function applyMediaSearchSuggestion(
   return `${left}${leftSeparator}${insertText}${rightSeparator}${right}`.trim();
 }
 
-export const RECENT_SEARCHES_KEY = 'media-search-recent-v1';
+export const RECENT_SEARCHES_KEY = profileStorageKey('media-search-recent-v1');
 export const MAX_RECENT_SEARCHES = 8;
 
 export interface RecentSearchStorage {
