@@ -124,7 +124,7 @@ Dead modules, compatibility shims with no production importer, dead exported con
 - **WHEN** developers inspect `packages/desktop`
 - **THEN** no `spike/` directory exists
 - **AND** `packages/desktop/package.json` defines no `spike:*` scripts
-- **AND** `packages/desktop/README.md` contains no instructions to run those scripts
+- **AND** no tracked documentation instructs running those scripts
 
 ### Requirement: Active guidance and ignore rules match the repository
 
