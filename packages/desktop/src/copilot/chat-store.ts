@@ -38,6 +38,10 @@ export class ChatStore {
     return this.store.listChatThreads();
   }
 
+  getThread(threadId: string): ChatThread | null {
+    return this.store.getChatThread(threadId);
+  }
+
   switchThread(threadId: string): ChatThread {
     const thread = this.store.getChatThread(threadId);
     if (!thread) throw new Error(`chat-thread-not-found:${threadId}`);

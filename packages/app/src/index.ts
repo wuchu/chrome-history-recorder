@@ -1,8 +1,8 @@
 /**
  * App Entry Point
  *
- * Composition root for the long-running backend: storage, AI, scheduler,
- * configuration, and the WebSocket/HTTP transport that serves the extension.
+ * Composition root for the long-running backend: storage, AI, configuration,
+ * and the WebSocket/HTTP transport that serves the extension.
  */
 
 import {
@@ -10,7 +10,6 @@ import {
   createHTTPServer,
   createWebSocketServer,
   defaultPorts,
-  profilePaths,
   resolveDataHome,
   resolveProfile,
   SQLiteDatabase,
@@ -22,10 +21,8 @@ import { OllamaClient } from 'ai';
 import { ConfigStore } from './config-store';
 import { EventBus } from './event-bus';
 import { createAppExternalHandler } from './handlers';
-import { MediaArchiveWorker } from './media-archive';
-import { MediaEligibilityGate, SKIPPED_MEDIA_ERROR } from './media-eligibility';
-import { Scheduler } from './scheduler';
 import { formatStartupBanner } from './startup-banner';
+import { mediaStorageInfo } from './media-storage';
 import type { AppConfig } from './types';
 import {
   formatWorkspaceStartupError,
@@ -85,28 +82,30 @@ async function main(): Promise<void> {
     console.error(formatWorkspaceStartupError(activeResolution, error));
     process.exit(1);
   }
-  const blobStorage = new BlobStorage(workspacePath);
-  const thumbnailStorage = new ThumbnailStorage(workspacePath);
-  const api = new VFSAPI(db, blobStorage, thumbnailStorage, workspacePath);
-
   const store = new ConfigStore(workspacePath);
   store.load();
-  const events = new EventBus();
-  const mediaArchive = new MediaArchiveWorker({
-    api,
-    store,
-    events,
+  const storageInfo = mediaStorageInfo(workspacePath, store.get().mediaStoragePath);
+  if (!storageInfo.available) {
+    console.error(
+      `[App] Media storage unavailable: ${storageInfo.error ?? 'unknown error'} (${storageInfo.path})`
+    );
+  }
+
+  const blobStorage = new BlobStorage(
     workspacePath,
-    fixedTargetPath:
-      profile === 'development' ? profilePaths(dataHomePath, profile).archivePath : undefined,
-  });
-  mediaArchive.start();
+    storageInfo.custom ? { blobRoot: storageInfo.path } : {}
+  );
+  const thumbnailStorage = new ThumbnailStorage(workspacePath);
+  const api = new VFSAPI(db, blobStorage, thumbnailStorage, workspacePath);
+  const events = new EventBus();
   const ai = new OllamaClient({
     endpoint: store.get().ollamaEndpoint,
     model: store.get().visionModel,
     language: store.get().language,
     promptTemplates: store.get().promptTemplates,
     maxConcurrency: store.get().ollamaMaxConcurrency,
+    // Vision generation on larger local models routinely exceeds one minute.
+    timeout: 180_000,
     media: {
       getMediaInfo: (hash) => {
         const metadata = api.getMetadata(hash);
@@ -119,23 +118,16 @@ async function main(): Promise<void> {
       getTagVocabulary: (limit) => api.getTagVocabulary({ limit }),
     },
   });
-  const scheduler = new Scheduler({ api, ai, config: store, events });
-
   const external: ExternalHandler = createAppExternalHandler({
     api,
     ai,
     store,
-    scheduler,
     events,
     workspace: {
       getInfo: () => getWorkspaceInfo(activeResolution),
       setPath: (target) => updateWorkspacePath(target, activeResolution),
     },
-    mediaArchive: {
-      getStatus: () => mediaArchive.getStatus(),
-      updateConfig: (update) => mediaArchive.updateConfig(update),
-      runNow: () => mediaArchive.runNow(),
-    },
+    workspacePath,
   });
   const wsServer = createWebSocketServer(
     api,
@@ -174,15 +166,6 @@ async function main(): Promise<void> {
         capturedAt: result.capturedAt,
       });
     }
-    void scheduler.enqueuePair(result.hash);
-    mediaArchive.enqueue(result.hash);
-  });
-
-  // Permanent deletion removes app-owned copies (archive target) before the
-  // file row disappears. Restore re-enqueues archiving when it is enabled.
-  api.setPurgeHook((hash, metadata) => mediaArchive.deleteArchived(hash, metadata.blob_ext));
-  api.setRestoreHook((hash) => {
-    mediaArchive.enqueue(hash);
   });
 
   const applyConfig = (next: AppConfig) => {
@@ -193,15 +176,10 @@ async function main(): Promise<void> {
       promptTemplates: next.promptTemplates,
       maxConcurrency: next.ollamaMaxConcurrency,
     });
-    scheduler.updateConcurrency('classify', next.classifyConcurrency);
-    scheduler.updateConcurrency('rename', next.renameConcurrency);
-    scheduler.updatePaused('classify', next.classifyPaused);
-    scheduler.updatePaused('rename', next.renamePaused);
   };
 
   store.onChange((next) => {
     applyConfig(next);
-    mediaArchive.reconfigure();
     events.emit('config:updated', next);
   });
 
@@ -235,37 +213,36 @@ async function main(): Promise<void> {
     }
   }
 
-  await scheduler.recoverStale();
-
-  // Convert persisted tasks for media the AI pipeline cannot process so old
-  // poison does not stay queued or counted as failed. Runs before the
-  // scheduler starts claiming work.
+  // The separate classify/rename queue is retired. Preserve its records but
+  // mark unfinished rows skipped so they are never claimed again.
   try {
-    const eligibilityGate = new MediaEligibilityGate(api);
-    const ineligibleMimeTypes = eligibilityGate.ineligibleMimeTypes();
-    if (ineligibleMimeTypes.length > 0) {
-      const { count } = api.skipIneligibleTasks({
-        ineligibleMimeTypes,
-        error: SKIPPED_MEDIA_ERROR,
-      });
-      if (count > 0) {
-        console.error(
-          `[App] Skipped ${count} task(s) for AI-ineligible media: ${ineligibleMimeTypes.join(', ')}`
-        );
-      }
+    const { count } = api.markTasksSkippedByType({
+      taskTypes: ['classify', 'rename'],
+      error: 'AI 任务已迁移到自动任务',
+    });
+    if (count > 0) {
+      console.error(`[App] Marked ${count} legacy AI task(s) as skipped`);
     }
   } catch (error) {
-    console.warn('[App] Failed to reconcile ineligible AI tasks:', error);
+    console.warn('[App] Failed to migrate legacy AI tasks:', error);
   }
 
-  // The loop always runs; per-task pause state controls which types are
-  // claimed. This keeps the archive runner and both AI switches independent.
-  scheduler.start();
+  // The media archive module is retired; unfinished archive tasks are kept as
+  // skipped history but are never claimed again.
+  try {
+    const { count } = api.markTasksSkippedByType({
+      taskTypes: ['archive'],
+      error: '媒体归档已移除',
+    });
+    if (count > 0) {
+      console.error(`[App] Marked ${count} legacy archive task(s) as skipped`);
+    }
+  } catch (error) {
+    console.warn('[App] Failed to migrate legacy archive tasks:', error);
+  }
 
   const shutdown = () => {
     console.error('\nShutting down app...');
-    mediaArchive.stop();
-    scheduler.stop();
     ai.stopPeriodicHealthCheck();
     wsServer.close();
     httpServer.close();

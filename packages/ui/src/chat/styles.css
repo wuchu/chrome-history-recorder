@@ -33,7 +33,6 @@
 }
 
 .chat-root button:focus-visible,
-.chat-root textarea:focus-visible,
 .chat-root summary:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--text-primary) 35%, transparent);
   outline-offset: 1px;
@@ -46,8 +45,7 @@
   gap: 8px;
   flex: 0 0 auto;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--chat-line);
-  background: var(--chat-card);
+  background: transparent;
 }
 
 .chat-title {
@@ -166,6 +164,12 @@
 .chat-thinking {
   color: var(--chat-muted);
   font-size: 12px;
+}
+
+.chat-status-line {
+  margin-top: 4px;
+  color: var(--chat-muted);
+  font-size: 11px;
 }
 
 .chat-timeline {
@@ -375,14 +379,6 @@
   border-radius: 18px;
   background: var(--chat-card);
   box-shadow: var(--shadow-control);
-  transition:
-    border-color 120ms ease,
-    box-shadow 120ms ease;
-}
-
-.chat-composer-card:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-control);
 }
 
 .chat-input {
@@ -428,7 +424,7 @@
 .chat-select-trigger {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   max-width: 160px;
   padding: 2px 5px;
   border: none;
@@ -443,6 +439,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.chat-select-trigger svg {
+  flex: none;
 }
 
 .chat-select-trigger:hover:not(:disabled) {
@@ -492,6 +492,15 @@
 
 .chat-select-menu button.active {
   font-weight: 600;
+}
+
+.chat-select-group {
+  padding: 6px 8px 2px;
+  color: var(--chat-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .chat-select-empty {
@@ -750,11 +759,6 @@
   background: transparent;
 }
 
-.chat-root[data-glass='true'] .chat-header {
-  background: var(--glass-chat-tint);
-  border-bottom-color: var(--glass-edge);
-}
-
 .chat-root[data-glass='true'] .chat-composer {
   background: transparent;
 }
@@ -783,11 +787,6 @@
     --chat-canvas: var(--surface-app);
     --chat-card: var(--surface-card);
     --chat-line: var(--border-default);
-  }
-
-  .chat-root[data-glass='true'] .chat-header {
-    background: var(--surface-card);
-    border-bottom-color: var(--border-default);
   }
 
   .chat-root[data-glass='true'] .chat-composer-card {

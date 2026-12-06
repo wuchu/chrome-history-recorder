@@ -802,6 +802,13 @@ export class VFSAPI {
   }
 
   /**
+   * Mark pending/processing tasks of the given types as skipped.
+   */
+  markTasksSkippedByType(params: { taskTypes: string[]; error: string }): { count: number } {
+    return { count: this.db.markTasksSkippedByType(params) };
+  }
+
+  /**
    * Convert persisted pending/failed tasks for ineligible media to skipped.
    */
   skipIneligibleTasks(params: SkipIneligibleTasksParams): { count: number } {

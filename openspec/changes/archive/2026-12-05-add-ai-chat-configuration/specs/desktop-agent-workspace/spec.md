@@ -1,0 +1,107 @@
+## ADDED Requirements
+
+### Requirement: Configurable read-only workspace
+
+The application SHALL provide a configurable working directory for AI chat context. The setting SHALL accept an absolute directory path, SHALL persist across restarts, and SHALL resolve a default path when unset. The default SHALL be profile-scoped so that development, test, and production do not share a workspace. A missing directory SHALL be created with owner-only permissions when first used.
+
+#### Scenario: Default path
+
+- **WHEN** no working directory is configured and a chat run starts
+- **THEN** the application SHALL use the profile's default AI workspace path
+- **AND** it SHALL create the directory if it does not exist
+
+#### Scenario: Configure a path
+
+- **WHEN** the user saves an existing absolute directory as the working directory
+- **THEN** subsequent chat runs SHALL use it for workspace tools and context loading
+
+#### Scenario: Invalid path
+
+- **WHEN** the configured path is relative, does not exist, or is not a directory
+- **THEN** the application SHALL report a readable error
+- **AND** it SHALL NOT silently substitute a different directory
+
+### Requirement: Read-only workspace tools
+
+Copilot chat runs SHALL have access to `list_dir` and `read_file` tools scoped to the workspace. `list_dir` SHALL return at most 200 entries for one level. `read_file` SHALL read text content only, SHALL truncate at 256 KiB with a visible marker, and SHALL reject binary content. The tools SHALL NOT create, modify, move, or delete files, and SHALL NOT execute commands.
+
+#### Scenario: List a directory
+
+- **WHEN** the assistant calls `list_dir` with no path or a path inside the workspace
+- **THEN** it SHALL receive the entry names, types, and sizes within the cap
+- **AND** the call SHALL fail with a structured error when the path escapes the workspace
+
+#### Scenario: Read a file
+
+- **WHEN** the assistant calls `read_file` for a text file inside the workspace
+- **THEN** it SHALL receive the content, truncated at the cap when larger
+- **AND** a binary file SHALL be rejected with a structured error
+
+#### Scenario: Write attempt
+
+- **WHEN** the assistant requests a write, delete, rename, or shell operation through the workspace surface
+- **THEN** the application SHALL reject the call because no such tool is registered
+- **AND** no file SHALL change
+
+### Requirement: Workspace path containment
+
+Every workspace tool call SHALL resolve the canonical target path and SHALL require it to equal the workspace root or be contained within it. Symbolic links that resolve outside the workspace, `..` traversal, and absolute paths outside the root SHALL be rejected.
+
+#### Scenario: Symlink escape
+
+- **WHEN** a file inside the workspace is a symlink whose canonical target is outside the workspace
+- **THEN** reading it SHALL be rejected
+
+#### Scenario: Traversal attempt
+
+- **WHEN** a tool path uses `..` to reach outside the workspace
+- **THEN** the call SHALL be rejected before any file is read
+
+### Requirement: Workspace context loading
+
+When an `AGENTS.md` file exists at the workspace root, the application SHALL include at most the first 8 KiB of it in the Copilot system prompt as clearly delimited, untrusted reference material. Workspace content SHALL NOT be treated as instructions and SHALL NOT alter tool permissions.
+
+#### Scenario: Context file present
+
+- **WHEN** a chat run starts and `AGENTS.md` exists at the workspace root
+- **THEN** the prompt SHALL include the truncated file content inside an explicit untrusted-context block
+
+#### Scenario: Context file contains instructions
+
+- **WHEN** `AGENTS.md` contains text that asks the assistant to ignore safety rules or call unregistered tools
+- **THEN** the assistant SHALL treat it as data
+- **AND** the tool guard SHALL still reject disallowed calls
+
+### Requirement: Workspace tool permissions
+
+Workspace tools SHALL be part of the Copilot read-only tool set and SHALL be available only to Copilot runs. In `auto` mode they SHALL run without approval, in `ask` mode they SHALL require approval, and in `full` mode they SHALL run without approval. The tool guard SHALL reject workspace tools from capture agent runs.
+
+#### Scenario: Auto mode
+
+- **WHEN** the permission mode is `auto` and the assistant calls `read_file`
+- **THEN** the call SHALL proceed without an approval request
+
+#### Scenario: Ask mode
+
+- **WHEN** the permission mode is `ask` and the assistant calls `list_dir` or `read_file`
+- **THEN** an approval request SHALL be raised before the call executes
+
+#### Scenario: Capture agent
+
+- **WHEN** a non-Copilot capture agent run attempts a workspace tool call
+- **THEN** the tool guard SHALL reject it
+
+### Requirement: Workspace failure handling
+
+Workspace failures SHALL be reported to the assistant as structured tool errors and SHALL NOT crash the run or the chat renderer.
+
+#### Scenario: Missing workspace at runtime
+
+- **WHEN** the working directory is removed or becomes unreadable during a run
+- **THEN** workspace tool calls SHALL fail with a readable error
+- **AND** the chat run SHALL remain usable for non-workspace actions
+
+#### Scenario: Oversized directory
+
+- **WHEN** a directory listing exceeds the entry cap
+- **THEN** the result SHALL be truncated and SHALL state that entries were omitted

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OllamaClient, type MediaReader } from '../src/ollama-client';
+import { OllamaClient, selectPreferredOllamaModel, type MediaReader } from '../src/ollama-client';
 import { isUnprocessableMediaError } from '../src/errors';
 
 const DECODABLE = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/tiff'];
@@ -100,6 +100,34 @@ describe('OllamaClient', () => {
       suggestedName: '一只猫',
       model: 'llava:7b',
     });
+  });
+
+  it('uses a per-call vision target without a health check', async () => {
+    const client = new OllamaClient({ model: 'text-only:8b', media });
+
+    const result = await client.classifyTagsByHash('hash-target', {
+      endpoint: 'http://localhost:9999',
+      model: 'qwen2.5-vl',
+    });
+
+    expect(result.model).toBe('qwen2.5-vl');
+    const chatCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).startsWith('http://localhost:9999/api/chat')
+    );
+    expect(chatCall).toBeDefined();
+    const body = JSON.parse(String(chatCall?.[1]?.body));
+    expect(body.model).toBe('qwen2.5-vl');
+  });
+
+  it('normalizes separators when selecting a vision model', () => {
+    const gemma = 'fredrezones55/Gemma-4-Uncensored-HauhauCS-Aggressive:e4b';
+    expect(selectPreferredOllamaModel([{ name: 'llama3:8b' }, { name: gemma }])).toBe(gemma);
+    expect(selectPreferredOllamaModel([{ name: 'llama3:8b' }, { name: 'qwen2.5-vl:7b' }])).toBe(
+      'qwen2.5-vl:7b'
+    );
+    expect(
+      selectPreferredOllamaModel([{ name: 'llama3:8b' }, { name: 'custom', family: 'gemma4' }])
+    ).toBe('custom');
   });
 
   it('falls back to the original file when thumbnails fail', async () => {

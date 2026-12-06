@@ -2,8 +2,8 @@
 /**
  * App Entry Point
  *
- * Composition root for the long-running backend: storage, AI, scheduler,
- * configuration, and the WebSocket/HTTP transport that serves the extension.
+ * Composition root for the long-running backend: storage, AI, configuration,
+ * and the WebSocket/HTTP transport that serves the extension.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 const vfs_1 = require("vfs");
@@ -11,10 +11,8 @@ const ai_1 = require("ai");
 const config_store_1 = require("./config-store");
 const event_bus_1 = require("./event-bus");
 const handlers_1 = require("./handlers");
-const media_archive_1 = require("./media-archive");
-const media_eligibility_1 = require("./media-eligibility");
-const scheduler_1 = require("./scheduler");
 const startup_banner_1 = require("./startup-banner");
+const media_storage_1 = require("./media-storage");
 const workspace_config_1 = require("./workspace-config");
 const MAX_UPLOAD_SIZE = process.env.VFS_MAX_UPLOAD_SIZE
     ? parseInt(process.env.VFS_MAX_UPLOAD_SIZE, 10)
@@ -62,26 +60,24 @@ async function main() {
         console.error((0, workspace_config_1.formatWorkspaceStartupError)(activeResolution, error));
         process.exit(1);
     }
-    const blobStorage = new vfs_1.BlobStorage(workspacePath);
-    const thumbnailStorage = new vfs_1.ThumbnailStorage(workspacePath);
-    const api = new vfs_1.VFSAPI(db, blobStorage, thumbnailStorage, workspacePath);
     const store = new config_store_1.ConfigStore(workspacePath);
     store.load();
+    const storageInfo = (0, media_storage_1.mediaStorageInfo)(workspacePath, store.get().mediaStoragePath);
+    if (!storageInfo.available) {
+        console.error(`[App] Media storage unavailable: ${storageInfo.error ?? 'unknown error'} (${storageInfo.path})`);
+    }
+    const blobStorage = new vfs_1.BlobStorage(workspacePath, storageInfo.custom ? { blobRoot: storageInfo.path } : {});
+    const thumbnailStorage = new vfs_1.ThumbnailStorage(workspacePath);
+    const api = new vfs_1.VFSAPI(db, blobStorage, thumbnailStorage, workspacePath);
     const events = new event_bus_1.EventBus();
-    const mediaArchive = new media_archive_1.MediaArchiveWorker({
-        api,
-        store,
-        events,
-        workspacePath,
-        fixedTargetPath: profile === 'development' ? (0, vfs_1.profilePaths)(dataHomePath, profile).archivePath : undefined,
-    });
-    mediaArchive.start();
     const ai = new ai_1.OllamaClient({
         endpoint: store.get().ollamaEndpoint,
         model: store.get().visionModel,
         language: store.get().language,
         promptTemplates: store.get().promptTemplates,
         maxConcurrency: store.get().ollamaMaxConcurrency,
+        // Vision generation on larger local models routinely exceeds one minute.
+        timeout: 180_000,
         media: {
             getMediaInfo: (hash) => {
                 const metadata = api.getMetadata(hash);
@@ -95,22 +91,16 @@ async function main() {
             getTagVocabulary: (limit) => api.getTagVocabulary({ limit }),
         },
     });
-    const scheduler = new scheduler_1.Scheduler({ api, ai, config: store, events });
     const external = (0, handlers_1.createAppExternalHandler)({
         api,
         ai,
         store,
-        scheduler,
         events,
         workspace: {
             getInfo: () => (0, workspace_config_1.getWorkspaceInfo)(activeResolution),
             setPath: (target) => (0, workspace_config_1.updateWorkspacePath)(target, activeResolution),
         },
-        mediaArchive: {
-            getStatus: () => mediaArchive.getStatus(),
-            updateConfig: (update) => mediaArchive.updateConfig(update),
-            runNow: () => mediaArchive.runNow(),
-        },
+        workspacePath,
     });
     const wsServer = (0, vfs_1.createWebSocketServer)(api, workspacePath, { port: websocketPort, profile }, external);
     const httpServer = (0, vfs_1.createHTTPServer)(api, {
@@ -143,14 +133,6 @@ async function main() {
                 capturedAt: result.capturedAt,
             });
         }
-        void scheduler.enqueuePair(result.hash);
-        mediaArchive.enqueue(result.hash);
-    });
-    // Permanent deletion removes app-owned copies (archive target) before the
-    // file row disappears. Restore re-enqueues archiving when it is enabled.
-    api.setPurgeHook((hash, metadata) => mediaArchive.deleteArchived(hash, metadata.blob_ext));
-    api.setRestoreHook((hash) => {
-        mediaArchive.enqueue(hash);
     });
     const applyConfig = (next) => {
         ai.updateConfig({
@@ -160,14 +142,9 @@ async function main() {
             promptTemplates: next.promptTemplates,
             maxConcurrency: next.ollamaMaxConcurrency,
         });
-        scheduler.updateConcurrency('classify', next.classifyConcurrency);
-        scheduler.updateConcurrency('rename', next.renameConcurrency);
-        scheduler.updatePaused('classify', next.classifyPaused);
-        scheduler.updatePaused('rename', next.renamePaused);
     };
     store.onChange((next) => {
         applyConfig(next);
-        mediaArchive.reconfigure();
         events.emit('config:updated', next);
     });
     ai.onStatus((available) => events.emit('ollama:status', { available }));
@@ -200,33 +177,36 @@ async function main() {
             console.warn('[App] Ollama model discovery failed:', error);
         }
     }
-    await scheduler.recoverStale();
-    // Convert persisted tasks for media the AI pipeline cannot process so old
-    // poison does not stay queued or counted as failed. Runs before the
-    // scheduler starts claiming work.
+    // The separate classify/rename queue is retired. Preserve its records but
+    // mark unfinished rows skipped so they are never claimed again.
     try {
-        const eligibilityGate = new media_eligibility_1.MediaEligibilityGate(api);
-        const ineligibleMimeTypes = eligibilityGate.ineligibleMimeTypes();
-        if (ineligibleMimeTypes.length > 0) {
-            const { count } = api.skipIneligibleTasks({
-                ineligibleMimeTypes,
-                error: media_eligibility_1.SKIPPED_MEDIA_ERROR,
-            });
-            if (count > 0) {
-                console.error(`[App] Skipped ${count} task(s) for AI-ineligible media: ${ineligibleMimeTypes.join(', ')}`);
-            }
+        const { count } = api.markTasksSkippedByType({
+            taskTypes: ['classify', 'rename'],
+            error: 'AI 任务已迁移到自动任务',
+        });
+        if (count > 0) {
+            console.error(`[App] Marked ${count} legacy AI task(s) as skipped`);
         }
     }
     catch (error) {
-        console.warn('[App] Failed to reconcile ineligible AI tasks:', error);
+        console.warn('[App] Failed to migrate legacy AI tasks:', error);
     }
-    // The loop always runs; per-task pause state controls which types are
-    // claimed. This keeps the archive runner and both AI switches independent.
-    scheduler.start();
+    // The media archive module is retired; unfinished archive tasks are kept as
+    // skipped history but are never claimed again.
+    try {
+        const { count } = api.markTasksSkippedByType({
+            taskTypes: ['archive'],
+            error: '媒体归档已移除',
+        });
+        if (count > 0) {
+            console.error(`[App] Marked ${count} legacy archive task(s) as skipped`);
+        }
+    }
+    catch (error) {
+        console.warn('[App] Failed to migrate legacy archive tasks:', error);
+    }
     const shutdown = () => {
         console.error('\nShutting down app...');
-        mediaArchive.stop();
-        scheduler.stop();
         ai.stopPeriodicHealthCheck();
         wsServer.close();
         httpServer.close();

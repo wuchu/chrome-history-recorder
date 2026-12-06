@@ -36,6 +36,9 @@ export interface PiRunConfigOverride {
   systemPrompt?: string;
   modelId?: string;
   agentDirSuffix?: string;
+  provider?: PiProviderConfig;
+  env?: Record<string, string>;
+  tools?: PiToolManifest[];
 }
 
 export interface PiToolApprovalRequest {
@@ -90,6 +93,7 @@ interface PiConnection {
   transport: PiWorkerTransport;
   steps: Map<string, Promise<AgentStep | null>>;
   toolErrors: Map<string, string>;
+  tools: Map<string, PiToolManifest>;
   pendingToolCalls: Map<string, AbortController>;
   pendingReady: PendingReady | null;
   pendingStatus: PendingStatus | null;
@@ -116,7 +120,6 @@ export class PiAgentHost {
   private readonly modelId: string;
   private readonly systemPrompt: string;
   private readonly tools: PiToolManifest[];
-  private readonly toolMap: Map<string, PiToolManifest>;
   private readonly toolHandlers: Record<string, PiToolHandler>;
   private readonly toolGuard?: (toolName: string, args: unknown) => void;
   private readonly toolApproval?: PiAgentHostOptions['toolApproval'];
@@ -142,7 +145,6 @@ export class PiAgentHost {
     this.modelId = options.modelId;
     this.systemPrompt = options.systemPrompt ?? CAPTURE_AGENT_SYSTEM_PROMPT;
     this.tools = options.tools ?? DEFAULT_PI_TOOLS;
-    this.toolMap = new Map(this.tools.map((tool) => [tool.name, tool]));
     this.toolHandlers = {
       ...createDefaultPiToolHandlers(),
       ...options.toolHandlers,
@@ -268,12 +270,14 @@ export class PiAgentHost {
     const agentDir = runtime.agentDirSuffix
       ? path.join(this.agentDir, runtime.agentDirSuffix)
       : this.agentDir;
+    const tools = runtime.tools ?? this.tools;
 
     const transport = this.createTransport({
       workerPath: this.workerPath,
       serviceName: `pi-agent-${run.id}`,
       env: {
         ...this.env,
+        ...(runtime.env ?? {}),
         PI_CODING_AGENT_DIR: agentDir,
       },
     });
@@ -283,6 +287,7 @@ export class PiAgentHost {
       transport,
       steps: new Map(),
       toolErrors: new Map(),
+      tools: new Map(tools.map((tool) => [tool.name, tool])),
       pendingToolCalls: new Map(),
       pendingReady: null,
       pendingStatus: null,
@@ -317,9 +322,9 @@ export class PiAgentHost {
         resumeSessionFile,
         agentDir,
         systemPrompt: runtime.systemPrompt ?? this.systemPrompt,
-        provider: this.provider,
+        provider: runtime.provider ?? this.provider,
         modelId: runtime.modelId ?? this.modelId,
-        tools: this.tools,
+        tools,
       },
     };
 
@@ -438,7 +443,7 @@ export class PiAgentHost {
     const existing = conn.steps.get(message.callId);
     if (existing) return existing;
 
-    const manifest = this.toolMap.get(message.toolName);
+    const manifest = conn.tools.get(message.toolName);
     const promise = (async () => {
       try {
         return await this.manager.recordStep({
@@ -461,6 +466,12 @@ export class PiAgentHost {
 
   private async handleToolInvoke(conn: PiConnection, message: ToolInvokeMessage): Promise<void> {
     await this.ensureStep(conn, message);
+    if (!conn.tools.has(message.toolName)) {
+      const error = `Tool ${message.toolName} is not available for this run`;
+      conn.toolErrors.set(message.callId, error);
+      this.sendToolResult(conn, message.callId, false, undefined, error);
+      return;
+    }
     const handler = this.toolHandlers[message.toolName];
     if (!handler) {
       const error = `No handler for tool ${message.toolName}`;

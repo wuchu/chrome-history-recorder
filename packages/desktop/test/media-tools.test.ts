@@ -7,6 +7,14 @@ import {
   type MediaPage,
 } from '../src/agent/tools/media-tools';
 import type { PiToolContext, PiToolHandler, PiToolResult } from '../src/agent/pi/protocol';
+import { AGENT_TOOL_SURFACE_NAMES, toolAccess } from '../src/agent/tools/catalog';
+import { READ_ONLY_AGENT_TOOL_NAMES } from '../src/agent/policy';
+import type { MediaVisionTarget } from '../src/agent/providers/vision';
+
+const DEFAULT_VISION_TARGET: MediaVisionTarget = {
+  endpoint: 'http://localhost:11434',
+  model: 'llava:7b',
+};
 
 class FakeMediaPage implements MediaPage {
   imageCandidates: MediaCandidate[] = [
@@ -76,7 +84,8 @@ class FakeMediaPage implements MediaPage {
 }
 
 class FakeLibrary implements LibraryBackend {
-  calls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+  calls: Array<{ method: string; params?: Record<string, unknown>; timeoutMs?: number }> = [];
+  responses: Record<string, { success: boolean; data?: unknown; error?: string }> = {};
   response: { success: boolean; data?: unknown; error?: string } = {
     success: true,
     data: {
@@ -103,10 +112,15 @@ class FakeLibrary implements LibraryBackend {
 
   async request<T = unknown>(
     method: string,
-    params?: Record<string, unknown>
+    params?: Record<string, unknown>,
+    timeoutMs?: number
   ): Promise<{ success: boolean; data?: T; error?: string }> {
-    this.calls.push({ method, params });
-    return this.response as { success: boolean; data?: T; error?: string };
+    this.calls.push({ method, params, timeoutMs });
+    return (this.responses[method] ?? this.response) as {
+      success: boolean;
+      data?: T;
+      error?: string;
+    };
   }
 
   thumbnailUrl(hash: string, size: 'small' | 'medium' | 'large' = 'medium'): string {
@@ -142,6 +156,7 @@ function setup(
     page?: FakeMediaPage | null;
     backend?: LibraryBackend | null;
     saveResult?: OneShotSaveResult;
+    resolveVisionTarget?: (runId: string) => MediaVisionTarget;
   } = {}
 ) {
   const page = options.page === undefined ? new FakeMediaPage() : options.page;
@@ -159,6 +174,7 @@ function setup(
     },
     library: () => options.backend ?? null,
     onSaved: (runId, counts) => savedCounts.push({ runId, counts }),
+    resolveVisionTarget: options.resolveVisionTarget ?? (() => DEFAULT_VISION_TARGET),
   });
 
   let toolCall = 0;
@@ -182,10 +198,24 @@ describe('createMediaTools', () => {
     const { tools } = setup();
     const names = tools.manifests.map((tool) => tool.name).sort();
 
-    expect(names).toEqual(['list_candidates', 'save_candidates', 'search_library']);
+    expect(names).toEqual([
+      'list_candidates',
+      'note_media',
+      'process_media',
+      'rename_media',
+      'save_candidates',
+      'search_library',
+      'star_media',
+      'tag_media',
+    ]);
     expect(tools.manifests.find((tool) => tool.name === 'list_candidates')?.kind).toBe('observe');
     expect(tools.manifests.find((tool) => tool.name === 'save_candidates')?.kind).toBe('capture');
     expect(tools.manifests.find((tool) => tool.name === 'search_library')?.kind).toBe('observe');
+    expect(tools.manifests.find((tool) => tool.name === 'process_media')?.kind).toBe('system');
+    expect(toolAccess('process_media')).toBe('write');
+    expect(READ_ONLY_AGENT_TOOL_NAMES.has('process_media')).toBe(true);
+    expect(AGENT_TOOL_SURFACE_NAMES.has('process_media')).toBe(true);
+    expect(AGENT_TOOL_SURFACE_NAMES.has('search_library')).toBe(true);
   });
 
   it('lists candidates with thumbnails, caches IDs, and saves them', async () => {
@@ -300,8 +330,201 @@ describe('createMediaTools', () => {
     );
   });
 
+  it('renames, tags, stars, and notes library items', async () => {
+    const backend = new FakeLibrary();
+    const file = {
+      hash: 'abc123',
+      mime_type: 'image/jpeg',
+      size: 1234,
+      source_url: 'https://example.com/cat.jpg',
+      source_domain: 'example.com',
+      captured_at: '2026-12-01T00:00:00.000Z',
+      ai_filename: 'cat.jpg',
+      tags: '["cat"]',
+      category: 'image',
+      confidence: 0.9,
+      is_starred: 0,
+      user_notes: null,
+    };
+    backend.responses.updateMetadata = {
+      success: true,
+      data: { success: true, updatedMetadata: { ...file, ai_filename: 'kitten.jpg' } },
+    };
+    backend.responses.removeFileTags = { success: true, data: { tags: [] } };
+    backend.responses.addFileTags = { success: true, data: { tags: ['cat', 'cute'] } };
+    backend.responses.setFileStarred = {
+      success: true,
+      data: { ...file, is_starred: 1 },
+    };
+    backend.responses.updateFileNotes = {
+      success: true,
+      data: { ...file, user_notes: 'keep' },
+    };
+    const { run } = setup({ backend });
+
+    await expect(
+      run('rename_media', { hash: 'abc123', filename: 'kitten.jpg' })
+    ).resolves.toMatchObject({ details: { filename: 'kitten.jpg' } });
+    await expect(
+      run('tag_media', { hash: 'abc123', addTags: ['cute'], removeTags: ['video'] })
+    ).resolves.toMatchObject({ details: { tags: ['cat', 'cute'] } });
+    await expect(run('star_media', { hash: 'abc123', starred: true })).resolves.toMatchObject({
+      details: { starred: true },
+    });
+    await expect(run('note_media', { hash: 'abc123', notes: 'keep' })).resolves.toMatchObject({
+      details: { notes: 'keep' },
+    });
+
+    expect(backend.calls.map((call) => call.method)).toEqual([
+      'updateMetadata',
+      'removeFileTags',
+      'addFileTags',
+      'setFileStarred',
+      'updateFileNotes',
+    ]);
+    expect(backend.calls[0]?.params).toEqual({
+      hash: 'abc123',
+      updates: { ai_filename: 'kitten.jpg' },
+    });
+  });
+
+  it('validates metadata tool input and missing items', async () => {
+    const noBackend = setup();
+    await expect(
+      noBackend.run('rename_media', { hash: 'abc123', filename: 'x.jpg' })
+    ).rejects.toThrow(/unavailable/);
+
+    const backend = new FakeLibrary();
+    const { run } = setup({ backend });
+    await expect(run('rename_media', { hash: '', filename: 'x.jpg' })).rejects.toThrow(
+      /hash is required/
+    );
+    await expect(run('rename_media', { hash: 'abc123', filename: 'a/b.jpg' })).rejects.toThrow(
+      /path separators/
+    );
+    await expect(run('tag_media', { hash: 'abc123' })).rejects.toThrow(/addTags or removeTags/);
+    await expect(
+      run('tag_media', { hash: 'abc123', addTags: ['x'], removeTags: 'bad' as never })
+    ).rejects.toThrow(/must be an array/);
+    await expect(run('star_media', { hash: 'abc123', starred: 'yes' as never })).rejects.toThrow(
+      /boolean/
+    );
+
+    backend.responses.setFileStarred = { success: true, data: null };
+    await expect(run('star_media', { hash: 'missing', starred: true })).rejects.toThrow(
+      /not found/
+    );
+  });
+
   it('reports a missing agent page', async () => {
     const { run } = setup({ page: null });
     await expect(run('list_candidates', {})).rejects.toThrow(/No matching page tab/);
+  });
+
+  it('processes captured media through the app batch RPC', async () => {
+    const backend = new FakeLibrary();
+    backend.responses.processMedia = {
+      success: true,
+      data: {
+        requested: 3,
+        included: 2,
+        processed: 1,
+        skipped: 1,
+        failed: 0,
+        results: [
+          { hash: 'a', status: 'processed', actions: ['classify'], tags: ['cat'] },
+          { hash: 'b', status: 'skipped', actions: ['classify'], reason: 'media is in the trash' },
+        ],
+      },
+    };
+    const { run } = setup({ backend });
+
+    const result = await run('process_media', {
+      hashes: ['a', 'a', 'b', 'c'],
+      actions: ['classify'],
+    });
+
+    expect(backend.calls[0]).toEqual({
+      method: 'processMedia',
+      params: {
+        hashes: ['a', 'b', 'c'],
+        actions: ['classify'],
+        vision: DEFAULT_VISION_TARGET,
+      },
+      timeoutMs: 600_000,
+    });
+    expect(result.content[0]).toMatchObject({ type: 'text' });
+    expect((result.content[0] as { text: string }).text).toContain(
+      'Processed 1, skipped 1, failed 0'
+    );
+    expect((result.content[0] as { text: string }).text).toContain('media is in the trash');
+  });
+
+  it('defaults process_media to both actions and validates input', async () => {
+    const backend = new FakeLibrary();
+    backend.responses.processMedia = {
+      success: true,
+      data: {
+        requested: 1,
+        included: 1,
+        processed: 1,
+        skipped: 0,
+        failed: 0,
+        results: [{ hash: 'a', status: 'processed', actions: ['classify', 'rename'] }],
+      },
+    };
+    const { run } = setup({ backend });
+
+    await run('process_media', { hashes: ['a'] });
+    expect(backend.calls[0]?.params).toEqual({
+      hashes: ['a'],
+      actions: ['classify', 'rename'],
+      vision: DEFAULT_VISION_TARGET,
+    });
+
+    await expect(run('process_media', { hashes: [] })).rejects.toThrow(/hashes is required/);
+    await expect(run('process_media', { hashes: ['a'], actions: ['other'] })).rejects.toThrow(
+      /classify or rename/
+    );
+
+    backend.responses.processMedia = { success: false, error: 'backend down' };
+    await expect(run('process_media', { hashes: ['a'] })).rejects.toThrow(/backend down/);
+  });
+
+  it('rejects a non-local vision target before calling the backend', async () => {
+    const backend = new FakeLibrary();
+    const { run } = setup({
+      backend,
+      resolveVisionTarget: () => {
+        throw new Error('媒体识别仅支持本地模型，请为该任务选择本地 Ollama 提供商。');
+      },
+    });
+
+    await expect(run('process_media', { hashes: ['a'] })).rejects.toThrow(/仅支持本地模型/);
+    expect(backend.calls).toHaveLength(0);
+  });
+
+  it('adds a vision-model hint when a text-only model fails', async () => {
+    const backend = new FakeLibrary();
+    backend.responses.processMedia = {
+      success: true,
+      data: {
+        requested: 1,
+        included: 1,
+        processed: 0,
+        skipped: 0,
+        failed: 1,
+        results: [
+          { hash: 'a', status: 'failed', actions: ['classify'], reason: 'model rejected image' },
+        ],
+      },
+    };
+    const { run } = setup({
+      backend,
+      resolveVisionTarget: () => ({ endpoint: 'http://localhost:11434', model: 'llama3:8b' }),
+    });
+
+    const result = await run('process_media', { hashes: ['a'], actions: ['classify'] });
+    expect((result.content[0] as { text: string }).text).toContain('可能不支持图像输入');
   });
 });

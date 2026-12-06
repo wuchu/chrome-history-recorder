@@ -167,8 +167,15 @@ export function evaluateVideoResponse(input: VideoEvaluationInput): VideoEvaluat
   const { ranged, totalSize } = analyzeResource(headers, contentLength);
 
   if (config.videoMode === 'off') return { eligible: false, silent: true, totalSize };
+  if (!config.captureVideos) return { eligible: false, silent: true, totalSize };
   if (!isVideoMime(mimeType) && !isAudioMime(mimeType)) {
     return { eligible: false, silent: true, totalSize };
+  }
+  if (isVideoMime(mimeType) && config.enabledVideoTypes.length > 0) {
+    const base = stripMimeParameters(mimeType);
+    if (!config.enabledVideoTypes.some((type) => stripMimeParameters(type) === base)) {
+      return { eligible: false, reason: 'video-type-disabled', totalSize };
+    }
   }
   if (!isHttpUrl(url)) return { eligible: false, silent: true, totalSize };
   if (isPlaylistMime(mimeType) || isStreamingSegmentUrl(url)) {

@@ -156,6 +156,21 @@ body {
   box-shadow: var(--options-card-shadow);
 }
 
+.options-tabs .ant-tabs-nav {
+  margin-bottom: 16px;
+}
+
+.options-tabs .ant-tabs-tab {
+  padding: 8px 4px;
+}
+
+.options-tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+}
+
 .full-width {
   width: 100%;
 }

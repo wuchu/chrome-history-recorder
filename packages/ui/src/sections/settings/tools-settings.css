@@ -1,0 +1,79 @@
+.tools-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tools-hint.ant-typography {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.tool-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.tool-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-secondary);
+}
+
+.tool-row:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.tool-row:last-child {
+  padding-bottom: 0;
+}
+
+.tool-row.is-disabled {
+  opacity: 0.64;
+}
+
+.tool-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tool-titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tool-name {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fill-secondary, rgba(127, 127, 127, 0.12));
+  color: var(--text-primary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.tool-label {
+  color: var(--text-primary);
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tool-description.ant-typography {
+  margin: 0;
+  font-size: 12px;
+}
+
+.tool-row > .ant-switch {
+  flex: none;
+  margin-top: 2px;
+}

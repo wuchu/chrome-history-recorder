@@ -76,10 +76,7 @@ export interface ExtensionConfig {
   videoCaptureMode: VideoCaptureMode;
   videoCaptureModeByHost: Record<string, VideoCaptureMode>;
   videoAssemblyFillGaps: boolean;
-  mediaArchiveEnabled: boolean;
-  mediaArchiveTargetPath: string;
-  mediaArchiveIntervalMinutes: number;
-  mediaArchiveConcurrency: number;
+  mediaStoragePath: string;
 }
 
 export const DEFAULT_EXTENSION_CONFIG: ExtensionConfig = {
@@ -97,33 +94,8 @@ export const DEFAULT_EXTENSION_CONFIG: ExtensionConfig = {
   videoCaptureMode: DEFAULT_VIDEO_CAPTURE_MODE,
   videoCaptureModeByHost: { ...DEFAULT_VIDEO_CAPTURE_MODE_BY_HOST },
   videoAssemblyFillGaps: true,
-  mediaArchiveEnabled: false,
-  mediaArchiveTargetPath: '',
-  mediaArchiveIntervalMinutes: 5,
-  mediaArchiveConcurrency: 1,
+  mediaStoragePath: '',
 };
-
-export interface OllamaModel {
-  name: string;
-  modifiedAt?: string;
-  size?: number;
-  family?: string;
-  parameterSize?: string;
-  quantizationLevel?: string;
-}
-
-export interface SchedulerTaskTypeStatus {
-  state: 'running' | 'paused';
-  processing: number;
-  concurrency: number;
-}
-
-export interface SchedulerStatus {
-  state: 'running' | 'paused';
-  running: boolean;
-  processing: number;
-  byType: Record<string, SchedulerTaskTypeStatus>;
-}
 
 export interface WorkspaceConfigInfo {
   path: string;
@@ -142,58 +114,23 @@ export interface WorkspacePathUpdateResult {
   pendingPath: string;
 }
 
-export interface MediaArchiveStatus {
-  enabled: boolean;
-  targetPath: string;
-  intervalMinutes: number;
-  concurrency: number;
-  running: boolean;
-  lastRunAt?: string;
-  pendingCount: number;
-  failedCount: number;
-  lastError?: string;
+export interface MediaStorageInfo {
+  path: string;
+  defaultPath: string;
+  custom: boolean;
+  available: boolean;
+  error?: string;
 }
 
-export interface MediaArchiveConfigUpdate {
-  enabled?: boolean;
-  targetPath?: string;
-  intervalMinutes?: number;
-  concurrency?: number;
+export interface MediaStorageUpdateResult {
+  success: boolean;
+  mediaStoragePath?: string;
+  defaultPath?: string;
+  restartRequired?: boolean;
+  error?: string;
 }
-
-export type TaskType = 'classify' | 'rename' | (string & {});
 
 export type TaskStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'skipped';
-
-export interface TaskItem {
-  id: number;
-  task_type: TaskType;
-  target_hash: string;
-  status: TaskStatus;
-  priority: number;
-  attempts: number;
-  max_attempts: number;
-  next_run_at: string | null;
-  started_at: string | null;
-  completed_at: string | null;
-  error: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface TaskTypeSummary {
-  pending: number;
-  processing: number;
-  completed: number;
-  failed: number;
-  skipped: number;
-  total: number;
-}
-
-export interface QueueStatus extends TaskTypeSummary {
-  scheduler?: SchedulerStatus;
-  byType?: Record<string, TaskTypeSummary>;
-}
 
 export interface VFSTagRecord {
   id: number;
@@ -208,7 +145,6 @@ export interface VFSTagRecord {
 
 export interface ServiceStatus {
   vfsConnected: boolean;
-  ollamaAvailable: boolean;
 }
 
 export interface MediaStats {

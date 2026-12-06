@@ -75,13 +75,34 @@ export function getMimeTypeFromExtension(ext: string): string {
 /**
  * Blob storage class
  */
+export interface BlobStorageOptions {
+  /** Directory that holds `<hash>.<ext>` files directly. Defaults to `<workspace>/blobs`. */
+  blobRoot?: string;
+  /** Temporary directory on the same filesystem as the blob root. */
+  tempRoot?: string;
+}
+
 export class BlobStorage {
   private blobsPath: string;
   private tmpPath: string;
 
-  constructor(workspacePath: string) {
-    this.blobsPath = path.join(workspacePath, 'blobs');
-    this.tmpPath = path.join(workspacePath, '.tmp');
+  constructor(workspacePath: string, options: BlobStorageOptions = {}) {
+    this.blobsPath = options.blobRoot ?? path.join(workspacePath, 'blobs');
+    this.tmpPath =
+      options.tempRoot ??
+      (options.blobRoot ? path.join(options.blobRoot, '.tmp') : path.join(workspacePath, '.tmp'));
+  }
+
+  private assertRootAvailable(): void {
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(this.blobsPath);
+    } catch {
+      throw new Error(`Media storage directory is unavailable: ${this.blobsPath}`);
+    }
+    if (!stat.isDirectory()) {
+      throw new Error(`Media storage path is not a directory: ${this.blobsPath}`);
+    }
   }
 
   /**
@@ -96,6 +117,7 @@ export class BlobStorage {
    * Temporary files live outside `blobs/` so they are never indexed.
    */
   createTempFilePath(): string {
+    this.assertRootAvailable();
     fs.mkdirSync(this.tmpPath, { recursive: true, mode: 0o755 });
     return path.join(this.tmpPath, `upload-${crypto.randomUUID()}.tmp`);
   }
@@ -109,6 +131,7 @@ export class BlobStorage {
     hash: string,
     mimeType: string
   ): { saved: boolean; ext: string; size: number } {
+    this.assertRootAvailable();
     const ext = getExtensionFromMimeType(mimeType);
     const filePath = this.getBlobPath(hash, ext);
     const size = fs.statSync(tempPath).size;
@@ -144,6 +167,7 @@ export class BlobStorage {
     hash: string,
     mimeType: string
   ): { saved: boolean; ext: string; size: number } {
+    this.assertRootAvailable();
     const ext = getExtensionFromMimeType(mimeType);
     const filePath = this.getBlobPath(hash, ext);
 
@@ -204,7 +228,12 @@ export class BlobStorage {
    * List all blobs
    */
   listBlobs(): Array<{ hash: string; ext: string; path: string; size: number }> {
-    const files = fs.readdirSync(this.blobsPath);
+    let files: string[];
+    try {
+      files = fs.readdirSync(this.blobsPath);
+    } catch {
+      return [];
+    }
     const blobs: Array<{ hash: string; ext: string; path: string; size: number }> = [];
 
     for (const file of files) {

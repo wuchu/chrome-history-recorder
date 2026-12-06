@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeTurnOf,
+  activityLabel,
+  activityOf,
   contextText,
   groupThreads,
   toolDescription,
@@ -35,10 +37,12 @@ function state(overrides: Partial<CopilotState> = {}): CopilotState {
     turns: [],
     activeTurnId: null,
     provider: {
-      activeProvider: 'ollama',
+      providerId: 'ollama',
+      providerName: 'Ollama',
       modelId: 'mock',
       baseUrl: 'http://localhost:11434/v1',
-      ollamaAvailable: true,
+      local: true,
+      available: true,
       degraded: false,
       reason: null,
       checkedAt: 1,
@@ -59,6 +63,9 @@ function state(overrides: Partial<CopilotState> = {}): CopilotState {
     tabs: [],
     queuedCount: 0,
     modelId: 'mock',
+    providerId: 'ollama',
+    providerName: 'Ollama',
+    selection: { providerId: 'ollama', modelId: 'mock' },
     permissionMode: 'auto',
     pendingApproval: null,
     ...overrides,
@@ -118,6 +125,30 @@ describe('groupThreads', () => {
 });
 
 describe('copilot view model', () => {
+  function chatTurn(overrides: Partial<ChatTurnView> = {}): ChatTurnView {
+    return {
+      id: 'turn-1',
+      threadId: 'main',
+      userMessageId: 'msg-1',
+      runId: null,
+      status: 'queued',
+      createdAt: 1,
+      endedAt: null,
+      run: null,
+      tools: [],
+      ...overrides,
+    } as ChatTurnView;
+  }
+
+  function run(status: string) {
+    return {
+      status,
+      savedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+    } as unknown as ChatTurnView['run'];
+  }
+
   it('maps tool status/description safely', () => {
     expect(toolStatus(tool('failed'))).toBe('error');
     expect(toolStatus(tool('started'))).toBe('loading');
@@ -177,5 +208,63 @@ describe('copilot view model', () => {
     expect(turnStatusLine(turn, 2)).toContain('运行中');
     expect(turnStatusLine(turn, 2)).toContain('保存 3');
     expect(turnStatusLine(turn, 2)).toContain('排队 2');
+  });
+
+  it('derives live activity from the active or newest live turn', () => {
+    const running = chatTurn({ status: 'running', runId: 'run-1', run: run('running') });
+    expect(activityOf(state({ turns: [running], activeTurnId: running.id }))).toEqual({
+      kind: 'live',
+      turn: running,
+    });
+
+    const paused = chatTurn({ id: 'turn-2', status: 'paused', runId: 'run-2', run: run('paused') });
+    expect(activityOf(state({ turns: [running, paused] }))).toEqual({ kind: 'live', turn: paused });
+
+    const waiting = chatTurn({
+      id: 'turn-3',
+      status: 'waiting_for_user',
+      runId: 'run-3',
+      run: run('waiting_for_user'),
+    });
+    expect(activityOf(state({ turns: [waiting] }))?.turn.status).toBe('waiting_for_user');
+  });
+
+  it('falls back to the newest queued turn and reports the queued count', () => {
+    const first = chatTurn({ id: 'turn-1' });
+    const second = chatTurn({ id: 'turn-2' });
+    const activity = activityOf(state({ turns: [first, second], queuedCount: 2 }));
+    expect(activity).toMatchObject({ kind: 'queued', count: 2 });
+    expect(activity?.kind === 'queued' ? activity.turn.id : '').toBe('turn-2');
+
+    const live = chatTurn({ status: 'running', runId: 'run-1', run: run('running') });
+    expect(
+      activityOf(state({ turns: [live, second], activeTurnId: live.id, queuedCount: 1 }))
+    ).toMatchObject({ kind: 'live' });
+  });
+
+  it('ignores terminal turns, including restart-recovered interrupts', () => {
+    expect(activityOf(null)).toBeNull();
+    expect(activityOf(state({ turns: [] }))).toBeNull();
+    const interrupted = chatTurn({
+      status: 'interrupted',
+      runId: 'run-1',
+      run: run('interrupted'),
+    });
+    const completed = chatTurn({ status: 'completed', runId: 'run-2', run: run('completed') });
+    expect(activityOf(state({ turns: [completed, interrupted] }))).toBeNull();
+  });
+
+  it('labels queued and live activity', () => {
+    expect(activityLabel({ kind: 'queued', turn: chatTurn(), count: 1 })).toBe(
+      '已排队，等待当前任务完成…'
+    );
+    expect(activityLabel({ kind: 'queued', turn: chatTurn(), count: 3 })).toContain('排队 3');
+    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'paused' }) })).toBe('已暂停');
+    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'waiting_for_user' }) })).toBe(
+      '等待你接管页面…'
+    );
+    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'running' }) })).toBe(
+      '正在思考…'
+    );
   });
 });

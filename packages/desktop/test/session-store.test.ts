@@ -40,6 +40,31 @@ describe('CaptureSessionStore', () => {
     expect(snapshots.length).toBeGreaterThan(1);
   });
 
+  it('records target identity and the error reason for failed sessions', () => {
+    const store = new CaptureSessionStore();
+    store.start({
+      pageUrl: 'https://example.com/watch',
+      view: 'page',
+      target: 'chrome',
+      targetId: 'c3:t7',
+      targetLabel: 'Chrome · Example',
+    });
+    const active = store.snapshot();
+    expect(active).toMatchObject({
+      status: 'active',
+      target: 'chrome',
+      targetId: 'c3:t7',
+      targetLabel: 'Chrome · Example',
+      errorReason: null,
+    });
+
+    store.stop('bridge-disconnected', 'error');
+    const failed = store.snapshot();
+    expect(failed.status).toBe('error');
+    expect(failed.errorReason).toBe('bridge-disconnected');
+    expect(failed.events.some((event) => event.kind === 'session-error')).toBe(true);
+  });
+
   it('does not count unpaired tracks as complete videos', () => {
     const store = new CaptureSessionStore();
     store.start({ pageUrl: 'https://example.com/', view: 'page' });

@@ -232,6 +232,12 @@ describe('validateWorkspaceTarget', () => {
     const marked = makeTempDir();
     writeWorkspaceMarker(marked, 'development');
     expect(validateWorkspaceTarget(marked)).toBe(marked);
+
+    // `pnpm dev:setup` seeds config files before the first backend start.
+    const seeded = makeTempDir();
+    writeWorkspaceMarker(seeded, 'development');
+    fs.writeFileSync(path.join(seeded, 'config.json'), '{}');
+    expect(validateWorkspaceTarget(seeded)).toBe(seeded);
   });
 
   it('accepts an existing workspace and rejects other non-empty directories', () => {

@@ -403,6 +403,14 @@ export declare class SQLiteDatabase {
      */
     recordSkippedTask(params: RecordSkippedTaskParams): boolean;
     /**
+     * Mark all pending/processing tasks of the given types as skipped. Used by
+     * the app when the classify/rename scheduler is retired.
+     */
+    markTasksSkippedByType(params: {
+        taskTypes: string[];
+        error: string;
+    }): number;
+    /**
      * Requeue every eligible task of a type (full rescan), creating rows for
      * files that never had that task type. Ineligible media becomes or remains
      * skipped and is never reset to pending.

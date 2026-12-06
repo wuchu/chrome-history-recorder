@@ -329,3 +329,44 @@ describe('BlobStorage', () => {
     });
   });
 });
+
+describe('BlobStorage custom root', () => {
+  it('writes directly into the configured root and keeps temp files on the same filesystem', () => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'vfs-blob-workspace-'));
+    const custom = fs.mkdtempSync(path.join(os.tmpdir(), 'vfs-custom-blobs-'));
+    try {
+      const storage = new BlobStorage(workspace, { blobRoot: custom });
+      expect(storage.saveBlob(Buffer.from('x'), 'abcd1234', 'image/png')).toMatchObject({
+        saved: true,
+        ext: 'png',
+      });
+      expect(fs.existsSync(path.join(custom, 'abcd1234.png'))).toBe(true);
+
+      const temp = storage.createTempFilePath();
+      expect(path.dirname(temp)).toBe(path.join(custom, '.tmp'));
+      fs.writeFileSync(temp, Buffer.from('y'));
+      expect(storage.finalizeTempFile(temp, 'efgh5678', 'image/jpeg')).toMatchObject({
+        saved: true,
+        ext: 'jpg',
+      });
+      expect(fs.existsSync(path.join(custom, 'efgh5678.jpg'))).toBe(true);
+    } finally {
+      fs.rmSync(workspace, { recursive: true, force: true });
+      fs.rmSync(custom, { recursive: true, force: true });
+    }
+  });
+
+  it('fails explicitly and does not create a missing root', () => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'vfs-blob-workspace-'));
+    const missing = path.join(os.tmpdir(), `vfs-missing-${Date.now()}`);
+    try {
+      const storage = new BlobStorage(workspace, { blobRoot: missing });
+      expect(() => storage.saveBlob(Buffer.from('x'), 'abcd1234', 'image/png')).toThrow(
+        /unavailable/
+      );
+      expect(fs.existsSync(missing)).toBe(false);
+    } finally {
+      fs.rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+});

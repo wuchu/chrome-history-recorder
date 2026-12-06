@@ -110,7 +110,7 @@ const TAB_ID_PARAMETER = {
   description: 'Optional page tab ID; defaults to the active tab',
 } as const;
 
-const BROWSER_TOOL_MANIFESTS: PiToolManifest[] = [
+export const BROWSER_TOOL_MANIFESTS: PiToolManifest[] = [
   {
     name: 'navigate',
     label: 'Navigate',

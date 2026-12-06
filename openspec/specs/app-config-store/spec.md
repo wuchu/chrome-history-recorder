@@ -3,9 +3,7 @@
 ## Purpose
 
 Own runtime configuration in the app process and expose it to the extension through RPC and mirrored capture settings.
-
 ## Requirements
-
 ### Requirement: App owns configuration
 
 The app SHALL be the source of truth for runtime configuration, persisted in the workspace.
@@ -54,34 +52,6 @@ The options page SHALL read and write configuration through app RPC rather than 
 #### Scenario: Write configuration
 - **WHEN** the user changes a setting
 - **THEN** the options page SHALL persist the change through app RPC and display a failure if the app rejects it
-
-### Requirement: Media archive configuration
-
-The app SHALL persist media archive settings as part of its runtime configuration and SHALL apply safe defaults when they are missing or invalid.
-
-The settings are `mediaArchiveEnabled` (boolean, default `false`), `mediaArchiveTargetPath` (string, default empty), and `mediaArchiveIntervalMinutes` (integer, default `5`).
-
-#### Scenario: Load legacy configuration
-- **WHEN** the persisted configuration does not contain any media archive fields
-- **THEN** the app SHALL load them with their default values
-- **AND** it SHALL NOT fail to start
-
-#### Scenario: Normalize interval
-- **WHEN** the persisted or updated interval is below 1 or above 1440
-- **THEN** the app SHALL clamp it into the 1–1440 range
-
-#### Scenario: Trim target path
-- **WHEN** a target path is saved with surrounding whitespace
-- **THEN** the app SHALL persist the trimmed value
-
-#### Scenario: Expose settings to the extension
-- **WHEN** the extension calls `getConfig`
-- **THEN** the response SHALL include the three media archive fields
-
-#### Scenario: Reject enabling without a valid target
-- **WHEN** the user enables the archive without a target path or with an invalid target
-- **THEN** the app SHALL reject the update
-- **AND** it SHALL NOT persist `mediaArchiveEnabled = true`
 
 ### Requirement: Ollama chat concurrency configuration
 
@@ -154,3 +124,34 @@ The app SHALL migrate the legacy global scheduling fields without losing user in
 - **WHEN** legacy configuration sets `classificationPaused` to `false` and the new pause fields are absent
 - **THEN** the app SHALL migrate the value before applying default values
 - **AND** both `classifyPaused` and `renamePaused` SHALL become `false`
+
+### Requirement: Media storage root configuration
+
+The app SHALL persist the media storage root as part of its runtime configuration and SHALL apply safe defaults when it is missing or invalid. The setting is `mediaStoragePath` (string, default empty). Empty means `<workspace>/blobs`; a non-empty value is the custom blob directory.
+
+The app SHALL migrate a non-empty legacy `mediaArchiveTargetPath` into `mediaStoragePath` and SHALL drop the legacy `mediaArchiveEnabled`, `mediaArchiveIntervalMinutes`, and `mediaArchiveConcurrency` fields.
+
+#### Scenario: Load legacy configuration
+- **WHEN** the persisted configuration does not contain `mediaStoragePath`
+- **THEN** the app SHALL load it as empty
+- **AND** it SHALL NOT fail to start
+
+#### Scenario: Migrate the legacy archive target
+- **WHEN** the persisted configuration has a non-empty `mediaArchiveTargetPath`
+- **THEN** the app SHALL use that value as `mediaStoragePath`
+- **AND** it SHALL ignore the legacy archive enable/interval/concurrency fields
+
+#### Scenario: Trim the path
+- **WHEN** a path is saved with surrounding whitespace
+- **THEN** the app SHALL persist the trimmed value
+
+#### Scenario: Expose the setting to the extension
+- **WHEN** the extension calls `getConfig`
+- **THEN** the response SHALL include `mediaStoragePath`
+- **AND** it SHALL NOT include media archive fields
+
+#### Scenario: Config does not validate the filesystem
+- **WHEN** configuration is loaded or updated through the generic config path
+- **THEN** the app SHALL NOT require the directory to exist at that layer
+- **AND** filesystem validation SHALL happen through the media storage path update RPC and at startup
+

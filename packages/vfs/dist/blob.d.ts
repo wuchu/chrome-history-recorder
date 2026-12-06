@@ -18,10 +18,17 @@ export declare function getMimeTypeFromExtension(ext: string): string;
 /**
  * Blob storage class
  */
+export interface BlobStorageOptions {
+    /** Directory that holds `<hash>.<ext>` files directly. Defaults to `<workspace>/blobs`. */
+    blobRoot?: string;
+    /** Temporary directory on the same filesystem as the blob root. */
+    tempRoot?: string;
+}
 export declare class BlobStorage {
     private blobsPath;
     private tmpPath;
-    constructor(workspacePath: string);
+    constructor(workspacePath: string, options?: BlobStorageOptions);
+    private assertRootAvailable;
     /**
      * Get blob file path
      */

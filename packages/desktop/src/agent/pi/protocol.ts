@@ -17,6 +17,8 @@ export interface PiProviderConfig {
   api: string;
   apiKeyEnv: string;
   models: PiProviderModel[];
+  headers?: Record<string, string>;
+  authHeader?: boolean;
   compat?: Record<string, unknown>;
 }
 

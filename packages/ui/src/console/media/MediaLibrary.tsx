@@ -29,7 +29,6 @@ import {
   onLibraryToolbarCommand,
   publishLibraryToolbar,
   reconnectVFS,
-  refreshTask,
   setFileStarred,
 } from '../runtime';
 import type { LibraryView, SourceDomainCount, VFSTagRecord } from '../types';
@@ -552,18 +551,6 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
     }
   }, [filteredMedia, selectedItem]);
 
-  const handleRefreshTask = useCallback((taskType: 'classify' | 'rename', hash: string) => {
-    refreshTask(taskType, hash)
-      .then((result) => {
-        if (!result.success && result.reason) {
-          message.warning(result.reason);
-        }
-      })
-      .catch((error) => {
-        console.error(`[MediaLibrary] Failed to requeue ${taskType} for ${hash}:`, error);
-      });
-  }, []);
-
   const handleDelete = useCallback(
     async (hash: string) => {
       try {
@@ -756,28 +743,6 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
       },
     });
   }, [selectedItems, sendMessage, loadTags, loadTrashStats]);
-
-  const handleBulkRequeue = useCallback(
-    async (taskType: 'classify' | 'rename') => {
-      if (selectedItems.length === 0) return;
-      let failed = 0;
-      await mapLimit(selectedItems, 4, async (item) => {
-        try {
-          const result = await refreshTask(taskType, item.hash);
-          if (!result.success && !result.skipped) failed += 1;
-        } catch (error) {
-          failed += 1;
-          console.error('[MediaLibrary] Batch requeue failed:', item.hash, error);
-        }
-      });
-      if (failed > 0) {
-        message.warning(`${failed} 项重新入队失败`);
-      } else {
-        message.success(`已重新入队 ${selectedItems.length} 项`);
-      }
-    },
-    [selectedItems]
-  );
 
   const handleBulkRestore = useCallback(() => {
     if (selectedItems.length === 0) return;
@@ -1261,20 +1226,6 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                 </Button>
                 <Button
                   size="small"
-                  disabled={!selectedHashes.size}
-                  onClick={() => void handleBulkRequeue('classify')}
-                >
-                  重新分类
-                </Button>
-                <Button
-                  size="small"
-                  disabled={!selectedHashes.size}
-                  onClick={() => void handleBulkRequeue('rename')}
-                >
-                  重新命名
-                </Button>
-                <Button
-                  size="small"
                   type="primary"
                   disabled={!selectedHashes.size || exporting}
                   loading={exporting}
@@ -1363,7 +1314,6 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
           item={selectedItem}
           onClose={() => setSelectedItem(null)}
           onDeleteRequest={requestDelete}
-          onRefreshTask={handleRefreshTask}
           onToggleStar={handleToggleStar}
           onDownload={(item) => {
             void downloadMedia(buildVfsDownloadUrl(item.hash), item.ai_filename || undefined);

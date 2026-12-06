@@ -4,10 +4,8 @@ import {
   READ_ONLY_AGENT_TOOL_NAMES,
   type AgentPolicySettings,
 } from '../src/agent/policy';
-import { DEFAULT_PI_TOOLS } from '../src/agent/pi/tools';
+import { PRESET_TOOL_NAMES } from '../src/agent/tools/catalog';
 import { createBrowserTools, READ_ONLY_BROWSER_TOOL_NAMES } from '../src/agent/tools/browser-tools';
-import { createMediaTools } from '../src/agent/tools/media-tools';
-import { createTabTools } from '../src/agent/tools/tab-tools';
 
 const SETTINGS: AgentPolicySettings = {
   allowedDomains: [],
@@ -15,46 +13,29 @@ const SETTINGS: AgentPolicySettings = {
   minDomainIntervalMs: 0,
 };
 
-function toolNames(): Set<string> {
-  const browser = createBrowserTools({ getPage: () => null });
-  const media = createMediaTools({
-    getPage: () => null,
-    saveCandidates: async () => ({ saved: 0, duplicate: 0, failed: 0, skipped: 0 }),
-  });
-  const tabs = createTabTools({
-    listTabs: () => [],
-    openTab: async () => {
-      throw new Error('unused');
-    },
-    activateTab: async () => {
-      throw new Error('unused');
-    },
-    closeTab: async () => ({ closed: false }),
-  });
-  return new Set(
-    [...DEFAULT_PI_TOOLS, ...browser.manifests, ...tabs.manifests, ...media.manifests].map(
-      (tool) => tool.name
-    )
-  );
-}
-
-describe('read-only tool policy coverage', () => {
-  it('allows exactly the registered agent tools', () => {
+describe('tool policy coverage', () => {
+  it('keeps the default surface read-only', () => {
     const policy = new AgentPolicy(SETTINGS);
-    const registered = toolNames();
-
-    expect(registered).toEqual(new Set(READ_ONLY_AGENT_TOOL_NAMES));
-    for (const name of registered) {
+    for (const name of READ_ONLY_AGENT_TOOL_NAMES) {
       expect(policy.isToolAllowed(name), name).toBe(true);
-      expect(() => policy.assertToolAllowed(name)).not.toThrow();
     }
-
+    for (const name of ['rename_media', 'tag_media', 'star_media', 'note_media']) {
+      expect(policy.isToolAllowed(name), name).toBe(false);
+    }
     const browser = createBrowserTools({ getPage: () => null }).manifests.map((tool) => tool.name);
     expect(new Set(browser)).toEqual(READ_ONLY_BROWSER_TOOL_NAMES);
   });
 
+  it('admits the preset surface and rejects disabled tools', () => {
+    const policy = new AgentPolicy(SETTINGS);
+    policy.setToolSurface(PRESET_TOOL_NAMES, (name) => name !== 'write_file');
+    expect(() => policy.assertToolAllowed('rename_media')).not.toThrow();
+    expect(() => policy.assertToolAllowed('write_file')).toThrow(/disabled/);
+  });
+
   it('rejects state-changing or unknown tool names', () => {
     const policy = new AgentPolicy(SETTINGS);
+    policy.setToolSurface(PRESET_TOOL_NAMES);
     for (const name of [
       'click',
       'type',
@@ -64,9 +45,12 @@ describe('read-only tool policy coverage', () => {
       'bash',
       'write',
       'purchase',
+      'cdp.send',
+      'page.eval',
+      'body.open',
     ]) {
       expect(policy.isToolAllowed(name), name).toBe(false);
-      expect(() => policy.assertToolAllowed(name), name).toThrow(/read-only policy/);
+      expect(() => policy.assertToolAllowed(name), name).toThrow(/registered tool policy/);
     }
   });
 });

@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Badge,
   Button,
   Card,
   Col,
-  Collapse,
   Form,
   Input,
   InputNumber,
@@ -21,10 +20,18 @@ import {
   message,
 } from 'antd';
 import { useDesktopEvent } from '../../bridge/hooks';
-import type { BackendState, SearchEngineId, SessionInfo } from '../../bridge/types';
+import type {
+  BackendState,
+  BridgeHostState,
+  SearchEngineId,
+  SessionInfo,
+} from '../../bridge/types';
 import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
 import { useDesktopTheme, type ThemeMode } from '../../theme';
+import { AiSettingsPane } from './AiSettingsPane';
+import { SettingsTabs } from './SettingsTabs';
+import { MediaStorageCard } from './MediaStorageCard';
 import {
   DEFAULT_MAX_VIDEO_SIZE,
   MAX_VIDEO_SIZE_LIMIT,
@@ -37,11 +44,6 @@ import {
 
 const api = window.desktop;
 const { Text, Paragraph } = Typography;
-
-const LANGUAGE_OPTIONS = [
-  { value: 'zh-CN', label: '中文' },
-  { value: 'en-US', label: 'English' },
-];
 
 const WORKSPACE_SOURCE_LABELS: Record<WorkspaceConfigInfo['source'], string> = {
   cli: '启动参数 (--workspace)',
@@ -74,12 +76,6 @@ const BACKEND_STATUS_LABELS: Record<string, string> = {
   restarting: '重启中…',
 };
 
-function formatModelSize(size?: number): string | undefined {
-  if (!size) return undefined;
-  if (size < 1024 * 1024 * 1024) return `${(size / 1024 / 1024).toFixed(0)} MB`;
-  return `${(size / 1024 / 1024 / 1024).toFixed(1)} GB`;
-}
-
 function formatBackendState(state: BackendState | null): string {
   if (!state) return '后端不可用';
   return [BACKEND_STATUS_LABELS[state.status] || state.status, state.workspacePath, state.error]
@@ -102,31 +98,43 @@ function SettingsSurface() {
   const {
     config,
     serviceStatus,
-    ollamaModels,
     workspaceInfo,
     workspaceLoading,
     loading,
     saving,
     error,
     refreshAll,
-    refreshOllamaModels,
-    refreshOllamaHealth,
     reconnectVfsService,
     saveConfig,
     syncMediaIndex,
     clearMediaIndex,
     refreshWorkspaceConfig,
     saveWorkspacePath,
+    mediaStorageInfo,
+    refreshMediaStorageInfo,
+    saveMediaStoragePath,
   } = useConsoleData();
 
-  const [endpointDraft, setEndpointDraft] = useState(config.ollamaEndpoint);
   const [maxVideoSizeMb, setMaxVideoSizeMb] = useState<number>(DEFAULT_MAX_VIDEO_SIZE_MB);
   const [videoModeHostDraft, setVideoModeHostDraft] = useState('');
-  const [ollamaConcurrencyDraft, setOllamaConcurrencyDraft] = useState<number>(
-    config.ollamaMaxConcurrency
-  );
   const [workspaceDraft, setWorkspaceDraft] = useState('');
   const [backendState, setBackendState] = useState<BackendState | null>(null);
+  const [bridgeState, setBridgeState] = useState<BridgeHostState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .bridgeGetState()
+      .then((state) => {
+        if (!cancelled) setBridgeState(state);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useDesktopEvent(api.onBridgeState, setBridgeState);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,10 +152,6 @@ function SettingsSurface() {
   useDesktopEvent(api.onBackendState, setBackendState);
 
   useEffect(() => {
-    setEndpointDraft(config.ollamaEndpoint);
-  }, [config.ollamaEndpoint]);
-
-  useEffect(() => {
     setMaxVideoSizeMb(Math.round(config.maxVideoSize / (1024 * 1024)));
   }, [config.maxVideoSize]);
 
@@ -160,10 +164,6 @@ function SettingsSurface() {
   }, [config.videoCaptureModeByHost]);
 
   useEffect(() => {
-    setOllamaConcurrencyDraft(config.ollamaMaxConcurrency);
-  }, [config.ollamaMaxConcurrency]);
-
-  useEffect(() => {
     setWorkspaceDraft(workspaceInfo?.pendingPath ?? workspaceInfo?.path ?? '');
   }, [workspaceInfo]);
 
@@ -173,12 +173,6 @@ function SettingsSurface() {
 
   const workspaceOverride = workspaceInfo?.source === 'cli' || workspaceInfo?.source === 'env';
 
-  const configuredModelAvailable = useMemo(() => {
-    if (ollamaModels.length === 0) return true;
-    if (!config.visionModel) return false;
-    return ollamaModels.some((model) => model.name === config.visionModel);
-  }, [config.visionModel, ollamaModels]);
-
   const saveSetting = async (
     updates: Partial<ExtensionConfig>,
     key: string,
@@ -186,34 +180,6 @@ function SettingsSurface() {
   ) => {
     await saveConfig(updates, key);
     messageApi.success(successText);
-  };
-
-  const handleEndpointSave = async () => {
-    const nextEndpoint = endpointDraft.trim();
-    if (!nextEndpoint || nextEndpoint === config.ollamaEndpoint) return;
-    await saveSetting({ ollamaEndpoint: nextEndpoint }, 'ollamaEndpoint', 'Ollama 地址已保存');
-    await refreshOllamaHealth();
-  };
-
-  const handleOllamaConcurrencySave = async () => {
-    const value = Math.floor(ollamaConcurrencyDraft);
-    if (!Number.isFinite(value) || value < 1 || value > 8) {
-      messageApi.error('Chat 最大并发数需在 1–8 之间');
-      setOllamaConcurrencyDraft(config.ollamaMaxConcurrency);
-      return;
-    }
-    if (value === config.ollamaMaxConcurrency) return;
-    await saveSetting({ ollamaMaxConcurrency: value }, 'ollamaMaxConcurrency', 'Chat 并发数已保存');
-  };
-
-  const handleRefreshModels = async () => {
-    try {
-      await refreshOllamaModels();
-      messageApi.success('模型列表已刷新');
-    } catch (refreshError) {
-      const text = refreshError instanceof Error ? refreshError.message : '刷新模型失败';
-      messageApi.error(text);
-    }
   };
 
   const handleRefreshWorkspace = async () => {
@@ -246,7 +212,7 @@ function SettingsSurface() {
         <Space direction="vertical" size={6}>
           <Text>保存后需要重启后端进程才会切换工作区。</Text>
           <Text type="secondary">
-            如果新目录为空，应用会把它初始化为全新的工作区，Ollama 等配置回到默认值。
+            如果新目录为空，应用会把它初始化为全新的工作区，应用配置回到默认值。
           </Text>
           <Text type="secondary">
             当前工作区 {workspaceInfo.path} 的数据和配置会原地保留，不会被移动或删除。
@@ -264,10 +230,6 @@ function SettingsSurface() {
         }
       },
     });
-  };
-
-  const handleModelChange = async (visionModel: string) => {
-    await saveSetting({ visionModel }, 'visionModel', `模型已切换为 ${visionModel}`);
   };
 
   const handleVideoCaptureToggle = async (checked: boolean) => {
@@ -379,461 +341,368 @@ function SettingsSurface() {
       {contextHolder}
       {modalContextHolder}
       <Spin spinning={loading} tip="加载配置中...">
-        <Space direction="vertical" size="large" className="full-width">
-          <DesktopSettingsCard notify={(kind, text) => messageApi[kind](text)} />
-          <Card className="options-card" title="数据与 Profile">
-            {!workspaceInfo ? (
-              <Text type="secondary">未连接后端，无法读取 profile 信息。</Text>
-            ) : (
-              <Space direction="vertical" size={6} className="full-width">
+        <SettingsTabs
+          general={
+            <>
+              <DesktopSettingsCard notify={(kind, text) => messageApi[kind](text)} />
+              <Card className="options-card" title="外观">
                 <div className="status-row">
-                  <Text strong>Profile</Text>
-                  <Tag color={dataProfile === 'production' ? 'green' : 'orange'}>
-                    {dataProfile ?? '—'}
-                  </Tag>
-                </div>
-                <div className="status-row">
-                  <Text strong>数据目录</Text>
-                  <Text code>{dataHomePath ?? '—'}</Text>
-                </div>
-                <div className="status-row">
-                  <Text strong>工作区</Text>
-                  <Text code>{workspaceInfo.path}</Text>
-                </div>
-                <div className="status-row">
-                  <Text strong>工作区标记</Text>
-                  <Tag color={markerTone}>{markerText}</Tag>
-                </div>
-                <div className="status-row">
-                  <Text strong>后端端口</Text>
-                  <Text code>{backendState?.wsUrl ?? '—'}</Text>
-                </div>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  开发与真实数据使用不同的目录、端口和存储命名空间；开发构建只连接 development
-                  后端。
-                </Text>
-              </Space>
-            )}
-          </Card>
-          <Card className="options-card" title="视频捕获">
-            <Form layout="vertical">
-              <Form.Item label="启用视频捕获">
-                <Switch
-                  checked={config.captureVideos}
-                  loading={saving.videoCapture}
-                  onChange={handleVideoCaptureToggle}
-                  checkedChildren="开启"
-                  unCheckedChildren="关闭"
-                />
-              </Form.Item>
-
-              <Form.Item
-                label="单个视频大小上限"
-                extra={`范围 ${MIN_VIDEO_SIZE_MB}–${MAX_VIDEO_SIZE_MB} MB。超过上限的视频会被跳过。`}
-              >
-                <InputNumber
-                  min={MIN_VIDEO_SIZE_MB}
-                  max={MAX_VIDEO_SIZE_MB}
-                  step={10}
-                  value={maxVideoSizeMb}
-                  addonAfter="MB"
-                  style={{ width: 200 }}
-                  onChange={(value) =>
-                    setMaxVideoSizeMb(typeof value === 'number' ? value : DEFAULT_MAX_VIDEO_SIZE_MB)
-                  }
-                  onBlur={handleMaxVideoSizeSave}
-                  onPressEnter={handleMaxVideoSizeSave}
-                />
-              </Form.Item>
-            </Form>
-          </Card>
-
-          <Card className="options-card" title="Ollama 设置">
-            <div className="status-row" style={{ marginBottom: 16 }}>
-              <Space direction="vertical" size={2}>
-                <Text strong>Ollama 状态</Text>
-                <Badge
-                  status={serviceStatus.ollamaAvailable ? 'success' : 'error'}
-                  text={serviceStatus.ollamaAvailable ? '可用' : '不可用'}
-                />
-              </Space>
-              <Button loading={saving.ollamaHealth} onClick={() => void refreshOllamaHealth()}>
-                检查 Ollama
-              </Button>
-            </div>
-
-            <Form layout="vertical">
-              <Form.Item
-                label="Ollama 地址"
-                extra="修改后失焦或按 Enter 保存，并用于后续健康检查和分类请求。"
-              >
-                <Input.Search
-                  value={endpointDraft}
-                  enterButton="保存"
-                  loading={saving.ollamaEndpoint}
-                  placeholder="http://localhost:11434"
-                  onChange={(event) => setEndpointDraft(event.target.value)}
-                  onBlur={() => void handleEndpointSave()}
-                  onSearch={() => void handleEndpointSave()}
-                />
-              </Form.Item>
-
-              <Form.Item
-                label="视觉模型"
-                validateStatus={
-                  config.visionModel && !configuredModelAvailable ? 'warning' : undefined
-                }
-                help={
-                  config.visionModel && !configuredModelAvailable
-                    ? `当前配置的模型 ${config.visionModel} 不在已发现的 Ollama 模型中`
-                    : undefined
-                }
-                extra="选择后立即保存。刷新模型只更新列表，不会覆盖当前选择。"
-              >
-                <Space.Compact className="full-width">
+                  <Space direction="vertical" size={2}>
+                    <Text strong>主题</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      跟随系统，或固定为亮色 / 暗色。设置会应用到窗口、媒体库、标签与聊天。
+                    </Text>
+                  </Space>
                   <Select
-                    className="full-width"
-                    showSearch
-                    placeholder={!config.visionModel ? '请选择模型' : undefined}
-                    value={config.visionModel}
-                    loading={saving.visionModel}
-                    onChange={(value) => void handleModelChange(value)}
-                    optionFilterProp="label"
+                    value={theme.mode}
+                    onChange={(value: ThemeMode) => theme.changeTheme(value)}
+                    style={{ width: 160 }}
                     options={[
-                      ...(config.visionModel && !configuredModelAvailable
-                        ? [{ value: config.visionModel, label: config.visionModel }]
-                        : []),
-                      ...ollamaModels.map((model) => ({
-                        value: model.name,
-                        label: model.name,
-                        title: model.name,
-                      })),
+                      { value: 'system', label: '主题：跟随系统' },
+                      { value: 'light', label: '主题：亮色' },
+                      { value: 'dark', label: '主题：暗色' },
                     ]}
-                    optionRender={(option) => {
-                      const model = ollamaModels.find((item) => item.name === option.value);
-                      const detail = model
-                        ? [
-                            model.parameterSize,
-                            model.quantizationLevel,
-                            formatModelSize(model.size),
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')
-                        : '当前配置值';
-                      return (
-                        <Space direction="vertical" size={0}>
-                          <span>{option.label}</span>
-                          {detail && <span className="model-option-meta">{detail}</span>}
-                        </Space>
-                      );
-                    }}
                   />
-                  <Button onClick={() => void handleRefreshModels()}>刷新模型</Button>
-                </Space.Compact>
-              </Form.Item>
+                </div>
+              </Card>
+            </>
+          }
+          ai={<AiSettingsPane />}
+          capture={
+            <>
+              <Card className="options-card" title="视频捕获">
+                <Form layout="vertical">
+                  <Form.Item label="启用视频捕获">
+                    <Switch
+                      checked={config.captureVideos}
+                      loading={saving.videoCapture}
+                      onChange={handleVideoCaptureToggle}
+                      checkedChildren="开启"
+                      unCheckedChildren="关闭"
+                    />
+                  </Form.Item>
 
-              <Form.Item label="输出语言">
-                <Select
-                  value={config.language}
-                  options={LANGUAGE_OPTIONS}
-                  onChange={(language) =>
-                    void saveSetting({ language }, 'config', '语言设置已保存')
-                  }
-                />
-              </Form.Item>
+                  <Form.Item
+                    label="单个视频大小上限"
+                    extra={`范围 ${MIN_VIDEO_SIZE_MB}–${MAX_VIDEO_SIZE_MB} MB。超过上限的视频会被跳过。`}
+                  >
+                    <InputNumber
+                      min={MIN_VIDEO_SIZE_MB}
+                      max={MAX_VIDEO_SIZE_MB}
+                      step={10}
+                      value={maxVideoSizeMb}
+                      addonAfter="MB"
+                      style={{ width: 200 }}
+                      onChange={(value) =>
+                        setMaxVideoSizeMb(
+                          typeof value === 'number' ? value : DEFAULT_MAX_VIDEO_SIZE_MB
+                        )
+                      }
+                      onBlur={handleMaxVideoSizeSave}
+                      onPressEnter={handleMaxVideoSizeSave}
+                    />
+                  </Form.Item>
+                </Form>
+              </Card>
+              <Card className="options-card" title="视频捕获（高级）">
+                <Paragraph type="secondary" style={{ marginBottom: 16 }}>
+                  `re-download` 会识别直链视频后重新下载完整文件；`buffer-only`
+                  只保存浏览器已经完整缓冲的字节（多段 Range
+                  无空洞才算完整），不会二次下载，适合抖音等带签名或防盗链的站点。流媒体分片（MSE/blob）仍不支持。
+                </Paragraph>
+                <Form layout="vertical">
+                  <Form.Item label="捕获格式" extra="仅这些 MIME 类型的视频会被识别为下载候选。">
+                    <Select
+                      mode="multiple"
+                      value={config.enabledVideoTypes}
+                      options={VIDEO_TYPE_OPTIONS}
+                      loading={saving.videoCapture}
+                      onChange={(types) => void handleVideoFormatsChange(types)}
+                      placeholder="选择至少一种视频格式"
+                    />
+                  </Form.Item>
 
-              <Form.Item
-                label="Chat 最大并发数"
-                extra="仅限制 /api/chat 请求；健康检查和模型列表不受此限制。范围 1–8，默认 1。修改后失焦或按 Enter 保存。"
-              >
-                <InputNumber
-                  min={1}
-                  max={8}
-                  value={ollamaConcurrencyDraft}
-                  addonAfter="并发"
-                  aria-label="Ollama Chat 最大并发数"
-                  style={{ width: 200 }}
-                  onChange={(value) =>
-                    setOllamaConcurrencyDraft(
-                      typeof value === 'number' ? value : config.ollamaMaxConcurrency
-                    )
-                  }
-                  onBlur={() => void handleOllamaConcurrencySave()}
-                  onPressEnter={() => void handleOllamaConcurrencySave()}
-                />
-              </Form.Item>
-            </Form>
-          </Card>
+                  <Form.Item
+                    label="默认捕获模式"
+                    extra="buffer-only 只接受已完整缓冲的内容，不补洞、不重试、不二次下载。"
+                  >
+                    <Select
+                      value={config.videoCaptureMode}
+                      loading={saving.videoCapture}
+                      onChange={(mode) =>
+                        void handleVideoCaptureModeChange(mode as VideoCaptureMode)
+                      }
+                      options={[
+                        { value: 're-download', label: '重新下载（re-download）' },
+                        { value: 'buffer-only', label: '只收完整缓冲（buffer-only）' },
+                      ]}
+                    />
+                  </Form.Item>
 
-          <Card className="options-card" title="外观">
-            <div className="status-row">
-              <Space direction="vertical" size={2}>
-                <Text strong>主题</Text>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  跟随系统，或固定为亮色 / 暗色。设置会应用到窗口、媒体库、标签、任务与聊天。
-                </Text>
-              </Space>
-              <Select
-                value={theme.mode}
-                onChange={(value: ThemeMode) => theme.changeTheme(value)}
-                style={{ width: 160 }}
-                options={[
-                  { value: 'system', label: '主题：跟随系统' },
-                  { value: 'light', label: '主题：亮色' },
-                  { value: 'dark', label: '主题：暗色' },
-                ]}
+                  <Form.Item
+                    label="按站点覆盖"
+                    extra="每行 host=mode，例如 douyin.com=buffer-only。默认已包含抖音相关域名。"
+                  >
+                    <Input.TextArea
+                      rows={3}
+                      value={videoModeHostDraft}
+                      onChange={(event) => setVideoModeHostDraft(event.target.value)}
+                      onBlur={() => void handleVideoModeHostSave()}
+                      placeholder={'douyin.com=buffer-only\ndouyinvod.com=buffer-only'}
+                    />
+                  </Form.Item>
+
+                  <Form.Item
+                    label="补齐缺失区间"
+                    extra="默认开启。开启后会对缺失区间在页面上下文向同一媒体 URL 发起 Range 请求，可能产生额外网络请求；关闭时只抓取捕获期间实际观察到的字节。"
+                  >
+                    <Switch
+                      checked={config.videoAssemblyFillGaps === true}
+                      loading={saving.videoCapture}
+                      onChange={(checked) => void handleFillGapsToggle(checked)}
+                      checkedChildren="开启"
+                      unCheckedChildren="关闭"
+                    />
+                  </Form.Item>
+                </Form>
+              </Card>
+              <Card className="options-card" title="Chrome 桥接">
+                <Paragraph type="secondary" style={{ marginBottom: 12 }}>
+                  扩展只作为本机 CDP 桥：在 Chrome 中启用扩展后，桌面端会把标签页、媒体捕获和 CDP
+                  能力作为工具使用。捕获目标的切换在「捕获」面板完成。
+                </Paragraph>
+                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                  <Space>
+                    <Badge
+                      status={bridgeState?.connected ? 'success' : 'default'}
+                      text={bridgeState?.connected ? '已连接' : '未连接'}
+                    />
+                    <Text type="secondary">{`端口 ${bridgeState?.port ?? '-'}`}</Text>
+                    <Text type="secondary">{`Profile ${bridgeState?.profile ?? '-'}`}</Text>
+                  </Space>
+                  <Text type="secondary">
+                    {`扩展 ID：${bridgeState?.extensionId ?? '等待连接'} · Chrome ${
+                      bridgeState?.chromeVersion ?? '-'
+                    }`}
+                  </Text>
+                  {bridgeState?.lastError ? (
+                    <Text type="danger">{bridgeState.lastError}</Text>
+                  ) : null}
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    若长时间未连接：确认 Chrome 已加载开发版扩展，并保持桌面端运行。桥接只监听
+                    127.0.0.1，不接受远程连接。
+                  </Text>
+                </Space>
+              </Card>
+            </>
+          }
+          storage={
+            <>
+              <MediaStorageCard
+                info={mediaStorageInfo}
+                saving={saving.mediaStorage}
+                onRefresh={() => void refreshMediaStorageInfo()}
+                onSave={saveMediaStoragePath}
+                onRestart={() => api.backendRestart()}
               />
-            </div>
-          </Card>
-
-          <Card className="options-card" title="工作区">
-            {!workspaceInfo ? (
-              <Text type="secondary">未连接后端，无法读取工作区路径。</Text>
-            ) : (
-              <Space direction="vertical" size={4}>
-                <Text type="secondary">当前路径</Text>
-                <Text code>{workspaceInfo.path}</Text>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  修改路径请展开下方「高级与诊断」；保存后需要重启后端才会生效。
-                </Text>
-              </Space>
-            )}
-          </Card>
-
-          <Collapse
-            ghost
-            items={[
-              {
-                key: 'advanced',
-                label: '高级与诊断',
-                children: (
-                  <Space direction="vertical" size="large" className="full-width">
-                    <Card
-                      className="options-card"
-                      title="服务状态"
-                      extra={<Button onClick={() => void refreshAll()}>全部刷新</Button>}
-                    >
-                      <Row gutter={[16, 16]}>
-                        <Col xs={24} md={12}>
-                          <div className="status-row">
-                            <Space direction="vertical" size={2}>
-                              <Text strong>VFS WebSocket</Text>
-                              <Badge
-                                status={serviceStatus.vfsConnected ? 'success' : 'error'}
-                                text={serviceStatus.vfsConnected ? '已连接' : '未连接'}
-                              />
-                            </Space>
-                            <Button
-                              loading={saving.vfsReconnect}
-                              onClick={() => void reconnectVfsService()}
-                            >
-                              重连 VFS
-                            </Button>
-                          </div>
-                        </Col>
-                      </Row>
-                    </Card>
-
-                    <Card className="options-card" title="媒体索引维护">
-                      <div className="status-row">
-                        <Space direction="vertical" size={2}>
-                          <Text strong>原始媒体索引</Text>
-                          <Badge
-                            status={serviceStatus.vfsConnected ? 'success' : 'error'}
-                            text={serviceStatus.vfsConnected ? 'VFS 已连接' : 'VFS 未连接'}
-                          />
-                        </Space>
-                        <Space>
-                          <Popconfirm
-                            title="清空索引"
-                            description="确定要清空所有索引吗？物理文件不会被删除，你可以随后重新同步。"
-                            onConfirm={() => void handleClearIndex()}
-                            okText="清空"
-                            cancelText="取消"
-                          >
-                            <Button
-                              danger
-                              loading={saving.clearIndex}
-                              disabled={!serviceStatus.vfsConnected}
-                            >
-                              清空索引
-                            </Button>
-                          </Popconfirm>
-                          <Button
-                            type="primary"
-                            loading={saving.syncBlobsToIndex}
-                            disabled={!serviceStatus.vfsConnected}
-                            onClick={() => void handleSyncMediaIndex()}
-                          >
-                            同步原始媒体到索引
-                          </Button>
-                        </Space>
-                      </div>
-                    </Card>
-
-                    <Card
-                      className="options-card"
-                      title="存储与工作空间"
-                      extra={
-                        <Button
-                          loading={workspaceLoading}
-                          onClick={() => void handleRefreshWorkspace()}
-                        >
-                          刷新
+              <Card className="options-card" title="数据与 Profile">
+                {!workspaceInfo ? (
+                  <Text type="secondary">未连接后端，无法读取 profile 信息。</Text>
+                ) : (
+                  <Space direction="vertical" size={6} className="full-width">
+                    <div className="status-row">
+                      <Text strong>Profile</Text>
+                      <Tag color={dataProfile === 'production' ? 'green' : 'orange'}>
+                        {dataProfile ?? '—'}
+                      </Tag>
+                    </div>
+                    <div className="status-row">
+                      <Text strong>数据目录</Text>
+                      <Text code>{dataHomePath ?? '—'}</Text>
+                    </div>
+                    <div className="status-row">
+                      <Text strong>工作区</Text>
+                      <Text code>{workspaceInfo.path}</Text>
+                    </div>
+                    <div className="status-row">
+                      <Text strong>工作区标记</Text>
+                      <Tag color={markerTone}>{markerText}</Tag>
+                    </div>
+                    <div className="status-row">
+                      <Text strong>后端端口</Text>
+                      <Text code>{backendState?.wsUrl ?? '—'}</Text>
+                    </div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      开发与真实数据使用不同的目录、端口和存储命名空间；开发构建只连接 development
+                      后端。
+                    </Text>
+                  </Space>
+                )}
+              </Card>
+              <Card className="options-card" title="工作区">
+                {!workspaceInfo ? (
+                  <Text type="secondary">未连接后端，无法读取工作区路径。</Text>
+                ) : (
+                  <Space direction="vertical" size={4}>
+                    <Text type="secondary">当前路径</Text>
+                    <Text code>{workspaceInfo.path}</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      修改路径请使用下方「存储与工作空间」；保存后需要重启后端才会生效。
+                    </Text>
+                  </Space>
+                )}
+              </Card>
+              <Card
+                className="options-card"
+                title="存储与工作空间"
+                extra={
+                  <Button loading={workspaceLoading} onClick={() => void handleRefreshWorkspace()}>
+                    刷新
+                  </Button>
+                }
+              >
+                {!workspaceInfo ? (
+                  <Alert
+                    type="info"
+                    showIcon
+                    message="未连接后端"
+                    description="连接后端后可以查看和修改 VFS 工作区路径。"
+                  />
+                ) : (
+                  <Form layout="vertical">
+                    <Form.Item label="当前路径">
+                      <Space.Compact className="full-width">
+                        <Input readOnly value={workspaceInfo.path} />
+                        <Button onClick={() => void handleCopyWorkspacePath(workspaceInfo.path)}>
+                          复制
                         </Button>
+                      </Space.Compact>
+                    </Form.Item>
+
+                    {workspaceInfo.pendingPath && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 16 }}
+                        message={`待生效路径：${workspaceInfo.pendingPath}`}
+                        description="重启后端进程后才会切换；当前仍写入上面的当前路径。"
+                      />
+                    )}
+
+                    <Form.Item label="路径来源" extra={`默认路径：${workspaceInfo.defaultPath}`}>
+                      <Text>{WORKSPACE_SOURCE_LABELS[workspaceInfo.source]}</Text>
+                    </Form.Item>
+
+                    <Form.Item
+                      label="更改工作区"
+                      extra={
+                        workspaceOverride
+                          ? '当前路径由启动参数或环境变量指定，修改设置不会生效。'
+                          : '输入绝对路径。保存后需要重启后端才会生效；旧工作区的数据不会被移动或删除。'
                       }
                     >
-                      {!workspaceInfo ? (
-                        <Alert
-                          type="info"
-                          showIcon
-                          message="未连接后端"
-                          description="连接后端后可以查看和修改 VFS 工作区路径。"
+                      <Space.Compact className="full-width">
+                        <Input
+                          value={workspaceDraft}
+                          disabled={workspaceOverride}
+                          placeholder="例如 /Volumes/SSD/vfs-workspace"
+                          onChange={(event) => setWorkspaceDraft(event.target.value)}
+                          onPressEnter={handleWorkspaceSave}
                         />
-                      ) : (
-                        <Form layout="vertical">
-                          <Form.Item label="当前路径">
-                            <Space.Compact className="full-width">
-                              <Input readOnly value={workspaceInfo.path} />
-                              <Button
-                                onClick={() => void handleCopyWorkspacePath(workspaceInfo.path)}
-                              >
-                                复制
-                              </Button>
-                            </Space.Compact>
-                          </Form.Item>
-
-                          {workspaceInfo.pendingPath && (
-                            <Alert
-                              type="warning"
-                              showIcon
-                              style={{ marginBottom: 16 }}
-                              message={`待生效路径：${workspaceInfo.pendingPath}`}
-                              description="重启后端进程后才会切换；当前仍写入上面的当前路径。"
-                            />
-                          )}
-
-                          <Form.Item
-                            label="路径来源"
-                            extra={`默认路径：${workspaceInfo.defaultPath}`}
-                          >
-                            <Text>{WORKSPACE_SOURCE_LABELS[workspaceInfo.source]}</Text>
-                          </Form.Item>
-
-                          <Form.Item
-                            label="更改工作区"
-                            extra={
-                              workspaceOverride
-                                ? '当前路径由启动参数或环境变量指定，修改设置不会生效。'
-                                : '输入绝对路径。保存后需要重启后端才会生效；旧工作区的数据不会被移动或删除。'
-                            }
-                          >
-                            <Space.Compact className="full-width">
-                              <Input
-                                value={workspaceDraft}
-                                disabled={workspaceOverride}
-                                placeholder="例如 /Volumes/SSD/vfs-workspace"
-                                onChange={(event) => setWorkspaceDraft(event.target.value)}
-                                onPressEnter={handleWorkspaceSave}
-                              />
-                              <Button
-                                type="primary"
-                                loading={saving.workspace}
-                                disabled={
-                                  workspaceOverride ||
-                                  !workspaceDraft.trim() ||
-                                  workspaceDraft.trim() === workspaceInfo.path
-                                }
-                                onClick={handleWorkspaceSave}
-                              >
-                                保存
-                              </Button>
-                            </Space.Compact>
-                          </Form.Item>
-
-                          {workspaceOverride && (
-                            <Alert
-                              type="info"
-                              showIcon
-                              message="工作区路径由启动配置决定"
-                              description="请通过 --workspace 参数或 VFS_WORKSPACE 环境变量修改，然后重启后端。"
-                            />
-                          )}
-                        </Form>
-                      )}
-                    </Card>
-
-                    <Card className="options-card" title="视频捕获（高级）">
-                      <Paragraph type="secondary" style={{ marginBottom: 16 }}>
-                        `re-download` 会识别直链视频后重新下载完整文件；`buffer-only`
-                        只保存浏览器已经完整缓冲的字节（多段 Range
-                        无空洞才算完整），不会二次下载，适合抖音等带签名或防盗链的站点。流媒体分片（MSE/blob）仍不支持。
-                      </Paragraph>
-                      <Form layout="vertical">
-                        <Form.Item
-                          label="捕获格式"
-                          extra="仅这些 MIME 类型的视频会被识别为下载候选。"
+                        <Button
+                          type="primary"
+                          loading={saving.workspace}
+                          disabled={
+                            workspaceOverride ||
+                            !workspaceDraft.trim() ||
+                            workspaceDraft.trim() === workspaceInfo.path
+                          }
+                          onClick={handleWorkspaceSave}
                         >
-                          <Select
-                            mode="multiple"
-                            value={config.enabledVideoTypes}
-                            options={VIDEO_TYPE_OPTIONS}
-                            loading={saving.videoCapture}
-                            onChange={(types) => void handleVideoFormatsChange(types)}
-                            placeholder="选择至少一种视频格式"
-                          />
-                        </Form.Item>
+                          保存
+                        </Button>
+                      </Space.Compact>
+                    </Form.Item>
 
-                        <Form.Item
-                          label="默认捕获模式"
-                          extra="buffer-only 只接受已完整缓冲的内容，不补洞、不重试、不二次下载。"
-                        >
-                          <Select
-                            value={config.videoCaptureMode}
-                            loading={saving.videoCapture}
-                            onChange={(mode) =>
-                              void handleVideoCaptureModeChange(mode as VideoCaptureMode)
-                            }
-                            options={[
-                              { value: 're-download', label: '重新下载（re-download）' },
-                              { value: 'buffer-only', label: '只收完整缓冲（buffer-only）' },
-                            ]}
-                          />
-                        </Form.Item>
-
-                        <Form.Item
-                          label="按站点覆盖"
-                          extra="每行 host=mode，例如 douyin.com=buffer-only。默认已包含抖音相关域名。"
-                        >
-                          <Input.TextArea
-                            rows={3}
-                            value={videoModeHostDraft}
-                            onChange={(event) => setVideoModeHostDraft(event.target.value)}
-                            onBlur={() => void handleVideoModeHostSave()}
-                            placeholder={'douyin.com=buffer-only\ndouyinvod.com=buffer-only'}
-                          />
-                        </Form.Item>
-
-                        <Form.Item
-                          label="补齐缺失区间"
-                          extra="默认开启。开启后会对缺失区间在页面上下文向同一媒体 URL 发起 Range 请求，可能产生额外网络请求；关闭时只抓取捕获期间实际观察到的字节。"
-                        >
-                          <Switch
-                            checked={config.videoAssemblyFillGaps === true}
-                            loading={saving.videoCapture}
-                            onChange={(checked) => void handleFillGapsToggle(checked)}
-                            checkedChildren="开启"
-                            unCheckedChildren="关闭"
-                          />
-                        </Form.Item>
-                      </Form>
-                    </Card>
+                    {workspaceOverride && (
+                      <Alert
+                        type="info"
+                        showIcon
+                        message="工作区路径由启动配置决定"
+                        description="请通过 --workspace 参数或 VFS_WORKSPACE 环境变量修改，然后重启后端。"
+                      />
+                    )}
+                  </Form>
+                )}
+              </Card>
+              <Card className="options-card" title="媒体索引维护">
+                <div className="status-row">
+                  <Space direction="vertical" size={2}>
+                    <Text strong>原始媒体索引</Text>
+                    <Badge
+                      status={serviceStatus.vfsConnected ? 'success' : 'error'}
+                      text={serviceStatus.vfsConnected ? 'VFS 已连接' : 'VFS 未连接'}
+                    />
                   </Space>
-                ),
-              },
-            ]}
-          />
-        </Space>
+                  <Space>
+                    <Popconfirm
+                      title="清空索引"
+                      description="确定要清空所有索引吗？物理文件不会被删除，你可以随后重新同步。"
+                      onConfirm={() => void handleClearIndex()}
+                      okText="清空"
+                      cancelText="取消"
+                    >
+                      <Button
+                        danger
+                        loading={saving.clearIndex}
+                        disabled={!serviceStatus.vfsConnected}
+                      >
+                        清空索引
+                      </Button>
+                    </Popconfirm>
+                    <Button
+                      type="primary"
+                      loading={saving.syncBlobsToIndex}
+                      disabled={!serviceStatus.vfsConnected}
+                      onClick={() => void handleSyncMediaIndex()}
+                    >
+                      同步原始媒体到索引
+                    </Button>
+                  </Space>
+                </div>
+              </Card>
+            </>
+          }
+          diagnostics={
+            <>
+              <Card
+                className="options-card"
+                title="服务状态"
+                extra={<Button onClick={() => void refreshAll()}>全部刷新</Button>}
+              >
+                <Row gutter={[16, 16]}>
+                  <Col xs={24} md={12}>
+                    <div className="status-row">
+                      <Space direction="vertical" size={2}>
+                        <Text strong>VFS WebSocket</Text>
+                        <Badge
+                          status={serviceStatus.vfsConnected ? 'success' : 'error'}
+                          text={serviceStatus.vfsConnected ? '已连接' : '未连接'}
+                        />
+                      </Space>
+                      <Button
+                        loading={saving.vfsReconnect}
+                        onClick={() => void reconnectVfsService()}
+                      >
+                        重连 VFS
+                      </Button>
+                    </div>
+                  </Col>
+                </Row>
+              </Card>
+            </>
+          }
+        />
       </Spin>
     </>
   );

@@ -21,11 +21,11 @@ import {
   PlusOutlined,
   ReloadOutlined,
   RobotOutlined,
+  ScheduleOutlined,
   SearchOutlined,
   SettingOutlined,
   StopOutlined,
   TagsOutlined,
-  ThunderboltOutlined,
   UpOutlined,
   ZoomInOutlined,
   ZoomOutOutlined,
@@ -57,7 +57,7 @@ const SECTION_TITLES: Record<string, string> = {
   home: '首页',
   library: '媒体库',
   tags: '标签',
-  tasks: '任务',
+  automations: '自动任务',
   settings: '设置',
 };
 
@@ -65,7 +65,7 @@ const NAV_ITEMS: Array<{ id: string; icon: ReactNode; label: string }> = [
   { id: 'home', icon: <HomeOutlined aria-hidden="true" />, label: '首页' },
   { id: 'library', icon: <PictureOutlined aria-hidden="true" />, label: '媒体库' },
   { id: 'tags', icon: <TagsOutlined aria-hidden="true" />, label: '标签' },
-  { id: 'tasks', icon: <ThunderboltOutlined aria-hidden="true" />, label: '任务' },
+  { id: 'automations', icon: <ScheduleOutlined aria-hidden="true" />, label: '自动任务' },
   { id: 'settings', icon: <SettingOutlined aria-hidden="true" />, label: '设置' },
 ];
 
@@ -569,7 +569,7 @@ export function Shell() {
           void closeBrowserTab(active.id);
         }
       } else if (key >= '1' && key <= '5') {
-        const target = ['home', 'library', 'tags', 'tasks', 'settings'][Number(key) - 1];
+        const target = ['home', 'library', 'tags', 'automations', 'settings'][Number(key) - 1];
         if (target) {
           event.preventDefault();
           void activateSection(target);

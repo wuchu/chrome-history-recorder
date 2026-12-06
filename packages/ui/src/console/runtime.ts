@@ -8,20 +8,15 @@ import type {
 } from '../bridge/types';
 import type {
   ExtensionConfig,
-  MediaArchiveConfigUpdate,
-  MediaArchiveStatus,
+  MediaStorageInfo,
+  MediaStorageUpdateResult,
   MediaListQuery,
   MediaListResult,
   MediaStats,
-  OllamaModel,
-  QueueStatus,
-  SchedulerStatus,
   ServiceStatus,
   SourceDomainCount,
   SyncBlobsToIndexResult,
   TagCounts,
-  TaskItem,
-  TaskType,
   VFSTagRecord,
   WorkspaceConfigInfo,
   WorkspacePathUpdateResult,
@@ -121,31 +116,12 @@ export function setWorkspacePath(path: string): Promise<WorkspacePathUpdateResul
   return request<WorkspacePathUpdateResult>('setWorkspacePath', { path });
 }
 
-export function getMediaArchiveStatus(): Promise<MediaArchiveStatus> {
-  return request<MediaArchiveStatus>('getMediaArchiveStatus');
+export function getMediaStorageInfo(): Promise<MediaStorageInfo> {
+  return request<MediaStorageInfo>('getMediaStorageInfo');
 }
 
-export function updateMediaArchiveConfig(
-  update: MediaArchiveConfigUpdate
-): Promise<MediaArchiveStatus> {
-  return request<MediaArchiveStatus>('updateMediaArchiveConfig', { ...update });
-}
-
-export function runMediaArchiveNow(): Promise<MediaArchiveStatus> {
-  return request<MediaArchiveStatus>('runMediaArchiveNow');
-}
-
-export function listOllamaModels(): Promise<{
-  models: OllamaModel[];
-  selectedModel?: string;
-  changed?: boolean;
-}> {
-  return request('listOllamaModels');
-}
-
-export async function checkOllamaHealth(): Promise<boolean> {
-  const result = await request<{ available?: boolean }>('checkOllamaHealth');
-  return Boolean(result?.available);
+export function setMediaStoragePath(path: string): Promise<MediaStorageUpdateResult> {
+  return request<MediaStorageUpdateResult>('setMediaStoragePath', { path });
 }
 
 export async function isVFSConnected(): Promise<boolean> {
@@ -160,11 +136,7 @@ export async function reconnectVFS(): Promise<void> {
 }
 
 export async function loadServiceStatus(): Promise<ServiceStatus> {
-  const [vfsConnected, ollamaAvailable] = await Promise.all([
-    isVFSConnected(),
-    checkOllamaHealth().catch(() => false),
-  ]);
-  return { vfsConnected, ollamaAvailable };
+  return { vfsConnected: await isVFSConnected() };
 }
 
 export function syncBlobsToIndex(): Promise<SyncBlobsToIndexResult> {
@@ -177,46 +149,6 @@ export function clearIndex(): Promise<{ success: boolean }> {
 
 export function getStats(): Promise<MediaStats> {
   return request('getStats');
-}
-
-export async function getQueueStatus(): Promise<QueueStatus> {
-  const [queue, scheduler] = await Promise.all([
-    request<QueueStatus>('getQueueStatus'),
-    request<SchedulerStatus>('getSchedulerStatus').catch(() => undefined),
-  ]);
-  return { ...queue, scheduler };
-}
-
-export function setTaskPaused(taskType: TaskType, paused: boolean): Promise<SchedulerStatus> {
-  return request('setTaskPaused', { taskType, paused });
-}
-
-export function retryFailedTasks(taskType?: TaskType): Promise<{ count: number }> {
-  return request('retryFailedTasks', taskType ? { taskType } : {});
-}
-
-export function clearQueue(taskType?: TaskType): Promise<void> {
-  return voidRequest('clearQueue', taskType ? { taskType } : {});
-}
-
-export function requeueTask(
-  taskType: TaskType,
-  hash: string
-): Promise<{ success: boolean; skipped?: boolean; reason?: string }> {
-  return request('requeueTask', { taskType, hash });
-}
-
-export async function requeueAllTasks(taskTypes: TaskType[]): Promise<number> {
-  let count = 0;
-  for (const taskType of taskTypes) {
-    const result = await request<{ count?: number }>('requeueAll', { taskType });
-    if (typeof result?.count === 'number') count += result.count;
-  }
-  return count;
-}
-
-export function getTasksByHash(hash: string): Promise<TaskItem[]> {
-  return request('getTasksByHash', { hash });
 }
 
 export function listTags(
@@ -333,4 +265,3 @@ export async function sendMessage<T = unknown>(message: Record<string, unknown>)
 }
 
 /** Compatibility alias for callers ported from the extension runtime. */
-export const refreshTask = requeueTask;

@@ -3,13 +3,15 @@
  * App-owned RPC handlers.
  *
  * These are merged into the vfs dispatcher ahead of the storage method table,
- * giving the extension app-level configuration, scheduler, and Ollama calls
- * over the same WebSocket connection.
+ * giving the extension app-level configuration, media processing, and Ollama
+ * calls over the same WebSocket connection.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.createAppExternalHandler = createAppExternalHandler;
+const media_processing_1 = require("./media-processing");
+const media_storage_1 = require("./media-storage");
 function createAppExternalHandler(dependencies) {
-    const { api, ai, store, scheduler, events, workspace, mediaArchive } = dependencies;
+    const { api, ai, store, events, workspace, workspacePath } = dependencies;
     return async (method, params) => {
         switch (method) {
             case 'getConfig':
@@ -55,17 +57,26 @@ function createAppExternalHandler(dependencies) {
                 const { pendingPath } = workspace.setPath(target);
                 return { success: true, restartRequired: true, pendingPath };
             }
-            case 'getMediaArchiveStatus':
-                return mediaArchive.getStatus();
-            case 'updateMediaArchiveConfig':
-                return mediaArchive.updateConfig({
-                    enabled: typeof params.enabled === 'boolean' ? params.enabled : undefined,
-                    targetPath: typeof params.targetPath === 'string' ? params.targetPath : undefined,
-                    intervalMinutes: typeof params.intervalMinutes === 'number' ? params.intervalMinutes : undefined,
-                    concurrency: typeof params.concurrency === 'number' ? params.concurrency : undefined,
-                });
-            case 'runMediaArchiveNow':
-                return mediaArchive.runNow();
+            case 'getMediaStorageInfo':
+                return (0, media_storage_1.mediaStorageInfo)(workspacePath, store.get().mediaStoragePath);
+            case 'setMediaStoragePath': {
+                if (typeof params.path !== 'string') {
+                    return { success: false, error: '媒体存储目录必须是字符串' };
+                }
+                const target = params.path.trim();
+                const validationError = (0, media_storage_1.validateMediaStorageDirectory)(target);
+                if (validationError)
+                    return { success: false, error: validationError };
+                const previous = store.get().mediaStoragePath;
+                if (target !== previous)
+                    store.update({ mediaStoragePath: target });
+                return {
+                    success: true,
+                    mediaStoragePath: target,
+                    defaultPath: (0, media_storage_1.defaultMediaStoragePath)(workspacePath),
+                    restartRequired: target !== previous,
+                };
+            }
             case 'updateConfig': {
                 const config = store.update((params.updates ?? {}));
                 return { success: true, config };
@@ -73,29 +84,6 @@ function createAppExternalHandler(dependencies) {
             case 'migrateConfig': {
                 const imported = store.importLegacy((params.config ?? {}));
                 return { imported, config: store.get() };
-            }
-            case 'getSchedulerStatus':
-            case 'getClassificationControlStatus':
-                return scheduler.getSchedulerStatus();
-            case 'startClassification':
-                store.update({ classifyPaused: false, renamePaused: false });
-                scheduler.updatePaused('classify', false);
-                scheduler.updatePaused('rename', false);
-                return scheduler.getSchedulerStatus();
-            case 'pauseClassification':
-                store.update({ classifyPaused: true, renamePaused: true });
-                scheduler.updatePaused('classify', true);
-                scheduler.updatePaused('rename', true);
-                return scheduler.getSchedulerStatus();
-            case 'setTaskPaused': {
-                const taskType = params.taskType;
-                if (taskType !== 'classify' && taskType !== 'rename') {
-                    return { success: false, error: 'Unsupported task type' };
-                }
-                const paused = params.paused === true;
-                store.update(taskType === 'classify' ? { classifyPaused: paused } : { renamePaused: paused });
-                scheduler.updatePaused(taskType, paused);
-                return scheduler.getSchedulerStatus();
             }
             case 'listOllamaModels': {
                 const models = await ai.listModels();
@@ -111,56 +99,8 @@ function createAppExternalHandler(dependencies) {
             }
             case 'isOllamaAvailable':
                 return { available: ai.isAvailable() };
-            /**
-             * Scheduler-aware task mutations. The scheduler owns eligibility, so
-             * ineligible media is recorded as skipped instead of pending.
-             */
-            case 'enqueueTask': {
-                const { taskType, hash, priority, maxAttempts, requeue } = params;
-                if (!taskType || !hash)
-                    return { success: false };
-                const success = await scheduler.enqueueTask(taskType, hash, {
-                    priority: typeof priority === 'number' ? priority : undefined,
-                    maxAttempts: typeof maxAttempts === 'number' ? maxAttempts : undefined,
-                    requeue: requeue === true,
-                });
-                return { success };
-            }
-            case 'enqueueClassification': {
-                const { hash, priority } = params;
-                if (!hash)
-                    return { success: false };
-                const success = await scheduler.enqueueTask('classify', hash, {
-                    priority: typeof priority === 'number' ? priority : undefined,
-                    requeue: true,
-                });
-                return { success };
-            }
-            case 'requeueTask': {
-                const { taskType, hash } = params;
-                if (!taskType || !hash)
-                    return { success: false };
-                return scheduler.requeueTask(taskType, hash);
-            }
-            case 'requeueAll': {
-                const { taskType } = params;
-                const count = await scheduler.requeueAll(taskType);
-                return { count };
-            }
-            case 'retryFailedTasks': {
-                const { taskType } = params;
-                const count = await scheduler.retryFailed(taskType);
-                return { count };
-            }
-            case 'clearQueue':
-                return api.clearQueue(params);
-            case 'recoverStaleProcessingTasks': {
-                const result = api.recoverStaleProcessingTasks();
-                scheduler.kick();
-                return result;
-            }
-            case 'updateTaskStatus':
-                return api.updateTaskStatus(params);
+            case 'processMedia':
+                return (0, media_processing_1.processMediaBatch)({ api, ai, events }, params);
             default:
                 return undefined;
         }

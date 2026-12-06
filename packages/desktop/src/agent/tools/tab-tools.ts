@@ -23,7 +23,7 @@ export interface TabToolSet {
   handlers: Record<string, PiToolHandler>;
 }
 
-const TAB_TOOL_MANIFESTS: PiToolManifest[] = [
+export const TAB_TOOL_MANIFESTS: PiToolManifest[] = [
   {
     name: 'tabs_list',
     label: 'List tabs',

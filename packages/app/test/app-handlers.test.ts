@@ -1,5 +1,5 @@
 /**
- * App RPC handler tests for per-task scheduling controls.
+ * App RPC handler tests after retiring the classify/rename scheduler.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -16,14 +16,14 @@ import {
 } from '../../vfs/src/lib';
 import { ConfigStore } from '../src/config-store';
 import { EventBus } from '../src/event-bus';
-import { Scheduler, type SchedulerStatus } from '../src/scheduler';
 import { createAppExternalHandler } from '../src/handlers';
-import type { MediaArchiveStatus } from '../src/media-archive';
 import type { WorkspaceInfo, WorkspaceUpdateResult } from '../src/workspace-config';
 
 function createFakeAi(): OllamaClient {
   return {
     isAvailable: () => true,
+    listModels: async () => [],
+    checkHealth: async () => true,
     classifyTagsByHash: async () => ({
       tags: ['cat'],
       aliases: {},
@@ -34,15 +34,13 @@ function createFakeAi(): OllamaClient {
   } as unknown as OllamaClient;
 }
 
-describe('App handlers: task scheduling', () => {
+describe('App handlers', () => {
   let workspacePath: string;
   let db: SQLiteDatabase;
   let api: VFSAPI;
   let store: ConfigStore;
   let events: EventBus;
-  let scheduler: Scheduler;
   let handler: ReturnType<typeof createAppExternalHandler>;
-  let archiveConcurrency: number;
 
   beforeEach(() => {
     workspacePath = fs.mkdtempSync(path.join(os.tmpdir(), 'app-handlers-'));
@@ -57,25 +55,13 @@ describe('App handlers: task scheduling', () => {
     store = new ConfigStore(workspacePath);
     store.load();
     events = new EventBus();
-    scheduler = new Scheduler({ api, ai: createFakeAi(), config: store, events });
-    archiveConcurrency = 1;
-
-    const archiveStatus = (): MediaArchiveStatus => ({
-      enabled: false,
-      targetPath: '',
-      intervalMinutes: 5,
-      concurrency: archiveConcurrency,
-      running: false,
-      pendingCount: 0,
-      failedCount: 0,
-    });
 
     handler = createAppExternalHandler({
       api,
       ai: createFakeAi(),
       store,
-      scheduler,
       events,
+      workspacePath,
       workspace: {
         getInfo: () =>
           ({
@@ -85,19 +71,10 @@ describe('App handlers: task scheduling', () => {
           }) as WorkspaceInfo,
         setPath: () => ({ pendingPath: workspacePath }) as WorkspaceUpdateResult,
       },
-      mediaArchive: {
-        getStatus: archiveStatus,
-        updateConfig: (update) => {
-          archiveConcurrency = update.concurrency ?? archiveConcurrency;
-          return archiveStatus();
-        },
-        runNow: archiveStatus,
-      },
     });
   });
 
   afterEach(() => {
-    scheduler.stop();
     try {
       db.close();
     } catch {
@@ -106,49 +83,55 @@ describe('App handlers: task scheduling', () => {
     fs.rmSync(workspacePath, { recursive: true, force: true });
   });
 
-  it('pauses and resumes AI task types independently', async () => {
-    const paused = (await handler('setTaskPaused', {
-      taskType: 'classify',
-      paused: true,
-    })) as SchedulerStatus;
-
-    expect(paused.byType.classify.state).toBe('paused');
-    expect(store.get().classifyPaused).toBe(true);
-    expect(store.get().renamePaused).toBe(true);
-
-    const resumed = (await handler('setTaskPaused', {
-      taskType: 'rename',
-      paused: false,
-    })) as SchedulerStatus;
-
-    expect(resumed.byType.rename.state).toBe('running');
-    expect(store.get().renamePaused).toBe(false);
-    expect(store.get().classifyPaused).toBe(true);
+  it('no longer serves scheduler task controls', async () => {
+    await expect(handler('setTaskPaused', { taskType: 'classify', paused: true })).resolves.toBe(
+      undefined
+    );
+    await expect(handler('startClassification', {})).resolves.toBe(undefined);
+    await expect(handler('requeueAll', { taskType: 'classify' })).resolves.toBe(undefined);
   });
 
-  it('keeps classification aliases applying to both AI types', async () => {
-    await handler('startClassification', {});
-    expect(store.get().classifyPaused).toBe(false);
-    expect(store.get().renamePaused).toBe(false);
-
-    const paused = (await handler('pauseClassification', {})) as SchedulerStatus;
-    expect(paused.byType.classify.state).toBe('paused');
-    expect(paused.byType.rename.state).toBe('paused');
+  it('rejects processMedia without hashes', async () => {
+    await expect(handler('processMedia', { hashes: [] })).rejects.toThrow('hashes');
   });
 
-  it('rejects unsupported task types', async () => {
-    await expect(handler('setTaskPaused', { taskType: 'archive', paused: true })).resolves.toEqual({
-      success: false,
-      error: 'Unsupported task type',
-    });
+  it('validates and persists the media storage path', async () => {
+    const custom = fs.mkdtempSync(path.join(os.tmpdir(), 'media-storage-'));
+    try {
+      const saved = (await handler('setMediaStoragePath', { path: custom })) as {
+        success: boolean;
+        restartRequired: boolean;
+      };
+      expect(saved).toMatchObject({ success: true, restartRequired: true });
+      expect(store.get().mediaStoragePath).toBe(custom);
+
+      const info = (await handler('getMediaStorageInfo', {})) as {
+        path: string;
+        custom: boolean;
+        available: boolean;
+      };
+      expect(info).toMatchObject({ path: custom, custom: true, available: true });
+
+      const invalid = (await handler('setMediaStoragePath', {
+        path: path.join(custom, 'missing'),
+      })) as { success: boolean; error?: string };
+      expect(invalid.success).toBe(false);
+      expect(invalid.error).toContain('不存在');
+    } finally {
+      fs.rmSync(custom, { recursive: true, force: true });
+    }
   });
 
-  it('forwards archive concurrency updates', async () => {
-    const status = (await handler('updateMediaArchiveConfig', {
-      concurrency: 4,
-    })) as MediaArchiveStatus;
+  it('returns the default storage root when the path is cleared', async () => {
+    const cleared = (await handler('setMediaStoragePath', { path: '' })) as {
+      success: boolean;
+      restartRequired: boolean;
+    };
+    expect(cleared).toMatchObject({ success: true, restartRequired: false });
 
-    expect(status.concurrency).toBe(4);
+    const info = (await handler('getMediaStorageInfo', {})) as { path: string; custom: boolean };
+    expect(info.custom).toBe(false);
+    expect(info.path).toBe(path.join(workspacePath, 'blobs'));
   });
 
   it('migrates legacy extension configuration through the RPC path', async () => {

@@ -641,7 +641,7 @@ export async function runMigration(
   if (answering.length > 0) {
     throw new MigrationError(
       `A backend is still answering at ${answering.join(', ')}`,
-      'Stop the desktop app and any `pnpm dev:extension-app` backend, then rerun.'
+      'Stop the desktop app and any standalone development backend, then rerun.'
     );
   }
 

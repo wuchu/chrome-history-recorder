@@ -1,15 +1,37 @@
 import type {
   CaptureSessionSnapshot,
+  CaptureTargetKind,
   MediaCandidate,
   PageScanResult,
   VideoMode,
 } from '../capture/types';
+import type { BridgeHostState, ChromeTabInfo } from '../chrome-bridge/host';
 import type { AgentProfile } from '../session/profiles';
 import type { AgentRun, AgentRunEvent, AgentRunEventRecord, AgentStep } from '../agent/types';
 import type { ChatDock, SectionId } from '../window/layout';
 import type { ChatSnapshot, ChatThread } from '../copilot/types';
+import type { AutomationRunReason, AutomationTaskView } from '../automation/types';
+import type { ToolCategoryId } from '../agent/tools/catalog';
+import type { WorkspaceSkillDiagnostic, WorkspaceSkillSource } from '../agent/skills';
 
 export type { CaptureSessionSnapshot, MediaCandidate, PageScanResult, VideoMode };
+export type { CaptureTargetKind };
+export type { BridgeHostState, ChromeTabInfo };
+
+export interface CaptureStateSnapshot extends CaptureSessionSnapshot {
+  tabId: string | null;
+}
+
+export type CaptureTargetDescriptor = { kind: 'local' } | { kind: 'chrome'; tabId: number };
+
+export interface CaptureTargetList {
+  local: { tabId: string; title: string; url: string } | null;
+  chrome: {
+    state: BridgeHostState;
+    tabs: ChromeTabInfo[];
+  };
+}
+export type { ToolCategoryId };
 
 export interface CaptureStateSnapshot extends CaptureSessionSnapshot {
   tabId: string | null;
@@ -33,6 +55,18 @@ export type {
   BackendRequestResult,
   BackendState,
 } from '../backend/types';
+export type {
+  AutomationLastRun,
+  AutomationRunReason,
+  AutomationTask,
+  AutomationTaskInput,
+  AutomationTaskPatch,
+  AutomationTaskView,
+  AutomationTrigger,
+  AutomationTriggerKind,
+  CapturedFileTrigger,
+  CapturedTriggerContext,
+} from '../automation/types';
 
 export const IPC = {
   navigate: 'desktop:navigate',
@@ -49,6 +83,8 @@ export const IPC = {
   captureGetState: 'desktop:capture-get-state',
   captureScan: 'desktop:capture-scan',
   captureSaveCandidates: 'desktop:capture-save-candidates',
+  captureListTargets: 'desktop:capture-list-targets',
+  bridgeGetState: 'desktop:bridge-get-state',
   backendGetState: 'desktop:backend-get-state',
   backendGetInfo: 'desktop:backend-get-info',
   backendRequest: 'desktop:backend-request',
@@ -81,6 +117,14 @@ export const IPC = {
   zoomSet: 'desktop:zoom-set',
   zoomReset: 'desktop:zoom-reset',
   agentCheckProvider: 'desktop:agent-check-provider',
+  agentConfigGet: 'desktop:agent-config-get',
+  agentProviderSave: 'desktop:agent-provider-save',
+  agentProviderRemove: 'desktop:agent-provider-remove',
+  agentProviderSetActive: 'desktop:agent-provider-set-active',
+  agentProviderTest: 'desktop:agent-provider-test',
+  agentProviderSetSecret: 'desktop:agent-provider-set-secret',
+  agentChatConfigSet: 'desktop:agent-chat-config-set',
+  agentWorkspacePick: 'desktop:agent-workspace-pick',
   copilotGetState: 'desktop:copilot-get-state',
   copilotSend: 'desktop:copilot-send',
   copilotControl: 'desktop:copilot-control',
@@ -117,12 +161,24 @@ export const IPC = {
   omniboxRemoveHistory: 'desktop:omnibox-remove-history',
   omniboxClearHistory: 'desktop:omnibox-clear-history',
   omniboxSetSearchEngine: 'desktop:omnibox-set-search-engine',
+  automationsList: 'desktop:automations-list',
+  automationsCreate: 'desktop:automations-create',
+  automationsUpdate: 'desktop:automations-update',
+  automationsDelete: 'desktop:automations-delete',
+  automationsRun: 'desktop:automations-run',
+  toolsList: 'desktop:tools-list',
+  toolsUpdate: 'desktop:tools-update',
+  skillsList: 'desktop:skills-list',
+  skillsUpdate: 'desktop:skills-update',
+  skillsImport: 'desktop:skills-import',
+  skillsRemove: 'desktop:skills-remove',
 } as const;
 
 export const EVENTS = {
   state: 'desktop:state',
   focusAddressBar: 'desktop:focus-address-bar',
   captureState: 'desktop:capture-state',
+  bridgeState: 'desktop:bridge-state',
   backendState: 'desktop:backend-state',
   backendEvent: 'desktop:backend-event',
   agentEvent: 'desktop:agent-event',
@@ -147,6 +203,9 @@ export const EVENTS = {
   omniboxResults: 'desktop:omnibox-results',
   omniboxHighlight: 'desktop:omnibox-highlight-event',
   omniboxClosed: 'desktop:omnibox-closed',
+  automations: 'desktop:automations',
+  tools: 'desktop:tools',
+  skills: 'desktop:skills',
 } as const;
 
 export interface NavigationState {
@@ -259,17 +318,25 @@ export interface ThemeStateInput {
   resolved: 'light' | 'dark';
 }
 
+export interface ChatSelection {
+  providerId: string;
+  modelId: string;
+}
+
 export interface AppPreferences {
   launchAtLogin: boolean;
   chatOpen: boolean;
   activeChatThread: string | null;
-  chatModel: string | null;
+  chatSelection: ChatSelection | null;
   chatPermissionMode: ChatPermissionMode;
   captureOpen: boolean;
   activeSection: SectionId;
   navCollapsed: boolean;
   searchEngine: SearchEngineId;
   themeMode: ThemeMode;
+  disabledTools: string[];
+  disabledSkills: string[];
+  automationSeedVersion: number;
 }
 
 export interface OmniboxRect {
@@ -391,15 +458,184 @@ export interface CopilotThreadsResult {
   threads?: ChatThread[];
 }
 
-export interface CopilotModelsResult extends IpcResult {
+export type AgentProviderApiKind =
+  | 'openai-completions'
+  | 'openai-responses'
+  | 'anthropic-messages'
+  | 'google-generative-ai';
+
+export interface AgentProviderModelInfo {
+  id: string;
+  name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+}
+
+export interface AgentProviderDraft {
+  id: string;
+  name: string;
+  preset?: string | null;
+  api: AgentProviderApiKind;
+  baseUrl: string;
+  models: AgentProviderModelInfo[];
+  headers?: Record<string, string>;
+  authHeader?: boolean;
+  consentGranted?: boolean;
+}
+
+export interface AgentProviderSummary extends AgentProviderDraft {
+  active: boolean;
+  local: boolean;
+  hasSecret: boolean;
+  available: boolean;
+  reason: string | null;
+}
+
+export interface AgentPersonalityState {
+  presetId: string;
+  instructions: string | null;
+}
+
+export interface AgentChatConfigState {
+  personality: AgentPersonalityState;
+  workingDir: string | null;
+  defaultWorkingDir: string;
+  agentsMdPresent: boolean;
+}
+
+export interface AgentConfigSnapshot {
+  providers: AgentProviderSummary[];
+  activeProviderId: string;
+  chatSelection: ChatSelection | null;
+  chat: AgentChatConfigState;
+}
+
+export interface AgentConfigResult extends IpcResult {
+  config?: AgentConfigSnapshot;
+}
+
+export interface AgentProviderTestResult extends IpcResult {
+  reachable?: boolean;
+  status?: number | null;
   models?: string[];
-  modelId?: string | null;
+  message?: string;
+}
+
+export interface AgentWorkspacePickResult extends IpcResult {
+  path?: string | null;
+}
+
+export interface CopilotModelOption {
+  providerId: string;
+  providerName: string;
+  modelId: string;
+  label: string;
+  vision?: boolean;
+}
+
+export interface CopilotModelsResult extends IpcResult {
+  models?: CopilotModelOption[];
+  selection?: ChatSelection | null;
 }
 
 export interface CopilotThreadActionResult {
   ok: boolean;
   error?: string;
   state?: CopilotState;
+}
+
+export interface AutomationListResult extends IpcResult {
+  tasks?: AutomationTaskView[];
+}
+
+export interface AutomationMutationResult extends IpcResult {
+  task?: AutomationTaskView;
+  tasks?: AutomationTaskView[];
+}
+
+export interface AutomationRunResult extends IpcResult {
+  reason?: AutomationRunReason;
+  threadId?: string;
+  turnId?: string;
+}
+
+export interface AutomationEventPayload {
+  tasks: AutomationTaskView[];
+}
+
+export interface ToolCatalogEntry {
+  name: string;
+  label: string;
+  description: string;
+  category: ToolCategoryId;
+  access: 'read' | 'write';
+  enabled: boolean;
+}
+
+export interface ToolCatalogSnapshot {
+  tools: ToolCatalogEntry[];
+  disabledTools: string[];
+}
+
+export interface ToolCatalogResult extends IpcResult {
+  catalog?: ToolCatalogSnapshot;
+}
+
+export interface ToolsEventPayload {
+  disabledTools: string[];
+}
+
+export interface SkillCatalogEntry {
+  name: string;
+  description: string;
+  path: string;
+  source: WorkspaceSkillSource;
+  bodyBytes: number;
+  enabled: boolean;
+}
+
+export interface SkillCatalog {
+  root: string | null;
+  skills: SkillCatalogEntry[];
+  diagnostics: WorkspaceSkillDiagnostic[];
+}
+
+export interface SkillCatalogResult extends IpcResult {
+  catalog?: SkillCatalog;
+}
+
+export type SkillImportKind = 'files' | 'folder';
+
+export type SkillImportSkipReason =
+  | 'conflict'
+  | 'invalid'
+  | 'too-large'
+  | 'non-text'
+  | 'unreadable'
+  | 'limit';
+
+export interface SkillImportSkip {
+  path: string;
+  reason: SkillImportSkipReason;
+  message: string;
+}
+
+export interface SkillImportResult {
+  imported: string[];
+  skipped: SkillImportSkip[];
+}
+
+export interface SkillImportResponse extends IpcResult {
+  result?: SkillImportResult;
+  catalog?: SkillCatalog;
+}
+
+export interface SkillRemoveResponse extends IpcResult {
+  catalog?: SkillCatalog;
+}
+
+export interface SkillsEventPayload {
+  catalog: SkillCatalog;
 }
 
 export interface CopilotState extends ChatSnapshot {
@@ -410,6 +646,9 @@ export interface CopilotState extends ChatSnapshot {
   tabs: BrowserTabState[];
   queuedCount: number;
   modelId: string | null;
+  providerId: string | null;
+  providerName: string | null;
+  selection: ChatSelection | null;
   permissionMode: ChatPermissionMode;
   pendingApproval: ChatApprovalState | null;
 }
@@ -433,13 +672,13 @@ export interface AgentPanelState {
   provider: AgentProviderStatus | null;
 }
 
-export type AgentProviderKind = 'ollama' | 'cloud' | 'rule';
-
 export interface AgentProviderStatus {
-  activeProvider: AgentProviderKind;
+  providerId: string | null;
+  providerName: string | null;
   modelId: string | null;
   baseUrl: string | null;
-  ollamaAvailable: boolean | null;
+  local: boolean;
+  available: boolean;
   degraded: boolean;
   reason: string | null;
   checkedAt: number;

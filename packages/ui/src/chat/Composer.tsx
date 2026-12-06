@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatPermissionMode } from 'desktop/ipc/contract';
+import type { ChatPermissionMode, CopilotModelOption } from 'desktop/ipc/contract';
 import { PERMISSION_LABELS } from './view-model';
 
 const PERMISSION_OPTIONS: ChatPermissionMode[] = ['auto', 'ask', 'full'];
@@ -19,10 +19,16 @@ function useClickAway(
   }, [enabled, onAway, ref]);
 }
 
+interface SelectItem {
+  value: string;
+  label: string;
+  group?: string;
+}
+
 interface SelectProps {
   testId: string;
   label: string;
-  items: Array<{ value: string; label: string }>;
+  items: SelectItem[];
   value: string | null;
   onSelect: (value: string) => void;
   disabled?: boolean;
@@ -46,8 +52,8 @@ function UpSelect({ testId, label, items, value, onSelect, disabled, emptyLabel 
         onClick={() => setOpen((value) => !value)}
       >
         <span>{current}</span>
-        <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-          <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+          <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
         </svg>
       </button>
       {open && (
@@ -55,21 +61,25 @@ function UpSelect({ testId, label, items, value, onSelect, disabled, emptyLabel 
           {items.length === 0 ? (
             <div className="chat-select-empty">{emptyLabel ?? '暂无可选项'}</div>
           ) : (
-            items.map((item) => (
-              <button
-                type="button"
-                key={item.value}
-                role="menuitemradio"
-                aria-checked={item.value === value}
-                className={item.value === value ? 'active' : undefined}
-                onClick={() => {
-                  setOpen(false);
-                  onSelect(item.value);
-                }}
-              >
-                <span>{item.label}</span>
-                {item.value === value && <span className="chat-check">✓</span>}
-              </button>
+            items.map((item, index) => (
+              <React.Fragment key={item.value}>
+                {item.group && item.group !== items[index - 1]?.group && (
+                  <div className="chat-select-group">{item.group}</div>
+                )}
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={item.value === value}
+                  className={item.value === value ? 'active' : undefined}
+                  onClick={() => {
+                    setOpen(false);
+                    onSelect(item.value);
+                  }}
+                >
+                  <span>{item.label}</span>
+                  {item.value === value && <span className="chat-check">✓</span>}
+                </button>
+              </React.Fragment>
             ))
           )}
         </div>
@@ -106,14 +116,15 @@ export interface ComposerProps {
   onDraft: (value: string) => void;
   onSend: () => void;
   onStop: () => void;
-  sending: boolean;
+  busy: boolean;
   available: boolean;
   permissionMode: ChatPermissionMode;
   onPermissionMode: (mode: ChatPermissionMode) => void;
+  providerId: string | null;
   modelId: string | null;
-  models: string[];
+  models: CopilotModelOption[];
   modelsLoading: boolean;
-  onModel: (modelId: string) => void;
+  onModel: (providerId: string, modelId: string) => void;
 }
 
 export function Composer({
@@ -121,10 +132,11 @@ export function Composer({
   onDraft,
   onSend,
   onStop,
-  sending,
+  busy,
   available,
   permissionMode,
   onPermissionMode,
+  providerId,
   modelId,
   models,
   modelsLoading,
@@ -173,13 +185,27 @@ export function Composer({
             <UpSelect
               testId="chat-model"
               label={modelsLoading ? '加载模型…' : '模型'}
-              items={models.map((model) => ({ value: model, label: model }))}
-              value={modelId}
-              onSelect={onModel}
-              disabled={!available || modelsLoading}
-              emptyLabel="未发现模型"
+              items={models.map((model) => ({
+                value: `${model.providerId}::${model.modelId}`,
+                label: model.label,
+                group: model.providerName,
+              }))}
+              value={
+                providerId &&
+                modelId &&
+                models.some((model) => model.providerId === providerId && model.modelId === modelId)
+                  ? `${providerId}::${modelId}`
+                  : null
+              }
+              onSelect={(value) => {
+                const separator = value.indexOf('::');
+                if (separator <= 0) return;
+                onModel(value.slice(0, separator), value.slice(separator + 2));
+              }}
+              disabled={!available || modelsLoading || models.length === 0}
+              emptyLabel={modelsLoading ? '加载模型…' : '未配置模型'}
             />
-            {sending ? (
+            {busy ? (
               <button
                 type="button"
                 className="chat-send-button stopping"

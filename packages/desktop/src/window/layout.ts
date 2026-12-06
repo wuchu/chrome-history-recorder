@@ -1,4 +1,4 @@
-export type SectionId = 'home' | 'library' | 'tags' | 'tasks' | 'settings';
+export type SectionId = 'home' | 'library' | 'tags' | 'automations' | 'settings';
 
 /** Chat presentation: hidden, floating sidecar, or docked right column. */
 export type ChatDock = 'off' | 'floating' | 'docked';
@@ -64,6 +64,8 @@ export interface LayoutOptions {
 export interface ViewLayout {
   chrome: Rect;
   content: Rect;
+  /** Opaque fallback behind all content views; includes the capture dock, excludes the chat dock. */
+  backdrop: Rect;
   navWidth: number;
   contentTop: number;
   section: SectionId;
@@ -131,6 +133,12 @@ export function computeLayout(size: WindowSize, options: LayoutOptions = {}): Vi
       x: navWidth,
       y: contentTop,
       width: Math.max(0, contentRight - navWidth),
+      height: Math.max(0, height - contentTop),
+    },
+    backdrop: {
+      x: navWidth,
+      y: contentTop,
+      width: Math.max(0, width - chatWidth - navWidth),
       height: Math.max(0, height - contentTop),
     },
   };

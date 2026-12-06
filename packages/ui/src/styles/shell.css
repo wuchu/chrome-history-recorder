@@ -41,14 +41,26 @@ body.chat-docked {
   align-items: stretch;
   height: var(--titlebar-height);
   background: var(--panel);
-  border-bottom: 1px solid var(--line);
   -webkit-app-region: drag;
   user-select: none;
 }
 
+#titleband::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: var(--rail-width);
+  right: 0;
+  height: 1px;
+  background: var(--line);
+}
+
 body.section-home #titleband {
   background: var(--surface-frame);
-  border-bottom: 0;
+}
+
+body.section-home #titleband::after {
+  display: none;
 }
 
 #titleband-reserve {
@@ -1096,14 +1108,15 @@ body.nav-collapsed .nav-item {
   height: 34px;
   margin: 8px;
   font-size: 15px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 8px;
-  background: var(--surface-inset);
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
 
 #nav-toggle:hover {
+  background: var(--interactive-hover);
   color: var(--fg);
 }
 
@@ -1137,20 +1150,21 @@ body:not(.section-home) #toolbar {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 8px;
-  background: var(--surface-inset);
+  background: transparent;
   color: var(--muted);
   font-size: 15px;
   cursor: pointer;
 }
 
 #global-controls button:hover {
+  background: var(--interactive-hover);
   color: var(--fg);
 }
 
 #global-controls button.active {
-  border-color: var(--accent);
+  background: var(--selection-bg);
   color: var(--fg);
 }
 
@@ -1258,9 +1272,12 @@ body.window-glass.section-home #titleband {
   box-shadow: inset 0 -1px 0 var(--glass-edge);
 }
 
-body.window-glass #titleband,
 body.window-glass #toolbar {
   border-bottom-color: var(--glass-edge);
+}
+
+body.window-glass #titleband::after {
+  background: var(--glass-edge);
 }
 
 body.window-glass #nav-rail {
@@ -1268,12 +1285,6 @@ body.window-glass #nav-rail {
 }
 
 body.window-glass .tab.active {
-  background: var(--glass-highlight);
-}
-
-body.window-glass #global-controls button,
-body.window-glass #nav-toggle {
-  border-color: var(--glass-edge);
   background: var(--glass-highlight);
 }
 
@@ -1289,9 +1300,12 @@ body.window-glass #nav-toggle {
     box-shadow: none;
   }
 
-  body.window-glass #titleband,
   body.window-glass #toolbar {
     border-bottom-color: var(--line);
+  }
+
+  body.window-glass #titleband::after {
+    background: var(--line);
   }
 
   body.window-glass #nav-rail {
@@ -1300,11 +1314,5 @@ body.window-glass #nav-toggle {
 
   body.window-glass .tab.active {
     background: var(--panel);
-  }
-
-  body.window-glass #global-controls button,
-  body.window-glass #nav-toggle {
-    border-color: var(--line);
-    background: var(--surface-inset);
   }
 }

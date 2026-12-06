@@ -3,7 +3,7 @@
  * App configuration types and defaults.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEFAULT_APP_CONFIG = exports.DEFAULT_VIDEO_CAPTURE_MODE_BY_HOST = exports.DEFAULT_VIDEO_CAPTURE_MODE = exports.DEFAULT_TASK_CONCURRENCY = exports.MAX_TASK_CONCURRENCY = exports.MIN_TASK_CONCURRENCY = exports.DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES = exports.MAX_MEDIA_ARCHIVE_INTERVAL_MINUTES = exports.MIN_MEDIA_ARCHIVE_INTERVAL_MINUTES = exports.SUPPORTED_VIDEO_MIME_TYPES = exports.DEFAULT_ENABLED_VIDEO_TYPES = exports.DEFAULT_MAX_VIDEO_SIZE = exports.MAX_VIDEO_SIZE_LIMIT = exports.MIN_VIDEO_SIZE_LIMIT = void 0;
+exports.DEFAULT_APP_CONFIG = exports.DEFAULT_VIDEO_CAPTURE_MODE_BY_HOST = exports.DEFAULT_VIDEO_CAPTURE_MODE = exports.DEFAULT_TASK_CONCURRENCY = exports.MAX_TASK_CONCURRENCY = exports.MIN_TASK_CONCURRENCY = exports.SUPPORTED_VIDEO_MIME_TYPES = exports.DEFAULT_ENABLED_VIDEO_TYPES = exports.DEFAULT_MAX_VIDEO_SIZE = exports.MAX_VIDEO_SIZE_LIMIT = exports.MIN_VIDEO_SIZE_LIMIT = void 0;
 exports.normalizeConcurrency = normalizeConcurrency;
 exports.normalizeVideoCaptureMode = normalizeVideoCaptureMode;
 exports.normalizeVideoCaptureModeByHost = normalizeVideoCaptureModeByHost;
@@ -21,9 +21,6 @@ exports.SUPPORTED_VIDEO_MIME_TYPES = [
     'video/ogg',
     'video/x-matroska',
 ];
-exports.MIN_MEDIA_ARCHIVE_INTERVAL_MINUTES = 1;
-exports.MAX_MEDIA_ARCHIVE_INTERVAL_MINUTES = 1440;
-exports.DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES = 5;
 exports.MIN_TASK_CONCURRENCY = 1;
 exports.MAX_TASK_CONCURRENCY = 8;
 exports.DEFAULT_TASK_CONCURRENCY = 1;
@@ -50,10 +47,7 @@ exports.DEFAULT_APP_CONFIG = {
     videoCaptureMode: exports.DEFAULT_VIDEO_CAPTURE_MODE,
     videoCaptureModeByHost: { ...exports.DEFAULT_VIDEO_CAPTURE_MODE_BY_HOST },
     videoAssemblyFillGaps: true,
-    mediaArchiveEnabled: false,
-    mediaArchiveTargetPath: '',
-    mediaArchiveIntervalMinutes: exports.DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES,
-    mediaArchiveConcurrency: exports.DEFAULT_TASK_CONCURRENCY,
+    mediaStoragePath: '',
 };
 function normalizeConcurrency(value) {
     return typeof value === 'number' && Number.isFinite(value)
@@ -108,8 +102,18 @@ function migrateLegacyScheduling(config) {
     if (migrated.renamePaused === undefined) {
         migrated.renamePaused = migrated.classificationPaused;
     }
+    if (migrated.mediaStoragePath === undefined) {
+        const legacyTarget = typeof migrated.mediaArchiveTargetPath === 'string'
+            ? migrated.mediaArchiveTargetPath.trim()
+            : '';
+        migrated.mediaStoragePath = legacyTarget;
+    }
     delete migrated.classificationConcurrency;
     delete migrated.classificationPaused;
+    delete migrated.mediaArchiveTargetPath;
+    delete migrated.mediaArchiveEnabled;
+    delete migrated.mediaArchiveIntervalMinutes;
+    delete migrated.mediaArchiveConcurrency;
     return migrated;
 }
 /**
@@ -124,9 +128,6 @@ function normalizeAppConfig(config) {
         ? config.enabledVideoTypes.filter((type) => allowedTypes.has(type))
         : [];
     const enabledVideoTypes = [...new Set(requestedTypes)];
-    const mediaArchiveIntervalMinutes = Number.isFinite(config.mediaArchiveIntervalMinutes)
-        ? Math.min(exports.MAX_MEDIA_ARCHIVE_INTERVAL_MINUTES, Math.max(exports.MIN_MEDIA_ARCHIVE_INTERVAL_MINUTES, Math.floor(config.mediaArchiveIntervalMinutes)))
-        : exports.DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES;
     return {
         ...config,
         ollamaMaxConcurrency: normalizeConcurrency(config.ollamaMaxConcurrency),
@@ -140,10 +141,7 @@ function normalizeAppConfig(config) {
         videoCaptureMode: normalizeVideoCaptureMode(config.videoCaptureMode),
         videoCaptureModeByHost: normalizeVideoCaptureModeByHost(config.videoCaptureModeByHost),
         videoAssemblyFillGaps: typeof config.videoAssemblyFillGaps === 'boolean' ? config.videoAssemblyFillGaps : true,
-        mediaArchiveEnabled: config.mediaArchiveEnabled === true,
-        mediaArchiveTargetPath: typeof config.mediaArchiveTargetPath === 'string' ? config.mediaArchiveTargetPath.trim() : '',
-        mediaArchiveIntervalMinutes,
-        mediaArchiveConcurrency: normalizeConcurrency(config.mediaArchiveConcurrency),
+        mediaStoragePath: typeof config.mediaStoragePath === 'string' ? config.mediaStoragePath.trim() : '',
     };
 }
 //# sourceMappingURL=types.js.map

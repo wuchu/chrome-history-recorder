@@ -4,13 +4,10 @@ import os from 'os';
 import path from 'path';
 import {
   DEFAULT_APP_CONFIG,
-  DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES,
   DEFAULT_TASK_CONCURRENCY,
   DEFAULT_VIDEO_CAPTURE_MODE,
   DEFAULT_VIDEO_CAPTURE_MODE_BY_HOST,
-  MAX_MEDIA_ARCHIVE_INTERVAL_MINUTES,
   MAX_TASK_CONCURRENCY,
-  MIN_MEDIA_ARCHIVE_INTERVAL_MINUTES,
   MIN_TASK_CONCURRENCY,
   migrateLegacyScheduling,
   normalizeAppConfig,
@@ -23,65 +20,48 @@ function configWith(overrides: Partial<AppConfig>): AppConfig {
   return { ...DEFAULT_APP_CONFIG, ...overrides };
 }
 
-describe('media archive configuration', () => {
-  it('defaults to disabled with an empty target and a 5 minute interval', () => {
-    expect(DEFAULT_APP_CONFIG.mediaArchiveEnabled).toBe(false);
-    expect(DEFAULT_APP_CONFIG.mediaArchiveTargetPath).toBe('');
-    expect(DEFAULT_APP_CONFIG.mediaArchiveIntervalMinutes).toBe(
-      DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES
-    );
+describe('media storage configuration', () => {
+  it('defaults to the workspace blob root', () => {
+    expect(DEFAULT_APP_CONFIG.mediaStoragePath).toBe('');
   });
 
-  it('fills archive fields when loading a legacy configuration', () => {
+  it('fills the field when loading a legacy configuration', () => {
     const legacy = { ...DEFAULT_APP_CONFIG } as Partial<AppConfig>;
-    delete legacy.mediaArchiveEnabled;
-    delete legacy.mediaArchiveTargetPath;
-    delete legacy.mediaArchiveIntervalMinutes;
+    delete legacy.mediaStoragePath;
 
     const normalized = normalizeAppConfig(legacy as AppConfig);
 
-    expect(normalized.mediaArchiveEnabled).toBe(false);
-    expect(normalized.mediaArchiveTargetPath).toBe('');
-    expect(normalized.mediaArchiveIntervalMinutes).toBe(DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES);
+    expect(normalized.mediaStoragePath).toBe('');
   });
 
-  it('clamps the interval into the supported range', () => {
-    expect(
-      normalizeAppConfig(configWith({ mediaArchiveIntervalMinutes: 0 })).mediaArchiveIntervalMinutes
-    ).toBe(MIN_MEDIA_ARCHIVE_INTERVAL_MINUTES);
+  it('trims the path', () => {
+    const normalized = normalizeAppConfig(configWith({ mediaStoragePath: '  /Volumes/media  ' }));
 
-    expect(
-      normalizeAppConfig(configWith({ mediaArchiveIntervalMinutes: 9999 }))
-        .mediaArchiveIntervalMinutes
-    ).toBe(MAX_MEDIA_ARCHIVE_INTERVAL_MINUTES);
-
-    expect(
-      normalizeAppConfig(configWith({ mediaArchiveIntervalMinutes: 12.7 }))
-        .mediaArchiveIntervalMinutes
-    ).toBe(12);
+    expect(normalized.mediaStoragePath).toBe('/Volumes/media');
   });
 
-  it('falls back to the default interval when the value is not finite', () => {
-    expect(
-      normalizeAppConfig(configWith({ mediaArchiveIntervalMinutes: Number.NaN }))
-        .mediaArchiveIntervalMinutes
-    ).toBe(DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES);
+  it('migrates a legacy archive target into the media storage path', () => {
+    const migrated = migrateLegacyScheduling({
+      mediaArchiveTargetPath: '  /Volumes/archive  ',
+      mediaArchiveEnabled: true,
+      mediaArchiveIntervalMinutes: 15,
+      mediaArchiveConcurrency: 4,
+    });
+
+    expect(migrated.mediaStoragePath).toBe('/Volumes/archive');
+    expect('mediaArchiveTargetPath' in migrated).toBe(false);
+    expect('mediaArchiveEnabled' in migrated).toBe(false);
+    expect('mediaArchiveIntervalMinutes' in migrated).toBe(false);
+    expect('mediaArchiveConcurrency' in migrated).toBe(false);
   });
 
-  it('trims the target path', () => {
-    const normalized = normalizeAppConfig(
-      configWith({ mediaArchiveTargetPath: '  /Volumes/archive  ' })
-    );
+  it('prefers an explicit media storage path over the legacy target', () => {
+    const migrated = migrateLegacyScheduling({
+      mediaArchiveTargetPath: '/Volumes/old',
+      mediaStoragePath: '/Volumes/new',
+    });
 
-    expect(normalized.mediaArchiveTargetPath).toBe('/Volumes/archive');
-  });
-
-  it('coerces a non-boolean enabled flag to false', () => {
-    const normalized = normalizeAppConfig(
-      configWith({ mediaArchiveEnabled: 'yes' as unknown as boolean })
-    );
-
-    expect(normalized.mediaArchiveEnabled).toBe(false);
+    expect(migrated.mediaStoragePath).toBe('/Volumes/new');
   });
 });
 
@@ -90,7 +70,6 @@ describe('task concurrency configuration', () => {
     expect(DEFAULT_APP_CONFIG.ollamaMaxConcurrency).toBe(DEFAULT_TASK_CONCURRENCY);
     expect(DEFAULT_APP_CONFIG.classifyConcurrency).toBe(DEFAULT_TASK_CONCURRENCY);
     expect(DEFAULT_APP_CONFIG.renameConcurrency).toBe(DEFAULT_TASK_CONCURRENCY);
-    expect(DEFAULT_APP_CONFIG.mediaArchiveConcurrency).toBe(DEFAULT_TASK_CONCURRENCY);
     expect(DEFAULT_APP_CONFIG.classifyPaused).toBe(true);
     expect(DEFAULT_APP_CONFIG.renamePaused).toBe(true);
   });
@@ -101,14 +80,12 @@ describe('task concurrency configuration', () => {
         ollamaMaxConcurrency: 0,
         classifyConcurrency: 99,
         renameConcurrency: 3.9,
-        mediaArchiveConcurrency: Number.NaN,
       })
     );
 
     expect(normalized.ollamaMaxConcurrency).toBe(MIN_TASK_CONCURRENCY);
     expect(normalized.classifyConcurrency).toBe(MAX_TASK_CONCURRENCY);
     expect(normalized.renameConcurrency).toBe(3);
-    expect(normalized.mediaArchiveConcurrency).toBe(DEFAULT_TASK_CONCURRENCY);
   });
 
   it('migrates legacy global scheduling fields', () => {

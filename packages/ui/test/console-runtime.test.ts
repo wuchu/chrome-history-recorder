@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DesktopApi } from '../src/bridge/types';
 import {
-  checkOllamaHealth,
   deleteTag,
   getConfig,
-  getQueueStatus,
+  getMediaStorageInfo,
   listFiles,
-  requeueAllTasks,
+  setMediaStoragePath,
 } from '../src/console/runtime';
 import { readJson, readLocal, writeJson, writeLocal } from '../src/console/preferences';
 import { isThemeMode, normalizeThemeMode, resolveIsDark } from '../src/console/theme-mode';
@@ -48,30 +47,29 @@ describe('console runtime adapter', () => {
     expect(calls[0]).toEqual({ method: 'listFiles', params: { limit: 20, status: 'active' } });
   });
 
-  it('merges queue and scheduler status', async () => {
+  it('reads and updates the media storage root', async () => {
     installBridge(({ method }) =>
-      method === 'getQueueStatus'
-        ? { pending: 3, total: 3, byType: {} }
-        : { state: 'running', running: true, processing: 1, byType: {} }
+      method === 'getMediaStorageInfo'
+        ? {
+            path: '/Volumes/NAS/media',
+            defaultPath: '/workspace/blobs',
+            custom: true,
+            available: true,
+          }
+        : { success: true, mediaStoragePath: '/Volumes/NAS/media', restartRequired: true }
     );
-    await expect(getQueueStatus()).resolves.toMatchObject({
-      pending: 3,
-      scheduler: { state: 'running', processing: 1 },
+    await expect(getMediaStorageInfo()).resolves.toMatchObject({
+      path: '/Volumes/NAS/media',
+      custom: true,
+    });
+    await expect(setMediaStoragePath('/Volumes/NAS/media')).resolves.toMatchObject({
+      success: true,
+      restartRequired: true,
     });
   });
 
-  it('fans requeueAllTasks out per task type and sums counts', async () => {
-    const calls = installBridge({ requeueAll: { count: 2 } });
-    await expect(requeueAllTasks(['classify', 'rename'])).resolves.toBe(4);
-    expect(calls.map((call) => call.params)).toEqual([
-      { taskType: 'classify' },
-      { taskType: 'rename' },
-    ]);
-  });
-
-  it('normalizes health and tag mutation results', async () => {
-    installBridge({ checkOllamaHealth: { available: true }, deleteTag: { success: true } });
-    await expect(checkOllamaHealth()).resolves.toBe(true);
+  it('normalizes tag mutation results', async () => {
+    installBridge({ deleteTag: { success: true } });
     await expect(deleteTag(4)).resolves.toBe(true);
   });
 

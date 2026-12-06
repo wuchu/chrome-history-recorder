@@ -1,6 +1,7 @@
 import {
   app,
   BaseWindow,
+  View,
   WebContentsView,
   clipboard,
   dialog,
@@ -57,13 +58,25 @@ import {
   sanitizeCandidates,
   sanitizeLibraryToolbarCommand,
   sanitizeLibraryToolbarState,
+  type AgentConfigResult,
+  type AgentConfigSnapshot,
+  type AgentProviderDraft,
   type AgentProviderStatus,
+  type AgentProviderSummary,
+  type AgentProviderTestResult,
+  type AgentWorkspacePickResult,
   type AppPreferences,
+  type AutomationEventPayload,
+  type AutomationTask,
   type BrowserTabState,
   type CaptureStateSnapshot,
+  type CaptureTargetDescriptor,
+  type CaptureTargetList,
   type ChatPermissionMode,
+  type ChatSelection,
   type ConfirmRequestState,
   type CopilotAction,
+  type CopilotModelOption,
   type CopilotState,
   type GlassBackend,
   type GlassState,
@@ -81,6 +94,8 @@ import {
   type TabActionResult,
   type TabsState,
   type ThemeMode,
+  type ToolCatalogSnapshot,
+  type SkillCatalog,
   type ZoomState,
   type WindowChromeState,
 } from './ipc/contract';
@@ -117,13 +132,30 @@ import {
 import { CaptureService } from './capture/capture-service';
 import { FileCaptureSink, VfsCaptureSink } from './capture/sink';
 import { FfmpegMuxer } from './capture/mux';
+import { createLocalCaptureTarget } from './capture/local-target';
+import { createChromeCaptureTarget } from './capture/remote-target';
+import type { CaptureTarget } from './capture/target';
+import { ChromeBridgeHost, type ChromeTabInfo } from './chrome-bridge/host';
 import { BackendManager } from './backend';
 import { AgentRunStore } from './agent/run-store';
 import { AgentRunManager } from './agent/run-manager';
 import { isTerminalRunStatus } from './agent/types';
+import { parseProviderSavePayload } from './agent/providers/draft';
 import { ChatStore } from './copilot/chat-store';
 import { CopilotManager } from './copilot/copilot-manager';
 import { CopilotApprovalBroker, parseApprovalResolution } from './copilot/copilot-approval-broker';
+import { AutomationTaskStore } from './automation/task-store';
+import { AutomationService } from './automation/service';
+import { AutomationScheduler } from './automation/scheduler';
+import { createAutomationIpcHandlers } from './automation/ipc';
+import { automationToolApproval } from './automation/approval';
+import { AUTOMATION_SEED_VERSION, ensureDefaultMediaAutomations } from './automation/defaults';
+import {
+  AGENT_TOOL_SURFACE_NAMES,
+  filterEnabledTools,
+  PRESET_TOOL_NAMES,
+} from './agent/tools/catalog';
+import { createToolCatalogIpcHandlers } from './tool-catalog/ipc';
 import { loadElectronDatabaseConstructor } from './agent/native';
 import { PiAgentHost } from './agent/pi/host';
 import { createElectronPiWorkerTransport } from './agent/pi/electron-transport';
@@ -131,12 +163,36 @@ import { buildCaptureAgentPrompt, buildCopilotPrompt } from './agent/pi/prompt';
 import { DEFAULT_PI_TOOLS } from './agent/pi/tools';
 import {
   AgentProviderConfigStore,
+  DEFAULT_CLOUD_CONSENT_SCOPE,
   DEFAULT_PI_AGENT_MODEL,
+  PI_PROVIDER_API_KEY_ENV,
+  isLocalBaseUrl,
+  providerRequiresConsent,
+  type AgentProvider,
   type AgentProviderSettings,
-  type ResolvedAgentProvider,
+  type ChatPersonality,
 } from './agent/providers/config';
-import { readProviderSecret } from './agent/providers/keychain';
-import { isOllamaModelAvailable, listOllamaModels } from './agent/providers/ollama';
+import { appearsVisionModel, resolveTaskVisionTarget } from './agent/providers/vision';
+import {
+  deleteProviderSecret,
+  readProviderSecret,
+  writeProviderSecret,
+} from './agent/providers/keychain';
+import { isOllamaModelAvailable } from './agent/providers/ollama';
+import {
+  createWorkspaceTools,
+  loadWorkspaceContext,
+  resolveWorkspaceDir,
+  defaultWorkspaceDir,
+  READ_ONLY_WORKSPACE_TOOL_MANIFESTS,
+} from './agent/workspace';
+import { loadWorkspaceSkills, type WorkspaceSkill } from './agent/skills';
+import {
+  filterEnabledSkills,
+  listSkillCatalog,
+  sanitizeDisabledSkillNames,
+} from './skills/manager';
+import { createSkillsIpcHandlers } from './skills/ipc';
 import { RuleBasedAgentDriver } from './agent/rule-driver';
 import { FallbackAgentDriver } from './agent/fallback-driver';
 import { SignInMonitor } from './agent/sign-in';
@@ -145,12 +201,13 @@ import { isTransientNavigationError } from './agent/errors';
 import { PageFailureTracker, retryWithBackoff } from './agent/retry';
 import { AgentPolicy, AgentPolicyStore, DEFAULT_AGENT_POLICY_SETTINGS } from './agent/policy';
 import { createBrowserTools } from './agent/tools/browser-tools';
+import { createChromeTools } from './agent/tools/chrome-tools';
 import { createTabTools, type TabToolInfo } from './agent/tools/tab-tools';
 import { createWebContentsBrowserPage } from './agent/tools/web-contents-page';
-import { createMediaTools } from './agent/tools/media-tools';
+import { createMediaTools, PROCESS_MEDIA_TOOL_MANIFEST } from './agent/tools/media-tools';
 import { createWebContentsMediaPage } from './agent/tools/web-contents-media-page';
 import { createWebContentsSignInPage } from './agent/tools/web-contents-signin-page';
-import type { MediaCandidate } from './capture/types';
+import type { MediaCandidate, VideoMode } from './capture/types';
 import { redactText } from './diagnostics/redact';
 import {
   contentWebPreferences,
@@ -186,6 +243,7 @@ const START_PAGE = 'static/start.html';
 const ERROR_PAGE = 'static/error.html';
 const BACKEND_WS_PORT = backendPort('CAPTURE_BACKEND_WS_PORT', DESKTOP_PROFILE.ports.ws);
 const BACKEND_HTTP_PORT = backendPort('CAPTURE_BACKEND_HTTP_PORT', DESKTOP_PROFILE.ports.http);
+const BRIDGE_PORT = backendPort('CAPTURE_BRIDGE_PORT', DESKTOP_PROFILE.ports.bridge ?? 0);
 const CUSTOM_TITLEBAR = process.platform === 'darwin';
 
 /**
@@ -235,7 +293,7 @@ async function loadDevErrorPage(
 <h1 style="font-size:20px">UI dev server unavailable</h1>
 <p style="color:#9aa0a6">Could not load <code>${escapeHtml(target)}</code>.</p>
 <pre style="white-space:pre-wrap;color:#ff7b72">${escapeHtml(String(error))}</pre>
-<p style="color:#9aa0a6">Start it with <code>pnpm dev:desktop:ui</code> or unset <code>CAPTURE_UI_DEV_SERVER</code>.</p>
+<p style="color:#9aa0a6">Start it with <code>pnpm dev</code> or unset <code>CAPTURE_UI_DEV_SERVER</code>.</p>
 </body>`;
   await contents
     .loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
@@ -292,6 +350,7 @@ protocol.registerSchemesAsPrivileged([
 app.commandLine.appendSwitch('lang', 'zh-CN');
 
 let win: BaseWindow | null = null;
+let backdropView: View | null = null;
 let chromeView: WebContentsView | null = null;
 let captureView: WebContentsView | null = null;
 let captureViewAttached = false;
@@ -312,11 +371,163 @@ let agentRunTargetTabId: string | null = null;
 let ipcRegistered = false;
 let captureService: CaptureService | null = null;
 let captureTabId: string | null = null;
+let captureTargetSelection: CaptureTargetDescriptor = { kind: 'local' };
+let chromeBridge: ChromeBridgeHost | null = null;
 let chromePopoverOpen = false;
 
 function captureSnapshotForUi(): CaptureStateSnapshot | null {
   const snapshot = captureService?.getSnapshot();
   return snapshot ? { ...snapshot, tabId: captureTabId } : null;
+}
+
+function parseCaptureTargetDescriptor(raw: unknown): CaptureTargetDescriptor | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+  if (record.kind === 'local') return { kind: 'local' };
+  if (
+    record.kind === 'chrome' &&
+    typeof record.tabId === 'number' &&
+    Number.isInteger(record.tabId)
+  ) {
+    return { kind: 'chrome', tabId: record.tabId };
+  }
+  return null;
+}
+
+function resolveCaptureTarget(descriptor: CaptureTargetDescriptor): CaptureTarget | null {
+  if (descriptor.kind === 'local') {
+    const tab = activeTab();
+    if (!tab) return null;
+    return createLocalCaptureTarget(tab.view.webContents, 'page');
+  }
+  if (!chromeBridge) return null;
+  const tab = chromeBridge.getState().tabs.find((item) => item.id === descriptor.tabId);
+  if (!tab) return null;
+  return createChromeCaptureTarget({
+    host: chromeBridge,
+    tabId: tab.id,
+    title: tab.title,
+    url: tab.url,
+  });
+}
+
+function captureTabIdFor(descriptor: CaptureTargetDescriptor): string | null {
+  if (descriptor.kind === 'chrome') return `chrome:${descriptor.tabId}`;
+  return activeTab()?.id ?? null;
+}
+
+function bridgeStateForUi(): ReturnType<ChromeBridgeHost['getState']> | null {
+  return chromeBridge?.getState() ?? null;
+}
+
+async function listCaptureTargets(): Promise<CaptureTargetList> {
+  const tab = activeTab();
+  let state = bridgeStateForUi();
+  let tabs: ChromeTabInfo[] = [];
+  if (chromeBridge?.hasConnection()) {
+    try {
+      tabs = await chromeBridge.listTabs(true);
+      state = chromeBridge.getState();
+    } catch {
+      tabs = chromeBridge.getState().tabs;
+    }
+  }
+  return {
+    local: tab
+      ? {
+          tabId: tab.id,
+          title: tab.view.webContents.getTitle() || tab.view.webContents.getURL(),
+          url: tab.view.webContents.getURL(),
+        }
+      : null,
+    chrome: {
+      state: state ?? {
+        listening: false,
+        port: BRIDGE_PORT,
+        profile: DESKTOP_PROFILE.profile,
+        connected: false,
+        extensionId: null,
+        chromeVersion: null,
+        connectedAt: null,
+        lastError: null,
+        tabs: [],
+      },
+      tabs,
+    },
+  };
+}
+
+async function syncCaptureConfigFromApp(): Promise<void> {
+  const client = backendManager?.client;
+  if (!client || !captureService) return;
+  try {
+    const response = await client.request<Record<string, unknown>>('getConfig');
+    const config = response.success ? response.data : null;
+    if (!config) return;
+    captureService.setCaptureVideos(config.captureVideos !== false);
+    const types = Array.isArray(config.enabledVideoTypes)
+      ? config.enabledVideoTypes.filter((item): item is string => typeof item === 'string')
+      : [];
+    if (types.length > 0) captureService.setEnabledVideoTypes(types);
+    if (typeof config.videoAssemblyFillGaps === 'boolean') {
+      captureService.setGapFill(config.videoAssemblyFillGaps);
+    }
+    if (isVideoMode(config.videoCaptureMode)) {
+      const byHost: Record<string, VideoMode> = {};
+      const rawByHost = config.videoCaptureModeByHost;
+      if (rawByHost && typeof rawByHost === 'object' && !Array.isArray(rawByHost)) {
+        for (const [host, mode] of Object.entries(rawByHost as Record<string, unknown>)) {
+          if (typeof mode === 'string' && isVideoMode(mode)) byHost[host] = mode;
+        }
+      }
+      captureService.setVideoModeDefaults(config.videoCaptureMode, byHost);
+    }
+    captureService.setSizeLimits({
+      maxImageBytes: typeof config.maxFileSize === 'number' ? config.maxFileSize : undefined,
+      maxVideoBytes: typeof config.maxVideoSize === 'number' ? config.maxVideoSize : undefined,
+    });
+  } catch {
+    // Backend config is best-effort; defaults remain in place.
+  }
+}
+
+function bridgeAllowedExtensionIds(): string[] | undefined {
+  if (app.isPackaged) return undefined;
+  const raw = process.env.CAPTURE_BRIDGE_EXTENSION_IDS?.trim();
+  if (!raw) return undefined;
+  const ids = raw
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => /^[a-p]{32}$/.test(item));
+  return ids.length > 0 ? ids : undefined;
+}
+
+function startChromeBridge(): void {
+  if (chromeBridge) return;
+  const host = new ChromeBridgeHost({
+    port: BRIDGE_PORT,
+    profile: DESKTOP_PROFILE.profile,
+    tempDir: path.join(DESKTOP_PROFILE.paths.userDataPath, 'chrome-bridge-temp'),
+    allowedExtensionIds: bridgeAllowedExtensionIds(),
+    log: (message) => console.log(message),
+  });
+  host.onState((state) => {
+    broadcastToUi(EVENTS.bridgeState, state);
+    if (state.connected) {
+      void host.listTabs(true).catch(() => undefined);
+      void syncCaptureConfigFromApp();
+    }
+  });
+  host.onSessionDetach((sessionId, reason) => {
+    const snapshot = captureService?.getSnapshot();
+    if (snapshot?.status === 'active' && snapshot.targetId === sessionId) {
+      void captureService?.stop(reason, 'error');
+    }
+  });
+  chromeBridge = host;
+  void host.start().catch((error: unknown) => {
+    console.warn(`[chrome-bridge] failed to listen: ${redactText(String(error))}`);
+  });
 }
 let backendManager: BackendManager | null = null;
 let agentProfile: AgentProfile = 'shared';
@@ -327,13 +538,20 @@ let agentRunManager: AgentRunManager | null = null;
 let chatStore: ChatStore | null = null;
 let copilotManager: CopilotManager | null = null;
 let approvalBroker: CopilotApprovalBroker | null = null;
-let agentProviderModelId: string | null = null;
+let automationTaskStore: AutomationTaskStore | null = null;
+let automationService: AutomationService | null = null;
+let automationScheduler: AutomationScheduler | null = null;
+let agentProviderStore: AgentProviderConfigStore | null = null;
+const providerSecretCache = new Map<string, string>();
+const localProviderReachable = new Map<string, boolean>();
+let legacyChatModel: string | null = null;
+let workspaceRootCache: { configured: string | null; root: string } | null = null;
 let agentHost: PiAgentHost | null = null;
 let signInMonitor: SignInMonitor | null = null;
 let agentProviderStatus: AgentProviderStatus | null = null;
 let agentProviderSettings: AgentProviderSettings | null = null;
-let ollamaCheckTimer: NodeJS.Timeout | null = null;
-let ollamaChecking = false;
+let providerCheckTimer: NodeJS.Timeout | null = null;
+let providerChecking = false;
 let agentUsingFallback = false;
 let dockIndicator: AgentDockIndicator | null = null;
 let activeSection: SectionId = 'home';
@@ -342,13 +560,16 @@ let appPreferences: AppPreferences = {
   launchAtLogin: false,
   chatOpen: true,
   activeChatThread: null,
-  chatModel: null,
+  chatSelection: null,
   chatPermissionMode: 'auto',
   captureOpen: false,
   activeSection: 'home',
   navCollapsed: true,
   searchEngine: DEFAULT_SEARCH_ENGINE,
   themeMode: 'system',
+  disabledTools: [],
+  disabledSkills: [],
+  automationSeedVersion: 0,
 };
 let panelState: PanelState = { chatOpen: true, captureOpen: false, chatDock: 'off' };
 let bootThemeResolved: ResolvedTheme = 'dark';
@@ -650,22 +871,328 @@ function copilotState(): CopilotState {
     activeTurnId: null,
   };
   const target = activePageTab();
+  const chat = chatSelectionStatus();
   return {
-    available: Boolean(agentHost),
+    available: chat.available,
     ...snapshot,
     provider: agentProviderStatus,
     activeTab: tabs.tabs.find((tab) => tab.active) ?? null,
     agentTargetTab: target ? (tabs.tabs.find((tab) => tab.id === target.id) ?? null) : null,
     tabs: tabs.tabs,
     queuedCount: snapshot.turns.filter((turn) => turn.status === 'queued').length,
-    modelId: effectiveChatModel(),
+    modelId: chat.selection?.modelId ?? null,
+    providerId: chat.selection?.providerId ?? null,
+    providerName: chat.provider?.name ?? null,
+    selection: chat.selection,
     permissionMode: appPreferences.chatPermissionMode,
     pendingApproval: approvalBroker?.pendingForThread(snapshot.thread.id) ?? null,
   };
 }
 
-function effectiveChatModel(): string | null {
-  return appPreferences.chatModel ?? agentProviderModelId;
+function readChatSelection(raw: unknown): ChatSelection | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const providerId = typeof record.providerId === 'string' ? record.providerId.trim() : '';
+  const modelId = typeof record.modelId === 'string' ? record.modelId.trim() : '';
+  return providerId && modelId ? { providerId, modelId } : null;
+}
+
+function defaultChatSelection(): ChatSelection | null {
+  const settings = agentProviderSettings;
+  if (!settings) return null;
+  const provider =
+    settings.providers.find((entry) => entry.id === settings.activeProviderId) ??
+    settings.providers[0] ??
+    null;
+  const modelId = provider?.models[0]?.id;
+  return provider && modelId ? { providerId: provider.id, modelId } : null;
+}
+
+function effectiveChatSelection(): ChatSelection | null {
+  const settings = agentProviderSettings;
+  const selection = appPreferences.chatSelection;
+  if (settings && selection) {
+    const provider = settings.providers.find((entry) => entry.id === selection.providerId);
+    if (provider?.models.some((model) => model.id === selection.modelId)) return selection;
+  }
+  return defaultChatSelection();
+}
+
+function providerHasSecret(provider: AgentProvider): boolean {
+  return isLocalBaseUrl(provider.baseUrl) || providerSecretCache.has(provider.id);
+}
+
+function providerAvailability(provider: AgentProvider): {
+  available: boolean;
+  reason: string | null;
+} {
+  if (providerRequiresConsent(provider) && !provider.consent?.granted) {
+    return { available: false, reason: '需要在设置中确认云端数据共享' };
+  }
+  if (!providerHasSecret(provider)) {
+    return { available: false, reason: '未配置 API Key' };
+  }
+  if (isLocalBaseUrl(provider.baseUrl) && localProviderReachable.get(provider.id) === false) {
+    return { available: false, reason: '本地模型端点不可达' };
+  }
+  return { available: true, reason: null };
+}
+
+interface ChatSelectionStatus {
+  selection: ChatSelection | null;
+  provider: AgentProvider | null;
+  available: boolean;
+  reason: string | null;
+}
+
+function chatSelectionStatus(): ChatSelectionStatus {
+  if (!agentHost) {
+    return {
+      selection: effectiveChatSelection(),
+      provider: null,
+      available: false,
+      reason: 'AI 运行时未就绪',
+    };
+  }
+  const selection = effectiveChatSelection();
+  if (!selection || !agentProviderSettings) {
+    return { selection: null, provider: null, available: false, reason: '未配置 AI 提供商' };
+  }
+  const provider =
+    agentProviderSettings.providers.find((entry) => entry.id === selection.providerId) ?? null;
+  if (!provider) {
+    return { selection, provider: null, available: false, reason: '所选 AI 提供商不存在' };
+  }
+  const availability = providerAvailability(provider);
+  return {
+    selection,
+    provider,
+    available: availability.available,
+    reason: availability.reason,
+  };
+}
+
+function migrateLegacyChatModel(settings: AgentProviderSettings): void {
+  const modelId = legacyChatModel;
+  legacyChatModel = null;
+  if (!modelId || appPreferences.chatSelection) return;
+  const provider =
+    settings.providers.find(
+      (entry) =>
+        entry.id === settings.activeProviderId && entry.models.some((model) => model.id === modelId)
+    ) ?? settings.providers.find((entry) => entry.models.some((model) => model.id === modelId));
+  if (!provider) return;
+  appPreferences = {
+    ...appPreferences,
+    chatSelection: { providerId: provider.id, modelId },
+  };
+  persistAppPreferences();
+}
+
+function cacheProviderSecrets(settings: AgentProviderSettings): void {
+  providerSecretCache.clear();
+  for (const provider of settings.providers) {
+    if (isLocalBaseUrl(provider.baseUrl)) continue;
+    try {
+      const secret = readProviderSecret(provider.id);
+      if (secret) providerSecretCache.set(provider.id, secret);
+    } catch (error) {
+      console.warn(
+        `[agent] could not read credential for ${provider.id}: ${redactText(String(error))}`
+      );
+    }
+  }
+}
+
+function providerStatusFor(provider: AgentProvider, modelId: string | null): AgentProviderStatus {
+  const availability = providerAvailability(provider);
+  return {
+    providerId: provider.id,
+    providerName: provider.name,
+    modelId,
+    baseUrl: provider.baseUrl,
+    local: isLocalBaseUrl(provider.baseUrl),
+    available: availability.available,
+    degraded: !availability.available || agentUsingFallback,
+    reason: availability.reason,
+    checkedAt: Date.now(),
+  };
+}
+
+function refreshAgentProviderStatus(): void {
+  const settings = agentProviderSettings;
+  const selection = effectiveChatSelection();
+  const selected =
+    settings && selection
+      ? (settings.providers.find((entry) => entry.id === selection.providerId) ?? null)
+      : null;
+  if (!selected || !agentHost) {
+    const fallback =
+      settings?.providers.find((entry) => entry.id === settings.activeProviderId) ??
+      settings?.providers[0] ??
+      null;
+    setAgentProviderStatus({
+      providerId: fallback?.id ?? null,
+      providerName: fallback?.name ?? null,
+      modelId: fallback?.models[0]?.id ?? null,
+      baseUrl: fallback?.baseUrl ?? null,
+      local: fallback ? isLocalBaseUrl(fallback.baseUrl) : false,
+      available: false,
+      degraded: true,
+      reason: agentHost ? '没有可用的 AI 提供商' : 'AI 运行时未就绪',
+      checkedAt: Date.now(),
+    });
+    return;
+  }
+  setAgentProviderStatus(providerStatusFor(selected, selection?.modelId ?? null));
+}
+
+function resolveChatWorkspaceRoot(): string | null {
+  const configured = agentProviderSettings?.workingDir ?? null;
+  if (workspaceRootCache?.configured === configured) return workspaceRootCache.root;
+  try {
+    const root = resolveWorkspaceDir(app.getPath('userData'), configured);
+    workspaceRootCache = { configured, root };
+    return root;
+  } catch (error) {
+    console.warn('[agent] workspace unavailable:', redactText(String(error)));
+    return null;
+  }
+}
+
+function agentConfigSnapshot(): AgentConfigSnapshot {
+  const settings = agentProviderSettings;
+  const providers = settings?.providers ?? [];
+  const root = resolveChatWorkspaceRoot();
+  return {
+    providers: providers.map((provider) => {
+      const availability = providerAvailability(provider);
+      const summary: AgentProviderSummary = {
+        id: provider.id,
+        name: provider.name,
+        preset: provider.preset,
+        api: provider.api,
+        baseUrl: provider.baseUrl,
+        models: provider.models,
+        ...(provider.headers ? { headers: provider.headers } : {}),
+        ...(provider.authHeader !== undefined ? { authHeader: provider.authHeader } : {}),
+        consentGranted: provider.consent?.granted === true,
+        active: provider.id === settings?.activeProviderId,
+        local: isLocalBaseUrl(provider.baseUrl),
+        hasSecret: providerHasSecret(provider),
+        available: availability.available,
+        reason: availability.reason,
+      };
+      return summary;
+    }),
+    activeProviderId: settings?.activeProviderId ?? '',
+    chatSelection: effectiveChatSelection(),
+    chat: {
+      personality: settings?.personality ?? { presetId: 'assistant', instructions: null },
+      workingDir: settings?.workingDir ?? null,
+      defaultWorkingDir: defaultWorkspaceDir(app.getPath('userData')),
+      agentsMdPresent: Boolean(root && loadWorkspaceContext(root)),
+    },
+  };
+}
+
+function providerFromDraft(
+  draft: AgentProviderDraft,
+  existing: AgentProvider | null
+): AgentProvider {
+  return {
+    id: draft.id,
+    name: draft.name,
+    preset: draft.preset ?? null,
+    api: draft.api,
+    baseUrl: draft.baseUrl,
+    models: draft.models,
+    ...(draft.headers ? { headers: draft.headers } : {}),
+    ...(draft.authHeader !== undefined ? { authHeader: draft.authHeader } : {}),
+    consent: draft.consentGranted
+      ? (existing?.consent ?? {
+          granted: true,
+          grantedAt: new Date().toISOString(),
+          scope: DEFAULT_CLOUD_CONSENT_SCOPE,
+        })
+      : null,
+  };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function testProviderConnection(provider: AgentProvider): Promise<AgentProviderTestResult> {
+  const local = isLocalBaseUrl(provider.baseUrl);
+  const secret = local ? null : providerSecretCache.get(provider.id);
+  if (!local && !secret) {
+    return { ok: false, reachable: false, status: null, message: '未配置 API Key' };
+  }
+
+  const base = provider.baseUrl.replace(/\/+$/, '');
+  const headers: Record<string, string> = { ...(provider.headers ?? {}) };
+  let url: string;
+  if (provider.api === 'anthropic-messages') {
+    url = `${base}/v1/models`;
+    if (secret) headers['x-api-key'] = secret;
+    headers['anthropic-version'] = '2023-06-01';
+  } else if (provider.api === 'google-generative-ai') {
+    url = `${base}/v1beta/models${secret ? `?key=${encodeURIComponent(secret)}` : ''}`;
+  } else {
+    url = `${base}/models`;
+    if (secret && provider.authHeader !== false) headers.Authorization = `Bearer ${secret}`;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        reachable: false,
+        status: response.status,
+        message: '认证失败，请检查 API Key',
+      };
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        reachable: false,
+        status: response.status,
+        message: `请求失败（HTTP ${response.status}）`,
+      };
+    }
+    const models: string[] = [];
+    try {
+      const data = (await response.json()) as {
+        data?: Array<{ id?: unknown }>;
+        models?: Array<{ name?: unknown }>;
+      };
+      for (const entry of data.data ?? []) {
+        if (typeof entry.id === 'string') models.push(entry.id);
+      }
+      for (const entry of data.models ?? []) {
+        if (typeof entry.name === 'string') models.push(entry.name.replace(/^models\//, ''));
+      }
+    } catch {
+      // A reachable endpoint without a JSON model list still counts as success.
+    }
+    if (local) localProviderReachable.set(provider.id, true);
+    return {
+      ok: true,
+      reachable: true,
+      status: response.status,
+      models: [...new Set(models)].sort((a, b) => a.localeCompare(b)),
+      message: '连接成功',
+    };
+  } catch {
+    if (local) localProviderReachable.set(provider.id, false);
+    return { ok: false, reachable: false, status: null, message: '网络不可达' };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function isChatPermissionMode(value: unknown): value is ChatPermissionMode {
@@ -675,6 +1202,63 @@ function isChatPermissionMode(value: unknown): value is ChatPermissionMode {
 function broadcastCopilot(): void {
   if (!chatStore) return;
   broadcastToChat(EVENTS.copilot, copilotState());
+}
+
+function broadcastAutomations(): void {
+  if (!automationService) return;
+  const payload: AutomationEventPayload = { tasks: automationService.listViews() };
+  broadcastToUi(EVENTS.automations, payload);
+}
+
+function ensureDefaultAutomations(): void {
+  if (!automationTaskStore) return;
+  if (appPreferences.automationSeedVersion >= AUTOMATION_SEED_VERSION) return;
+  const seeded = ensureDefaultMediaAutomations({
+    store: automationTaskStore,
+    getSettings: () => agentProviderSettings,
+    getSelection: () => effectiveChatSelection(),
+    isSeeded: () => appPreferences.automationSeedVersion >= AUTOMATION_SEED_VERSION,
+    markSeeded: () => {
+      appPreferences = { ...appPreferences, automationSeedVersion: AUTOMATION_SEED_VERSION };
+      persistAppPreferences();
+    },
+  });
+  if (seeded) broadcastAutomations();
+}
+
+function broadcastTools(snapshot?: ToolCatalogSnapshot): void {
+  broadcastToUi(EVENTS.tools, {
+    disabledTools: snapshot?.disabledTools ?? appPreferences.disabledTools,
+  });
+}
+
+function normalizedDisabledTools(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const names = new Set<string>();
+  for (const value of raw) {
+    if (typeof value === 'string' && PRESET_TOOL_NAMES.has(value)) names.add(value);
+  }
+  return [...names];
+}
+
+function applyDisabledTools(disabled: string[]): void {
+  appPreferences = { ...appPreferences, disabledTools: disabled };
+  persistAppPreferences();
+}
+
+function disabledToolSet(): ReadonlySet<string> {
+  return new Set(appPreferences.disabledTools);
+}
+
+function applyDisabledSkills(names: string[]): void {
+  appPreferences = { ...appPreferences, disabledSkills: names };
+  persistAppPreferences();
+}
+
+function broadcastSkills(catalog?: SkillCatalog): void {
+  broadcastToUi(EVENTS.skills, {
+    catalog: catalog ?? listSkillCatalog(resolveChatWorkspaceRoot(), appPreferences.disabledSkills),
+  });
 }
 
 function broadcastToChat(channel: string, payload: unknown): void {
@@ -706,11 +1290,12 @@ function preferencesPath(): string {
 function loadAppPreferences(): AppPreferences {
   try {
     const raw = JSON.parse(fs.readFileSync(preferencesPath(), 'utf8')) as Record<string, unknown>;
+    legacyChatModel = typeof raw.chatModel === 'string' && raw.chatModel ? raw.chatModel : null;
     return {
       launchAtLogin: raw.launchAtLogin === true,
       chatOpen: raw.chatOpen !== false,
       activeChatThread: typeof raw.activeChatThread === 'string' ? raw.activeChatThread : null,
-      chatModel: typeof raw.chatModel === 'string' && raw.chatModel ? raw.chatModel : null,
+      chatSelection: readChatSelection(raw.chatSelection),
       chatPermissionMode: isChatPermissionMode(raw.chatPermissionMode)
         ? raw.chatPermissionMode
         : 'auto',
@@ -719,19 +1304,31 @@ function loadAppPreferences(): AppPreferences {
       navCollapsed: raw.navCollapsed !== false,
       searchEngine: normalizeSearchEngine(raw.searchEngine),
       themeMode: normalizeThemeMode(raw.themeMode),
+      disabledTools: normalizeDisabledTools(raw.disabledTools),
+      disabledSkills: sanitizeDisabledSkillNames(raw.disabledSkills),
+      automationSeedVersion:
+        typeof raw.automationSeedVersion === 'number' &&
+        Number.isInteger(raw.automationSeedVersion) &&
+        raw.automationSeedVersion >= 0
+          ? raw.automationSeedVersion
+          : 0,
     };
   } catch {
+    legacyChatModel = null;
     return {
       launchAtLogin: false,
       chatOpen: true,
       activeChatThread: null,
-      chatModel: null,
+      chatSelection: null,
       chatPermissionMode: 'auto',
       captureOpen: false,
       activeSection: 'home',
       navCollapsed: true,
       searchEngine: DEFAULT_SEARCH_ENGINE,
       themeMode: 'system',
+      disabledTools: [],
+      disabledSkills: [],
+      automationSeedVersion: 0,
     };
   }
 }
@@ -750,6 +1347,10 @@ const THEME_WINDOW_BACKGROUNDS: Record<ResolvedTheme, string> = {
   light: '#EFEFEE',
   dark: '#1F1F1F',
 };
+
+function normalizeDisabledTools(value: unknown): string[] {
+  return normalizedDisabledTools(value);
+}
 
 function normalizeThemeMode(value: unknown): ThemeMode {
   if (value === 'light' || value === 'dark' || value === 'system') return value;
@@ -820,6 +1421,7 @@ function applyWindowTheme(resolved: ResolvedTheme): void {
   if (win && !win.isDestroyed()) {
     win.setBackgroundColor(state.active ? '#00000000' : THEME_WINDOW_BACKGROUNDS[resolved]);
   }
+  backdropView?.setBackgroundColor(THEME_WINDOW_BACKGROUNDS[resolved]);
   chatSidecar?.setBackgroundColor(state.active ? '#00000000' : THEME_WINDOW_BACKGROUNDS[resolved]);
   mainGlass?.setTint(glassTint(resolved));
   chatSidecar?.setGlassTint(glassTint(resolved));
@@ -1013,42 +1615,30 @@ function setupTray(): void {
   }
 }
 
-async function checkOllamaProvider(): Promise<AgentProviderStatus | null> {
+async function checkActiveProvider(): Promise<AgentProviderStatus | null> {
   const settings = agentProviderSettings;
-  if (!settings || settings.activeProvider !== 'ollama' || ollamaChecking) {
-    return agentProviderStatus;
-  }
-  ollamaChecking = true;
+  if (!settings || providerChecking) return agentProviderStatus;
+  const selection = effectiveChatSelection();
+  const provider =
+    (selection && settings.providers.find((entry) => entry.id === selection.providerId)) ||
+    settings.providers.find((entry) => entry.id === settings.activeProviderId) ||
+    settings.providers[0] ||
+    null;
+  if (!provider) return agentProviderStatus;
+  providerChecking = true;
   try {
-    const available = await isOllamaModelAvailable({
-      baseUrl: settings.ollama.baseUrl,
-      modelId: settings.ollama.modelId,
-    });
-    const active = agentHost && !agentUsingFallback ? 'ollama' : 'rule';
-    const status: AgentProviderStatus = available
-      ? {
-          activeProvider: active,
-          modelId: settings.ollama.modelId,
-          baseUrl: settings.ollama.baseUrl,
-          ollamaAvailable: true,
-          degraded: !agentHost,
-          reason: agentHost ? null : 'Ollama 已可用，重启应用以启用 AI',
-          checkedAt: Date.now(),
-        }
-      : {
-          activeProvider: active,
-          modelId: settings.ollama.modelId,
-          baseUrl: settings.ollama.baseUrl,
-          ollamaAvailable: false,
-          degraded: true,
-          reason: 'Ollama 模型不可用',
-          checkedAt: Date.now(),
-        };
-    setAgentProviderStatus(status);
-    return status;
+    if (isLocalBaseUrl(provider.baseUrl)) {
+      const available = await isOllamaModelAvailable({
+        baseUrl: provider.baseUrl,
+        modelId: provider.models[0]?.id ?? '',
+      });
+      localProviderReachable.set(provider.id, available);
+    }
   } finally {
-    ollamaChecking = false;
+    providerChecking = false;
   }
+  refreshAgentProviderStatus();
+  return agentProviderStatus;
 }
 
 function createDockAdapter(): DockAdapter {
@@ -1096,11 +1686,6 @@ function permissionOrigin(rawUrl: string): string {
 function bringChromeToFront(): void {
   if (!win || !chromeView) return;
   hideOmniboxOverlay();
-  try {
-    win.contentView.removeChildView(chromeView);
-  } catch {
-    // Chrome view was not attached.
-  }
   win.contentView.addChildView(chromeView);
 }
 
@@ -1222,16 +1807,6 @@ function publishActiveTabState(tab: TabRuntime): void {
   });
 }
 
-function raiseChildView(view: WebContentsView): void {
-  if (!win) return;
-  try {
-    win.contentView.removeChildView(view);
-  } catch {
-    // View was not attached.
-  }
-  win.contentView.addChildView(view);
-}
-
 function ensureCaptureView(): WebContentsView | null {
   if (!win) return null;
   if (captureView && !captureView.webContents.isDestroyed()) return captureView;
@@ -1280,11 +1855,6 @@ function layoutCapturePanel(size: { width: number; height: number }): void {
     win.contentView.addChildView(view);
     captureViewAttached = true;
   }
-}
-
-function raiseCapturePanel(): void {
-  if (!win || !captureView || !captureViewAttached) return;
-  raiseChildView(captureView);
 }
 
 function openHistoryStore(): HistoryStore | null {
@@ -1503,15 +2073,18 @@ function layout(): void {
   for (const runtime of tabRuntime.values()) {
     runtime.view.setBounds(homeLayout.content);
   }
+  const activeLayout =
+    activeSection === 'home'
+      ? homeLayout
+      : computeLayout(size, {
+          section: activeSection,
+          navCollapsed,
+          chatDock,
+          captureOpen: panelState.captureOpen,
+        });
+  backdropView?.setBounds(activeLayout.backdrop);
   if (activeSection !== 'home') {
-    const sectionLayout = computeLayout(size, {
-      section: activeSection,
-      navCollapsed,
-      chatDock,
-      captureOpen: panelState.captureOpen,
-    });
-    const runtime = sectionRuntime.get(activeSection);
-    runtime?.view.setBounds(sectionLayout.content);
+    sectionRuntime.get(activeSection)?.view.setBounds(activeLayout.content);
   }
   layoutCapturePanel(size);
   if (homeLayout.chatRect) chatSidecar?.updateDockRect(homeLayout.chatRect);
@@ -1527,39 +2100,64 @@ function layout(): void {
   }
 }
 
-function detachAllContentViews(): void {
-  if (!win) return;
-  for (const runtime of tabRuntime.values()) {
-    try {
-      win.contentView.removeChildView(runtime.view);
-    } catch {
-      // View was not attached.
-    }
-  }
-  for (const runtime of sectionRuntime.values()) {
-    try {
-      win.contentView.removeChildView(runtime.view);
-    } catch {
-      // View was not attached.
-    }
-  }
+function isViewAttached(view: View): boolean {
+  return win?.contentView.children.includes(view) === true;
+}
+
+function dockedChatView(): WebContentsView | null {
+  if (!chatSidecar || chatSidecar.currentPresentation() !== 'docked') return null;
+  const view = chatSidecar.view;
+  return view && !view.webContents.isDestroyed() ? view : null;
+}
+
+function contentOverlays(): View[] {
+  const overlays: View[] = [];
+  const chat = dockedChatView();
+  if (chat) overlays.push(chat);
+  if (captureViewAttached && captureView) overlays.push(captureView);
+  if (omniboxViewAttached && omniboxView) overlays.push(omniboxView);
+  return overlays;
+}
+
+/** First attach goes below any overlay so switching never needs to re-add them. */
+function attachContentBelowOverlays(view: WebContentsView): void {
+  if (!win || isViewAttached(view)) return;
+  const children = win.contentView.children;
+  const overlays = new Set<View>(contentOverlays());
+  const firstOverlay = children.findIndex((child) => overlays.has(child));
+  if (firstOverlay === -1) win.contentView.addChildView(view);
+  else win.contentView.addChildView(view, firstOverlay);
+}
+
+/** Chrome is raised for popovers and dialogs; put it back under the content afterwards. */
+function lowerChromeBelowContent(): void {
+  if (!win || !chromeView || !isViewAttached(chromeView)) return;
+  const children = win.contentView.children;
+  if (children.indexOf(chromeView) <= 1) return;
+  win.contentView.addChildView(chromeView, 1);
+}
+
+function contentViewForActiveDestination(): WebContentsView | null {
+  if (activeSection === 'home') return activeTab()?.view ?? null;
+  return sectionRuntime.get(activeSection)?.view ?? null;
 }
 
 function attachActiveContent(focus = true): void {
   if (!win) return;
-  detachAllContentViews();
-  if (activeSection === 'home') {
-    const tab = activeTab();
-    if (tab) win.contentView.addChildView(tab.view);
-    layout();
-    raiseCapturePanel();
-    if (focus) tab?.view.webContents.focus();
-    return;
+  if (!chromePopoverOpen && pendingPermissions.size === 0 && pendingConfirmations.size === 0) {
+    lowerChromeBelowContent();
   }
-  const runtime = sectionRuntime.get(activeSection);
-  if (runtime) win.contentView.addChildView(runtime.view);
+  const target = contentViewForActiveDestination();
+  if (target) attachContentBelowOverlays(target);
+  for (const runtime of tabRuntime.values()) {
+    if (runtime.view !== target && isViewAttached(runtime.view)) runtime.view.setVisible(false);
+  }
+  for (const runtime of sectionRuntime.values()) {
+    if (runtime.view !== target && isViewAttached(runtime.view)) runtime.view.setVisible(false);
+  }
+  target?.setVisible(true);
   layout();
-  if (focus) runtime?.view.webContents.focus();
+  if (focus) target?.webContents.focus();
 }
 
 function activateTab(id: string, focus = true): boolean {
@@ -2063,6 +2661,7 @@ async function recoverTab(tab: TabRuntime, reason: string): Promise<void> {
   const next = new WebContentsView({
     webPreferences: contentWebPreferences(tab.partition),
   });
+  next.setBackgroundColor('#00000000');
   tab.view = next;
   tab.error = `renderer-crashed: ${reason}`;
   tab.loadingErrorPage = false;
@@ -2183,6 +2782,7 @@ function createTabRuntime(
   const view = new WebContentsView({
     webPreferences: contentWebPreferences(partition),
   });
+  view.setBackgroundColor('#00000000');
   tabModel.add({ id, closable });
   const runtime: TabRuntime = {
     id,
@@ -2236,6 +2836,7 @@ function ensureSectionView(section: SectionId): SectionViewRuntime | null {
       webviewTag: false,
     },
   });
+  view.setBackgroundColor('#00000000');
   const runtime: SectionViewRuntime = { id: section, view, loaded: false };
   sectionRuntime.set(section, runtime);
   if (section === 'library') {
@@ -2573,15 +3174,25 @@ function registerIpc(): void {
     return { ok: true };
   });
 
-  ipcMain.handle(IPC.captureStart, async (event) => {
+  ipcMain.handle(IPC.captureStart, async (event, rawTarget: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    const tab = activeTab();
-    if (!tab || activeSection !== 'home' || !captureService) {
+    if (activeSection !== 'home' || !captureService) {
       return { ok: false, error: 'no-active-page' };
     }
+    const descriptor =
+      rawTarget === undefined ? captureTargetSelection : parseCaptureTargetDescriptor(rawTarget);
+    if (!descriptor) return { ok: false, error: 'invalid-target' };
+    const target = resolveCaptureTarget(descriptor);
+    if (!target) {
+      return {
+        ok: false,
+        error: descriptor.kind === 'chrome' ? 'bridge-tab-unavailable' : 'no-active-page',
+      };
+    }
     try {
-      await captureService.start(tab.view.webContents, 'page');
-      captureTabId = tab.id;
+      await captureService.start(target, 'page');
+      captureTargetSelection = descriptor;
+      captureTabId = captureTabIdFor(descriptor);
       const state = captureSnapshotForUi();
       if (state) broadcastToUi(EVENTS.captureState, state);
       return { ok: true, state };
@@ -2616,33 +3227,64 @@ function registerIpc(): void {
     return captureSnapshotForUi();
   });
 
-  ipcMain.handle(IPC.captureScan, async (event) => {
+  ipcMain.handle(IPC.captureListTargets, async (event) => {
+    if (!isTrusted(event)) return null;
+    if (activeSection !== 'home') return null;
+    return listCaptureTargets();
+  });
+
+  ipcMain.handle(IPC.captureScan, async (event, rawTarget: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    const tab = activeTab();
-    if (!tab || activeSection !== 'home' || !captureService) {
+    if (activeSection !== 'home' || !captureService) {
       return { ok: false, error: 'no-active-page' };
     }
+    const descriptor =
+      rawTarget === undefined ? captureTargetSelection : parseCaptureTargetDescriptor(rawTarget);
+    if (!descriptor) return { ok: false, error: 'invalid-target' };
+    const target = resolveCaptureTarget(descriptor);
+    if (!target) {
+      return {
+        ok: false,
+        error: descriptor.kind === 'chrome' ? 'bridge-tab-unavailable' : 'no-active-page',
+      };
+    }
     try {
-      return { ok: true, result: await captureService.scan(tab.view.webContents) };
+      captureTargetSelection = descriptor;
+      return { ok: true, result: await captureService.scan(target) };
     } catch (error) {
       return { ok: false, error: String(error) };
     }
   });
 
-  ipcMain.handle(IPC.captureSaveCandidates, async (event, raw: unknown) => {
+  ipcMain.handle(IPC.captureSaveCandidates, async (event, raw: unknown, rawTarget: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     const candidates = sanitizeCandidates(raw);
     if (!candidates) return { ok: false, error: 'invalid-candidates' };
-    const tab = activeTab();
-    if (!tab || activeSection !== 'home' || !captureService) {
+    if (activeSection !== 'home' || !captureService) {
       return { ok: false, error: 'no-active-page' };
     }
+    const descriptor =
+      rawTarget === undefined ? captureTargetSelection : parseCaptureTargetDescriptor(rawTarget);
+    if (!descriptor) return { ok: false, error: 'invalid-target' };
+    const target = resolveCaptureTarget(descriptor);
+    if (!target) {
+      return {
+        ok: false,
+        error: descriptor.kind === 'chrome' ? 'bridge-tab-unavailable' : 'no-active-page',
+      };
+    }
     try {
-      const result = await captureService.saveSelected(tab.view.webContents, candidates);
+      captureTargetSelection = descriptor;
+      const result = await captureService.saveSelected(target, candidates);
       return { ok: true, result };
     } catch (error) {
       return { ok: false, error: String(error) };
     }
+  });
+
+  ipcMain.handle(IPC.bridgeGetState, (event) => {
+    if (!isTrusted(event)) return null;
+    return bridgeStateForUi();
   });
 
   ipcMain.handle(IPC.backendGetState, (event) => {
@@ -3024,13 +3666,16 @@ function registerIpc(): void {
         launchAtLogin: false,
         chatOpen: true,
         activeChatThread: null,
-        chatModel: null,
+        chatSelection: null,
         chatPermissionMode: 'auto',
         captureOpen: false,
         activeSection: 'home',
         navCollapsed: true,
         searchEngine: DEFAULT_SEARCH_ENGINE,
         themeMode: 'system',
+        disabledTools: [],
+        disabledSkills: [],
+        automationSeedVersion: 0,
       } satisfies AppPreferences;
     }
     return appPreferences;
@@ -3079,8 +3724,220 @@ function registerIpc(): void {
     if (!agentProviderSettings) {
       return { ok: false, error: 'provider-not-configured' };
     }
-    const provider = await checkOllamaProvider();
+    const provider = await checkActiveProvider();
     return provider ? { ok: true, provider } : { ok: false, error: 'provider-unavailable' };
+  });
+
+  ipcMain.handle(IPC.agentConfigGet, (event) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    return { ok: true, config: agentConfigSnapshot() } satisfies AgentConfigResult;
+  });
+
+  ipcMain.handle(IPC.agentProviderSave, (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    const store = agentProviderStore;
+    const settings = agentProviderSettings;
+    if (!store || !settings) return { ok: false, error: 'provider-store-unavailable' };
+    const draft = parseProviderSavePayload(raw);
+    if (!draft) return { ok: false, error: 'invalid-provider' };
+    try {
+      const existing = settings.providers.find((entry) => entry.id === draft.id) ?? null;
+      const provider = providerFromDraft(draft, existing);
+      const providers = existing
+        ? settings.providers.map((entry) => (entry.id === provider.id ? provider : entry))
+        : [...settings.providers, provider];
+      agentProviderSettings = store.save({
+        ...settings,
+        providers,
+        activeProviderId: settings.activeProviderId || provider.id,
+      });
+      cacheProviderSecrets(agentProviderSettings);
+      workspaceRootCache = null;
+      refreshAgentProviderStatus();
+      broadcastCopilot();
+      ensureDefaultAutomations();
+      return { ok: true, config: agentConfigSnapshot() };
+    } catch (error) {
+      return {
+        ok: false,
+        error: errorMessage(error),
+        config: agentConfigSnapshot(),
+      };
+    }
+  });
+
+  ipcMain.handle(IPC.agentProviderRemove, (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    const store = agentProviderStore;
+    const settings = agentProviderSettings;
+    if (!store || !settings) return { ok: false, error: 'provider-store-unavailable' };
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const id = typeof record?.id === 'string' ? record.id.trim() : '';
+    if (!id) return { ok: false, error: 'invalid-provider-id' };
+    if (!settings.providers.some((entry) => entry.id === id)) {
+      return { ok: false, error: 'provider-not-found' };
+    }
+    try {
+      deleteProviderSecret(id);
+    } catch (error) {
+      console.warn(`[agent] could not delete credential for ${id}: ${redactText(String(error))}`);
+    }
+    const providers = settings.providers.filter((entry) => entry.id !== id);
+    try {
+      agentProviderSettings = store.save({
+        ...settings,
+        providers,
+        activeProviderId: providers.some((entry) => entry.id === settings.activeProviderId)
+          ? settings.activeProviderId
+          : (providers[0]?.id ?? ''),
+      });
+      providerSecretCache.delete(id);
+      localProviderReachable.delete(id);
+      if (appPreferences.chatSelection?.providerId === id) {
+        appPreferences = { ...appPreferences, chatSelection: null };
+        persistAppPreferences();
+      }
+      workspaceRootCache = null;
+      refreshAgentProviderStatus();
+      broadcastCopilot();
+      ensureDefaultAutomations();
+      return { ok: true, config: agentConfigSnapshot() };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error), config: agentConfigSnapshot() };
+    }
+  });
+
+  ipcMain.handle(IPC.agentProviderSetActive, (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    const store = agentProviderStore;
+    const settings = agentProviderSettings;
+    if (!store || !settings) return { ok: false, error: 'provider-store-unavailable' };
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const id = typeof record?.id === 'string' ? record.id.trim() : '';
+    if (!settings.providers.some((entry) => entry.id === id)) {
+      return { ok: false, error: 'provider-not-found' };
+    }
+    try {
+      agentProviderSettings = store.save({ ...settings, activeProviderId: id });
+      refreshAgentProviderStatus();
+      broadcastCopilot();
+      ensureDefaultAutomations();
+      return { ok: true, config: agentConfigSnapshot() };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error), config: agentConfigSnapshot() };
+    }
+  });
+
+  ipcMain.handle(IPC.agentProviderTest, async (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    const settings = agentProviderSettings;
+    if (!settings) return { ok: false, error: 'provider-store-unavailable' };
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const id = typeof record?.id === 'string' ? record.id.trim() : '';
+    const provider = settings.providers.find((entry) => entry.id === id);
+    if (!provider) return { ok: false, error: 'provider-not-found' };
+    try {
+      const result = await testProviderConnection(provider);
+      refreshAgentProviderStatus();
+      return result;
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
+  });
+
+  ipcMain.handle(IPC.agentProviderSetSecret, (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    const settings = agentProviderSettings;
+    if (!settings) return { ok: false, error: 'provider-store-unavailable' };
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const id = typeof record?.id === 'string' ? record.id.trim() : '';
+    const secret = typeof record?.secret === 'string' ? record.secret : '';
+    const provider = settings.providers.find((entry) => entry.id === id);
+    if (!provider) return { ok: false, error: 'provider-not-found' };
+    try {
+      if (secret) {
+        writeProviderSecret(id, secret);
+        providerSecretCache.set(id, secret);
+      } else {
+        deleteProviderSecret(id);
+        providerSecretCache.delete(id);
+      }
+      refreshAgentProviderStatus();
+      broadcastCopilot();
+      return { ok: true, config: agentConfigSnapshot() };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error), config: agentConfigSnapshot() };
+    }
+  });
+
+  ipcMain.handle(IPC.agentChatConfigSet, (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    const store = agentProviderStore;
+    const settings = agentProviderSettings;
+    if (!store || !settings) return { ok: false, error: 'provider-store-unavailable' };
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    if (!record) return { ok: false, error: 'invalid-input' };
+    const personalityRaw = record.personality;
+    const workingDirRaw = record.workingDir;
+    let personality: ChatPersonality | undefined;
+    if (personalityRaw !== undefined) {
+      if (personalityRaw === null || typeof personalityRaw !== 'object') {
+        return { ok: false, error: 'invalid-personality' };
+      }
+      const entry = personalityRaw as Record<string, unknown>;
+      personality = {
+        presetId: (typeof entry.presetId === 'string'
+          ? entry.presetId
+          : 'assistant') as ChatPersonality['presetId'],
+        instructions: typeof entry.instructions === 'string' ? entry.instructions : null,
+      };
+    }
+    let workingDir: string | null | undefined;
+    if (workingDirRaw !== undefined) {
+      if (workingDirRaw === null || workingDirRaw === '') {
+        workingDir = null;
+      } else if (typeof workingDirRaw === 'string') {
+        const trimmed = workingDirRaw.trim();
+        if (!path.isAbsolute(trimmed)) return { ok: false, error: '工作目录必须是绝对路径' };
+        try {
+          if (!fs.statSync(trimmed).isDirectory()) {
+            return { ok: false, error: '工作目录不是一个文件夹' };
+          }
+        } catch {
+          return { ok: false, error: '工作目录不存在' };
+        }
+        workingDir = trimmed;
+      } else {
+        return { ok: false, error: 'invalid-working-dir' };
+      }
+    }
+    try {
+      agentProviderSettings = store.save({
+        ...settings,
+        ...(personality ? { personality } : {}),
+        ...(workingDir !== undefined ? { workingDir } : {}),
+      });
+      workspaceRootCache = null;
+      refreshAgentProviderStatus();
+      broadcastCopilot();
+      ensureDefaultAutomations();
+      return { ok: true, config: agentConfigSnapshot() };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error), config: agentConfigSnapshot() };
+    }
+  });
+
+  ipcMain.handle(IPC.agentWorkspacePick, async (event) => {
+    if (!isTrusted(event))
+      return { ok: false, error: 'untrusted' } satisfies AgentWorkspacePickResult;
+    if (!win) return { ok: false, error: 'window-unavailable' } satisfies AgentWorkspacePickResult;
+    const result = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return {
+      ok: true,
+      path: result.canceled ? null : (result.filePaths[0] ?? null),
+    } satisfies AgentWorkspacePickResult;
   });
 
   ipcMain.handle(IPC.copilotGetState, (event) => {
@@ -3150,6 +4007,54 @@ function registerIpc(): void {
       : { ok: false, error: 'approval-not-found', state: copilotState() };
   });
 
+  const automationIpc = createAutomationIpcHandlers({
+    getStore: () => automationTaskStore,
+    getService: () => automationService,
+    isTrusted,
+    broadcast: broadcastAutomations,
+    ensureSeeded: ensureDefaultAutomations,
+  });
+
+  ipcMain.handle(IPC.automationsList, automationIpc.list);
+  ipcMain.handle(IPC.automationsCreate, automationIpc.create);
+  ipcMain.handle(IPC.automationsUpdate, automationIpc.update);
+  ipcMain.handle(IPC.automationsDelete, automationIpc.delete);
+  ipcMain.handle(IPC.automationsRun, automationIpc.run);
+
+  const toolCatalogIpc = createToolCatalogIpcHandlers({
+    getDisabled: () => appPreferences.disabledTools,
+    setDisabled: (disabled) => applyDisabledTools(disabled),
+    isTrusted,
+    broadcast: (snapshot) => broadcastTools(snapshot),
+  });
+  ipcMain.handle(IPC.toolsList, toolCatalogIpc.list);
+  ipcMain.handle(IPC.toolsUpdate, toolCatalogIpc.update);
+
+  const skillsIpc = createSkillsIpcHandlers({
+    getRoot: () => resolveChatWorkspaceRoot(),
+    getDisabled: () => appPreferences.disabledSkills,
+    setDisabled: (names) => applyDisabledSkills(names),
+    isTrusted,
+    broadcast: (catalog) => broadcastSkills(catalog),
+    pickSources: async (kind) => {
+      if (!win) return [];
+      const result = await dialog.showOpenDialog(
+        win,
+        kind === 'files'
+          ? {
+              properties: ['openFile', 'multiSelections'],
+              filters: [{ name: 'Markdown', extensions: ['md'] }],
+            }
+          : { properties: ['openDirectory'] }
+      );
+      return result.canceled ? [] : result.filePaths;
+    },
+  });
+  ipcMain.handle(IPC.skillsList, skillsIpc.list);
+  ipcMain.handle(IPC.skillsUpdate, skillsIpc.update);
+  ipcMain.handle(IPC.skillsImport, skillsIpc.import);
+  ipcMain.handle(IPC.skillsRemove, skillsIpc.remove);
+
   ipcMain.handle(IPC.copilotThreads, (event) => {
     if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
     if (!chatStore) return { ok: false, error: 'chat-unavailable' };
@@ -3218,16 +4123,21 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle(IPC.copilotListModels, async (event) => {
+  ipcMain.handle(IPC.copilotListModels, (event) => {
     if (!isChatTrusted(event)) return { ok: false, error: 'untrusted' };
-    const current = effectiveChatModel();
-    const settings = agentProviderSettings;
-    if (!settings || settings.activeProvider !== 'ollama') {
-      return { ok: true, models: current ? [current] : [], modelId: current };
+    const models: CopilotModelOption[] = [];
+    for (const provider of agentProviderSettings?.providers ?? []) {
+      for (const model of provider.models) {
+        models.push({
+          providerId: provider.id,
+          providerName: provider.name,
+          modelId: model.id,
+          label: `${provider.name} · ${model.name ?? model.id}`,
+          vision: appearsVisionModel(model.id, model.name),
+        });
+      }
     }
-    const models = await listOllamaModels({ baseUrl: settings.ollama.baseUrl });
-    const list = current && !models.includes(current) ? [current, ...models] : models;
-    return { ok: true, models: list, modelId: current };
+    return { ok: true, models, selection: effectiveChatSelection() };
   });
 
   ipcMain.handle(IPC.copilotSetModel, (event, raw: unknown) => {
@@ -3236,12 +4146,21 @@ function registerIpc(): void {
       return { ok: false, error: 'chat-unavailable', state: copilotState() };
     }
     const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-    const modelId = record?.modelId;
-    if (typeof modelId !== 'string' || !modelId || modelId.length > 200) {
+    const providerId = typeof record?.providerId === 'string' ? record.providerId.trim() : '';
+    const modelId = typeof record?.modelId === 'string' ? record.modelId.trim() : '';
+    if (!providerId || !modelId || modelId.length > 200) {
       return { ok: false, error: 'invalid-model', state: copilotState() };
     }
-    appPreferences = { ...appPreferences, chatModel: modelId };
+    const provider = agentProviderSettings?.providers.find((entry) => entry.id === providerId);
+    if (!provider || !provider.models.some((model) => model.id === modelId)) {
+      return { ok: false, error: 'invalid-model', state: copilotState() };
+    }
+    appPreferences = {
+      ...appPreferences,
+      chatSelection: { providerId, modelId },
+    };
     persistAppPreferences();
+    refreshAgentProviderStatus();
     broadcastCopilot();
     return { ok: true, state: copilotState() };
   });
@@ -3409,6 +4328,35 @@ function registerIpc(): void {
   });
 }
 
+const WINDOW_REVEAL_TIMEOUT_MS = 1500;
+
+/**
+ * `BaseWindow` has no `ready-to-show`; approximate the chrome view's first
+ * committed frame and fall back to a timeout so a stalled load cannot hide the
+ * window forever.
+ */
+function waitForFirstPaint(contents: WebContents): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, WINDOW_REVEAL_TIMEOUT_MS);
+    contents.once('destroyed', finish);
+    contents.once('did-finish-load', () => {
+      void contents
+        .executeJavaScript(
+          'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))'
+        )
+        .catch(() => undefined)
+        .then(finish);
+    });
+  });
+}
+
 async function createWindow(): Promise<void> {
   const primaryDisplay = screen.getPrimaryDisplay();
   const workAreas = [
@@ -3434,6 +4382,7 @@ async function createWindow(): Promise<void> {
     width: initialBounds.width,
     height: initialBounds.height,
     title: APP_DISPLAY_NAME,
+    show: false,
     transparent: glassActive,
     backgroundColor: glassActive ? '#00000000' : THEME_WINDOW_BACKGROUNDS[bootThemeResolved],
     ...(glassActive && glassBackend === 'vibrancy'
@@ -3448,6 +4397,10 @@ async function createWindow(): Promise<void> {
       : {}),
   });
   if (rememberedWindowState?.maximized && !restoreFullscreen) win.maximize();
+
+  backdropView = new View();
+  backdropView.setBackgroundColor(THEME_WINDOW_BACKGROUNDS[bootThemeResolved]);
+  win.contentView.addChildView(backdropView);
 
   chromeView = new WebContentsView({
     webPreferences: {
@@ -3603,11 +4556,13 @@ async function createWindow(): Promise<void> {
     omniboxInline = null;
     win = null;
     chromeView = null;
+    backdropView = null;
     chatSidecar?.destroy();
     chatSidecar = null;
     tabRuntime.clear();
   });
 
+  const chromeFirstFrame = waitForFirstPaint(chromeView.webContents);
   await loadUiPage(chromeView.webContents, RENDERER_PAGE);
   if (restoredUrls[0]) {
     await firstPage.view.webContents.loadURL(restoredUrls[0]).catch(() => undefined);
@@ -3630,6 +4585,12 @@ async function createWindow(): Promise<void> {
   publishTabs();
   publishSection();
   evaluateChatPresentation({ animate: false, focus: false });
+
+  void chromeFirstFrame.then(() => {
+    if (!win || win.isDestroyed()) return;
+    win.show();
+    win.focus();
+  });
 }
 
 function openAgentRunStore(): AgentRunStore | null {
@@ -3676,6 +4637,7 @@ if (!app.requestSingleInstanceLock()) {
         onEvent: (event) => {
           broadcastToUi(EVENTS.agentEvent, event);
           copilotManager?.handleRunEvent(event);
+          automationService?.handleRunEvent(event);
           if (isTerminalRunStatus(event.run.status)) agentRunTargetTabId = null;
           dockIndicator?.update(agentRunManager?.getActiveRun() ?? null);
           updateTrayMenu();
@@ -3711,6 +4673,10 @@ if (!app.requestSingleInstanceLock()) {
         chat: chatStore,
         manager: agentRunManager,
         prepareRun: async () => {
+          const chat = chatSelectionStatus();
+          if (!chat.available) {
+            return { error: chat.reason ?? 'AI 对话不可用' };
+          }
           const tab = activePageTab();
           let targetUrl: string | null = null;
           try {
@@ -3720,7 +4686,6 @@ if (!app.requestSingleInstanceLock()) {
           }
           return { profile: agentProfile, targetUrl };
         },
-        modelId: () => effectiveChatModel(),
         onUpdate: () => broadcastCopilot(),
         onError: (error, context) =>
           console.error(`[copilot] ${context}: ${redactText(String(error))}`),
@@ -3740,7 +4705,10 @@ if (!app.requestSingleInstanceLock()) {
         const tab = resolveToolTab(tabId);
         if (!tab) throw new Error('No matching page tab is available');
         if (!captureService) throw new Error('Capture service is unavailable');
-        return captureService.saveSelected(tab.view.webContents, candidates);
+        return captureService.saveSelected(
+          createLocalCaptureTarget(tab.view.webContents, 'agent'),
+          candidates
+        );
       };
 
       const policyStore = new AgentPolicyStore({
@@ -3753,6 +4721,11 @@ if (!app.requestSingleInstanceLock()) {
         console.warn('[agent] policy config invalid; using defaults:', redactText(String(error)));
         policy = new AgentPolicy(DEFAULT_AGENT_POLICY_SETTINGS);
       }
+
+      policy.setToolSurface(
+        AGENT_TOOL_SURFACE_NAMES,
+        (name) => !appPreferences.disabledTools.includes(name)
+      );
 
       const pageFailures = new PageFailureTracker({ maxFailures: 3 });
 
@@ -3791,6 +4764,20 @@ if (!app.requestSingleInstanceLock()) {
             // Run counters are best-effort; the media is already saved.
           }
         },
+        resolveVisionTarget: (runId) => {
+          const run = agentRunManager?.getRun(runId);
+          const taskId = run?.metadata?.taskId;
+          if (typeof taskId !== 'string' || !taskId) {
+            throw new Error('process_media 只能由自动任务调用。');
+          }
+          const task = automationTaskStore?.get(taskId);
+          if (!task) throw new Error('自动任务不存在，可能已被删除。');
+          const provider = agentProviderSettings?.providers.find(
+            (entry) => entry.id === task.providerId
+          );
+          if (!provider) throw new Error('自动任务所选的 AI 提供商不存在。');
+          return resolveTaskVisionTarget(task.modelId, provider.baseUrl);
+        },
       });
       const tabTools = createTabTools({
         listTabs: () => pageTabs().map(tabToolInfo),
@@ -3816,15 +4803,33 @@ if (!app.requestSingleInstanceLock()) {
             : { closed: false, reason: result.error ?? 'tab-close-failed' };
         },
       });
+      const chromeTools = createChromeTools({
+        getHost: () => chromeBridge,
+        createTarget: (tabId) => resolveCaptureTarget({ kind: 'chrome', tabId }),
+        capture: () => captureService,
+        onCaptureStarted: (tabId) => {
+          captureTargetSelection = { kind: 'chrome', tabId };
+          captureTabId = `chrome:${tabId}`;
+          const state = captureSnapshotForUi();
+          if (state) broadcastToUi(EVENTS.captureState, state);
+        },
+        onCaptureStopped: () => {
+          captureTabId = null;
+          const state = captureSnapshotForUi();
+          if (state) broadcastToUi(EVENTS.captureState, state);
+        },
+      });
       const toolManifests = [
         ...DEFAULT_PI_TOOLS,
         ...browserTools.manifests,
         ...tabTools.manifests,
-        ...mediaTools.manifests,
+        ...chromeTools.manifests,
+        ...mediaTools.manifests.filter((tool) => tool.name !== 'process_media'),
       ];
       const toolHandlers = {
         ...browserTools.handlers,
         ...tabTools.handlers,
+        ...chromeTools.handlers,
         ...mediaTools.handlers,
       };
 
@@ -3832,70 +4837,59 @@ if (!app.requestSingleInstanceLock()) {
         configPath: path.join(app.getPath('userData'), 'agent-provider.json'),
         defaultModel: process.env.PI_AGENT_MODEL || DEFAULT_PI_AGENT_MODEL,
       });
+      agentProviderStore = providerStore;
       let settings: AgentProviderSettings | null = null;
-      let resolved: ResolvedAgentProvider | null = null;
       try {
         settings = providerStore.ensureDefault();
         agentProviderSettings = settings;
-        resolved = providerStore.resolve(settings);
+        cacheProviderSecrets(settings);
+        migrateLegacyChatModel(settings);
       } catch (error) {
-        console.warn('[agent] provider unavailable:', redactText(String(error)));
-        setAgentProviderStatus({
-          activeProvider: 'rule',
-          modelId: settings?.ollama.modelId ?? settings?.cloud?.modelId ?? null,
-          baseUrl: settings?.ollama.baseUrl ?? settings?.cloud?.baseUrl ?? null,
-          ollamaAvailable: null,
-          degraded: true,
-          reason: 'Provider 配置无效',
-          checkedAt: Date.now(),
-        });
+        console.warn('[agent] provider config invalid:', redactText(String(error)));
       }
 
-      let apiKey: string | null = null;
-      if (resolved) {
-        if (resolved.isCloud) {
-          try {
-            apiKey = readProviderSecret(resolved.provider.id);
-          } catch (error) {
-            console.warn('[agent] cloud credential unavailable:', redactText(String(error)));
-          }
-          if (!apiKey) {
-            console.warn(
-              '[agent] cloud provider selected without a Keychain key; using rule fallback'
-            );
-            setAgentProviderStatus({
-              activeProvider: 'rule',
-              modelId: resolved.modelId,
-              baseUrl: resolved.provider.baseUrl,
-              ollamaAvailable: null,
-              degraded: true,
-              reason: '云端密钥缺失',
-              checkedAt: Date.now(),
-            });
-            resolved = null;
-          }
-        } else {
-          const available = await isOllamaModelAvailable({
-            baseUrl: resolved.provider.baseUrl,
-            modelId: resolved.modelId,
-          });
-          if (!available) {
-            console.warn('[agent] Ollama model is unavailable; using rule fallback');
-            setAgentProviderStatus({
-              activeProvider: 'rule',
-              modelId: resolved.modelId,
-              baseUrl: resolved.provider.baseUrl,
-              ollamaAvailable: false,
-              degraded: true,
-              reason: 'Ollama 模型不可用',
-              checkedAt: Date.now(),
-            });
-            resolved = null;
-          } else {
-            apiKey = 'ollama';
-          }
-        }
+      const chat = chatStore;
+      const agentManager = agentRunManager;
+      const copilot = copilotManager;
+      if (chat && agentManager && copilot) {
+        automationTaskStore = new AutomationTaskStore({
+          store: agentRunStore,
+          getSettings: () => agentProviderSettings,
+        });
+        automationService = new AutomationService({
+          store: automationTaskStore,
+          chat,
+          manager: agentManager,
+          copilot,
+          getSettings: () => agentProviderSettings,
+          checkProvider: (task: AutomationTask) => {
+            if (!agentHost) return 'AI 运行时未就绪';
+            const current = agentProviderSettings;
+            if (!current) return '未配置 AI 提供商';
+            const provider = current.providers.find((entry) => entry.id === task.providerId);
+            if (!provider) return '所选 AI 提供商不存在';
+            if (!provider.models.some((model) => model.id === task.modelId)) {
+              return '所选模型不属于该提供商';
+            }
+            const availability = providerAvailability(provider);
+            return availability.available ? null : availability.reason;
+          },
+          onChanged: () => {
+            broadcastAutomations();
+            broadcastCopilot();
+          },
+        });
+        automationScheduler = new AutomationScheduler({
+          store: automationTaskStore,
+          service: automationService,
+        });
+        ensureDefaultAutomations();
       }
+
+      const activeProvider =
+        settings?.providers.find((entry) => entry.id === settings?.activeProviderId) ??
+        settings?.providers[0] ??
+        null;
 
       const ruleDriver = new RuleBasedAgentDriver({
         manager: agentRunManager,
@@ -3912,55 +4906,160 @@ if (!app.requestSingleInstanceLock()) {
         maxCandidates: 5,
       });
 
-      if (resolved) {
+      if (activeProvider && settings) {
         agentUsingFallback = false;
-        setAgentProviderStatus({
-          activeProvider: resolved.isCloud ? 'cloud' : 'ollama',
-          modelId: resolved.modelId,
-          baseUrl: resolved.provider.baseUrl,
-          ollamaAvailable: resolved.isCloud ? null : true,
-          degraded: false,
-          reason: null,
-          checkedAt: Date.now(),
-        });
+        const hostSecret = isLocalBaseUrl(activeProvider.baseUrl)
+          ? 'local'
+          : (providerSecretCache.get(activeProvider.id) ?? null);
         agentHost = new PiAgentHost({
           manager: agentRunManager,
           createTransport: createElectronPiWorkerTransport,
           workerPath: path.join(__dirname, '..', 'pi-worker', 'agent-worker.mjs'),
           agentDir: path.join(app.getPath('userData'), 'agent'),
-          provider: resolved.provider,
-          modelId: resolved.modelId,
-          systemPrompt: buildCaptureAgentPrompt(resolved.extraInstructions),
-          env: apiKey ? { [resolved.apiKeyEnv]: apiKey } : undefined,
+          provider: providerStore.providerConfig(activeProvider),
+          modelId: activeProvider.models[0]?.id ?? DEFAULT_PI_AGENT_MODEL,
+          systemPrompt: buildCaptureAgentPrompt(settings.extraInstructions),
+          env: hostSecret ? { [PI_PROVIDER_API_KEY_ENV]: hostSecret } : undefined,
           tools: toolManifests,
-          toolHandlers,
+          toolHandlers: {
+            ...toolHandlers,
+            ...createWorkspaceTools(() => {
+              const root = resolveChatWorkspaceRoot();
+              if (!root) throw new Error('AI workspace is unavailable');
+              return root;
+            }).handlers,
+          },
           toolGuard: (toolName) => policy.assertToolAllowed(toolName),
           resolveRunConfig: (run) => {
-            if (run.metadata?.origin !== 'copilot') return {};
-            const chatModel = run.metadata.chatModel;
+            if (run.metadata?.origin === 'automation') {
+              const taskId = run.metadata.taskId;
+              if (typeof taskId !== 'string' || !taskId) throw new Error('自动任务标识缺失');
+              const task = automationTaskStore?.get(taskId);
+              if (!task) throw new Error('自动任务不存在，可能已被删除');
+              const current = agentProviderSettings;
+              if (!current) throw new Error('未配置可用的 AI 提供商');
+              const provider = current.providers.find((entry) => entry.id === task.providerId);
+              if (!provider) throw new Error('自动任务的 AI 提供商不存在');
+              if (!provider.models.some((model) => model.id === task.modelId)) {
+                throw new Error('自动任务的模型不存在');
+              }
+              if (providerRequiresConsent(provider) && !provider.consent?.granted) {
+                throw new Error('所选 AI 提供商需要先确认云端数据共享');
+              }
+              const local = isLocalBaseUrl(provider.baseUrl);
+              const secret = local ? null : providerSecretCache.get(provider.id);
+              if (!local && !secret) throw new Error('所选 AI 提供商未配置 API Key');
+              const root = resolveChatWorkspaceRoot();
+              let workspaceContext = null;
+              let skills: WorkspaceSkill[] | null = null;
+              if (root) {
+                try {
+                  workspaceContext = loadWorkspaceContext(root);
+                } catch {
+                  workspaceContext = null;
+                }
+                try {
+                  skills = filterEnabledSkills(
+                    loadWorkspaceSkills(root).skills,
+                    appPreferences.disabledSkills
+                  );
+                } catch {
+                  skills = null;
+                }
+              }
+              return {
+                systemPrompt: buildCopilotPrompt({
+                  personality: current.personality,
+                  skills,
+                  workspaceContext,
+                }),
+                agentDirSuffix: 'automation',
+                provider: providerStore.providerConfig(provider),
+                modelId: task.modelId,
+                env: secret ? { [PI_PROVIDER_API_KEY_ENV]: secret } : undefined,
+                tools: filterEnabledTools(
+                  [
+                    ...DEFAULT_PI_TOOLS,
+                    ...READ_ONLY_WORKSPACE_TOOL_MANIFESTS,
+                    PROCESS_MEDIA_TOOL_MANIFEST,
+                  ],
+                  disabledToolSet()
+                ),
+              };
+            }
+            if (run.metadata?.origin !== 'copilot') {
+              return { tools: filterEnabledTools(toolManifests, disabledToolSet()) };
+            }
+            const current = agentProviderSettings;
+            const selection = effectiveChatSelection();
+            if (!current || !selection) throw new Error('未配置可用的 AI 提供商');
+            const provider = current.providers.find((entry) => entry.id === selection.providerId);
+            if (!provider) throw new Error('所选 AI 提供商不存在');
+            if (providerRequiresConsent(provider) && !provider.consent?.granted) {
+              throw new Error('所选 AI 提供商需要先确认云端数据共享');
+            }
+            const local = isLocalBaseUrl(provider.baseUrl);
+            const secret = local ? null : providerSecretCache.get(provider.id);
+            if (!local && !secret) throw new Error('所选 AI 提供商未配置 API Key');
+            const root = resolveChatWorkspaceRoot();
+            let workspaceContext = null;
+            let skills: WorkspaceSkill[] | null = null;
+            if (root) {
+              try {
+                workspaceContext = loadWorkspaceContext(root);
+              } catch {
+                workspaceContext = null;
+              }
+              try {
+                skills = filterEnabledSkills(
+                  loadWorkspaceSkills(root).skills,
+                  appPreferences.disabledSkills
+                );
+              } catch {
+                skills = null;
+              }
+            }
+            const workspaceTools = createWorkspaceTools(() => {
+              const currentRoot = resolveChatWorkspaceRoot();
+              if (!currentRoot) throw new Error('AI workspace is unavailable');
+              return currentRoot;
+            });
             return {
-              systemPrompt: buildCopilotPrompt(),
+              systemPrompt: buildCopilotPrompt({
+                personality: current.personality,
+                skills,
+                workspaceContext,
+              }),
               agentDirSuffix: 'copilot',
-              ...(typeof chatModel === 'string' && chatModel ? { modelId: chatModel } : {}),
+              provider: providerStore.providerConfig(provider),
+              modelId: selection.modelId,
+              env: secret ? { [PI_PROVIDER_API_KEY_ENV]: secret } : undefined,
+              tools: filterEnabledTools(
+                [...toolManifests, ...workspaceTools.manifests],
+                disabledToolSet()
+              ),
             };
           },
           toolApproval: (request) => {
-            const broker = approvalBroker;
             const manager = agentRunManager;
-            if (!broker || !manager) return { allow: true };
             let run;
             try {
-              run = manager.getRun(request.runId);
+              run = manager?.getRun(request.runId);
             } catch {
+              run = undefined;
+            }
+            if (run?.metadata?.origin === 'automation') {
+              return automationToolApproval(request.toolName);
+            }
+            const broker = approvalBroker;
+            if (!broker || !manager || !run || run.metadata?.origin !== 'copilot') {
               return { allow: true };
             }
-            if (!run || run.metadata?.origin !== 'copilot') return { allow: true };
             return broker.gate(request);
           },
           onText: ({ delta }) => broadcastToChat(EVENTS.copilotDelta, delta),
           onAgentEnd: ({ runId, text }) => copilotManager?.handleAssistantText(runId, text),
         });
-        agentProviderModelId = resolved.modelId;
         broadcastCopilot();
         const fallbackDriver = new FallbackAgentDriver({
           primary: agentHost,
@@ -3970,46 +5069,27 @@ if (!app.requestSingleInstanceLock()) {
             console.warn(
               `[agent] Pi unavailable for ${run.id}; using rule fallback: ${redactText(String(error))}`
             );
-            setAgentProviderStatus({
-              activeProvider: 'rule',
-              modelId: resolved.modelId,
-              baseUrl: resolved.provider.baseUrl,
-              ollamaAvailable: resolved.isCloud ? null : false,
-              degraded: true,
-              reason: `Pi 启动失败：${redactText(String(error))}`,
-              checkedAt: Date.now(),
-            });
+            if (run.metadata?.origin === 'copilot') return;
+            refreshAgentProviderStatus();
           },
         });
         agentRunManager.setDriver(fallbackDriver);
-        console.info(`[agent] provider=${resolved.provider.id} model=${resolved.modelId}`);
+        console.info(
+          `[agent] host provider=${activeProvider.id} model=${activeProvider.models[0]?.id ?? '?'}`
+        );
       } else {
         agentUsingFallback = true;
-        if (!agentProviderStatus) {
-          const configuredOllama = settings?.activeProvider === 'ollama';
-          setAgentProviderStatus({
-            activeProvider: 'rule',
-            modelId: configuredOllama
-              ? (settings?.ollama.modelId ?? null)
-              : (settings?.cloud?.modelId ?? null),
-            baseUrl: configuredOllama
-              ? (settings?.ollama.baseUrl ?? null)
-              : (settings?.cloud?.baseUrl ?? null),
-            ollamaAvailable: configuredOllama ? false : null,
-            degraded: true,
-            reason: '没有可用的 Agent 模型',
-            checkedAt: Date.now(),
-          });
-        }
         agentRunManager.setDriver(ruleDriver);
-        console.info('[agent] using rule-based fallback');
+        console.info('[agent] no provider configured; using rule-based fallback');
       }
 
-      if (settings?.activeProvider === 'ollama') {
-        ollamaCheckTimer = setInterval(() => {
-          void checkOllamaProvider();
+      refreshAgentProviderStatus();
+
+      if (activeProvider && isLocalBaseUrl(activeProvider.baseUrl)) {
+        providerCheckTimer = setInterval(() => {
+          void checkActiveProvider();
         }, 60_000);
-        ollamaCheckTimer.unref?.();
+        providerCheckTimer.unref?.();
       }
 
       signInMonitor = new SignInMonitor({
@@ -4046,10 +5126,19 @@ if (!app.requestSingleInstanceLock()) {
       profile: DESKTOP_PROFILE.profile,
       dataHomePath: DESKTOP_PROFILE.dataHomePath,
       allowRealData: app.isPackaged,
-      onState: (state) => broadcastToUi(EVENTS.backendState, state),
-      onEvent: (event) => broadcastToUi(EVENTS.backendEvent, event),
+      onState: (state) => {
+        broadcastToUi(EVENTS.backendState, state);
+        if (state.status === 'running') void syncCaptureConfigFromApp();
+      },
+      onEvent: (event) => {
+        broadcastToUi(EVENTS.backendEvent, event);
+        automationScheduler?.handleBackendEvent(event);
+      },
     });
     backendManager.start();
+    automationScheduler?.start();
+
+    startChromeBridge();
 
     const mediaWorkspace = () => backendManager?.getInfo().workspacePath;
     registerMediaProtocol(session.fromPartition('persist:ui').protocol, mediaWorkspace);
@@ -4063,6 +5152,7 @@ if (!app.requestSingleInstanceLock()) {
 
 app.on('activate', () => {
   if (!win) void createWindow();
+  else showMainWindow();
 });
 
 app.on('window-all-closed', () => {
@@ -4070,9 +5160,9 @@ app.on('window-all-closed', () => {
 });
 
 app.on('will-quit', () => {
-  if (ollamaCheckTimer) {
-    clearInterval(ollamaCheckTimer);
-    ollamaCheckTimer = null;
+  if (providerCheckTimer) {
+    clearInterval(providerCheckTimer);
+    providerCheckTimer = null;
   }
   if (sessionSaveTimer) {
     clearTimeout(sessionSaveTimer);
@@ -4087,6 +5177,8 @@ app.on('will-quit', () => {
   historyStore?.close();
   historyStore = null;
   stopAutoUpdates();
+  void chromeBridge?.stop();
+  chromeBridge = null;
   tray?.destroy();
   tray = null;
   dockIndicator?.dispose();
@@ -4095,6 +5187,10 @@ app.on('will-quit', () => {
   signInMonitor = null;
   approvalBroker?.dropAll('应用正在退出，审批已取消');
   approvalBroker = null;
+  automationScheduler?.stop();
+  automationScheduler = null;
+  automationService = null;
+  automationTaskStore = null;
   copilotManager = null;
   agentHost?.dispose();
   agentHost = null;

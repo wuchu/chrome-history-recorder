@@ -1,31 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  checkOllamaHealth,
   clearIndex,
   deleteTag,
   getConfig,
-  getMediaArchiveStatus,
+  getMediaStorageInfo,
   getWorkspaceConfig,
-  listOllamaModels,
   listTags,
   loadServiceStatus,
   mergeTags,
   reconnectVFS,
   refreshMediaBaseUrl,
   renameTag,
-  runMediaArchiveNow,
   setTagPinned,
+  setMediaStoragePath,
   setWorkspacePath,
   syncBlobsToIndex,
   updateConfig,
-  updateMediaArchiveConfig,
 } from '../runtime';
 import {
   DEFAULT_EXTENSION_CONFIG,
   type ExtensionConfig,
-  type MediaArchiveConfigUpdate,
-  type MediaArchiveStatus,
-  type OllamaModel,
+  type MediaStorageInfo,
   type PromptTemplates,
   type ServiceStatus,
   type SyncBlobsToIndexResult,
@@ -42,7 +37,6 @@ const DEFAULT_CONFIG: ExtensionConfig = {
 
 const DEFAULT_SERVICE_STATUS: ServiceStatus = {
   vfsConnected: false,
-  ollamaAvailable: false,
 };
 
 /**
@@ -55,11 +49,10 @@ const DEFAULT_SERVICE_STATUS: ServiceStatus = {
 export function useConsoleData() {
   const [config, setConfig] = useState<ExtensionConfig>(DEFAULT_CONFIG);
   const [serviceStatus, setServiceStatus] = useState<ServiceStatus>(DEFAULT_SERVICE_STATUS);
-  const [ollamaModels, setOllamaModels] = useState<OllamaModel[]>([]);
   const [tags, setTags] = useState<VFSTagRecord[]>([]);
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceConfigInfo | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
-  const [mediaArchiveStatus, setMediaArchiveStatus] = useState<MediaArchiveStatus | null>(null);
+  const [mediaStorageInfo, setMediaStorageInfo] = useState<MediaStorageInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingKeys, setSavingKeys] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
@@ -85,12 +78,6 @@ export function useConsoleData() {
     return nextStatus;
   }, []);
 
-  const refreshOllamaModels = useCallback(async () => {
-    const result = await listOllamaModels();
-    setOllamaModels(result.models ?? []);
-    return result.models ?? [];
-  }, []);
-
   const refreshTags = useCallback(async () => {
     const nextTags = await listTags({ limit: 500 });
     setTags(nextTags);
@@ -108,37 +95,27 @@ export function useConsoleData() {
     }
   }, []);
 
-  const refreshMediaArchiveStatus = useCallback(async () => {
-    const status = await getMediaArchiveStatus();
-    setMediaArchiveStatus(status);
-    return status;
+  const refreshMediaStorageInfo = useCallback(async () => {
+    const info = await getMediaStorageInfo();
+    setMediaStorageInfo(info);
+    return info;
   }, []);
 
-  const saveMediaArchiveConfig = useCallback(
-    async (update: MediaArchiveConfigUpdate): Promise<MediaArchiveStatus> => {
-      setSaving('mediaArchive', true);
+  const saveMediaStoragePath = useCallback(
+    async (path: string) => {
+      setSaving('mediaStorage', true);
       setError(null);
       try {
-        const status = await updateMediaArchiveConfig(update);
-        setMediaArchiveStatus(status);
-        return status;
+        const result = await setMediaStoragePath(path);
+        if (!result.success) throw new Error(result.error ?? '保存媒体存储目录失败');
+        await refreshMediaStorageInfo();
+        return result;
       } finally {
-        setSaving('mediaArchive', false);
+        setSaving('mediaStorage', false);
       }
     },
-    [setSaving]
+    [refreshMediaStorageInfo, setSaving]
   );
-
-  const runMediaArchive = useCallback(async (): Promise<MediaArchiveStatus> => {
-    setSaving('mediaArchiveRun', true);
-    try {
-      const status = await runMediaArchiveNow();
-      setMediaArchiveStatus(status);
-      return status;
-    } finally {
-      setSaving('mediaArchiveRun', false);
-    }
-  }, [setSaving]);
 
   const saveWorkspacePath = useCallback(
     async (nextPath: string): Promise<WorkspacePathUpdateResult> => {
@@ -169,11 +146,6 @@ export function useConsoleData() {
 
     // Non-critical data loads after the page is already interactive.
     try {
-      await refreshOllamaModels();
-    } catch (modelsError) {
-      console.warn('[Console] Failed to load Ollama models:', modelsError);
-    }
-    try {
       await refreshTags();
     } catch (tagsError) {
       console.warn('[Console] Failed to load tag vocabulary:', tagsError);
@@ -185,15 +157,14 @@ export function useConsoleData() {
       setWorkspaceInfo(null);
     }
     try {
-      await refreshMediaArchiveStatus();
-    } catch (archiveError) {
-      console.warn('[Console] Failed to load media archive status:', archiveError);
-      setMediaArchiveStatus(null);
+      await refreshMediaStorageInfo();
+    } catch (storageError) {
+      console.warn('[Console] Failed to load media storage info:', storageError);
+      setMediaStorageInfo(null);
     }
   }, [
     refreshConfig,
-    refreshMediaArchiveStatus,
-    refreshOllamaModels,
+    refreshMediaStorageInfo,
     refreshServiceStatus,
     refreshTags,
     refreshWorkspaceConfig,
@@ -236,16 +207,6 @@ export function useConsoleData() {
     },
     [config.promptTemplates, saveConfig]
   );
-
-  const refreshOllamaHealth = useCallback(async () => {
-    setSaving('ollamaHealth', true);
-    try {
-      const ollamaAvailable = await checkOllamaHealth();
-      setServiceStatus((prev) => ({ ...prev, ollamaAvailable }));
-    } finally {
-      setSaving('ollamaHealth', false);
-    }
-  }, [setSaving]);
 
   const reconnectVfsService = useCallback(async () => {
     setSaving('vfsReconnect', true);
@@ -342,18 +303,6 @@ export function useConsoleData() {
       case 'tags:updated':
         void refreshTags().catch(() => undefined);
         break;
-      case 'media-archive:status':
-        if (event.data && typeof event.data === 'object') {
-          setMediaArchiveStatus(event.data as MediaArchiveStatus);
-        }
-        break;
-      case 'ollama:status': {
-        const available = (event.data as { available?: unknown } | null)?.available;
-        if (typeof available === 'boolean') {
-          setServiceStatus((prev) => ({ ...prev, ollamaAvailable: available }));
-        }
-        break;
-      }
       default:
         break;
     }
@@ -362,9 +311,6 @@ export function useConsoleData() {
   const saving = useMemo(
     () => ({
       config: savingKeys.has('config'),
-      ollamaEndpoint: savingKeys.has('ollamaEndpoint'),
-      visionModel: savingKeys.has('visionModel'),
-      ollamaMaxConcurrency: savingKeys.has('ollamaMaxConcurrency'),
       promptTemplates: savingKeys.has('promptTemplates'),
       classifyConcurrency: savingKeys.has('classifyConcurrency'),
       renameConcurrency: savingKeys.has('renameConcurrency'),
@@ -372,15 +318,12 @@ export function useConsoleData() {
       renamePaused: savingKeys.has('renamePaused'),
       videoCapture: savingKeys.has('videoCapture'),
       serviceStatus: savingKeys.has('serviceStatus'),
-      ollamaHealth: savingKeys.has('ollamaHealth'),
       vfsReconnect: savingKeys.has('vfsReconnect'),
       syncBlobsToIndex: savingKeys.has('syncBlobsToIndex'),
       clearIndex: savingKeys.has('clearIndex'),
       tags: savingKeys.has('tags'),
       workspace: savingKeys.has('workspace'),
-      mediaArchive: savingKeys.has('mediaArchive'),
-      mediaArchiveConcurrency: savingKeys.has('mediaArchive'),
-      mediaArchiveRun: savingKeys.has('mediaArchiveRun'),
+      mediaStorage: savingKeys.has('mediaStorage'),
     }),
     [savingKeys]
   );
@@ -388,19 +331,16 @@ export function useConsoleData() {
   return {
     config,
     serviceStatus,
-    ollamaModels,
     tags,
     workspaceInfo,
     workspaceLoading,
-    mediaArchiveStatus,
+    mediaStorageInfo,
     loading,
     saving,
     error,
     refreshAll: initialize,
     refreshConfig,
     refreshServiceStatus,
-    refreshOllamaModels,
-    refreshOllamaHealth,
     refreshTags,
     refreshWorkspaceConfig,
     reconnectVfsService,
@@ -408,9 +348,8 @@ export function useConsoleData() {
     savePromptTemplate,
     resetPromptTemplate,
     saveWorkspacePath,
-    refreshMediaArchiveStatus,
-    saveMediaArchiveConfig,
-    runMediaArchive,
+    refreshMediaStorageInfo,
+    saveMediaStoragePath,
     syncMediaIndex,
     clearMediaIndex,
     renameTag: renameTagAction,

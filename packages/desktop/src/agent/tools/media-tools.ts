@@ -2,6 +2,7 @@ import type { OneShotSaveResult } from '../../capture/one-shot';
 import type { MediaCandidate, PageScanResult } from '../../capture/types';
 import { domainFromUrl, type BrowserPolicy } from '../policy';
 import type { PiToolContent, PiToolHandler, PiToolManifest, PiToolResult } from '../pi/protocol';
+import { appearsVisionModel, type MediaVisionTarget } from '../providers/vision';
 
 const DEFAULT_CANDIDATE_LIMIT = 30;
 const DEFAULT_THUMBNAIL_LIMIT = 4;
@@ -45,6 +46,7 @@ export interface MediaToolOptions {
   policy?: BrowserPolicy;
   onSaved?: (runId: string, counts: { saved: number; skipped: number; failed: number }) => void;
   maxThumbnailDimension?: number;
+  resolveVisionTarget?: (runId: string) => MediaVisionTarget;
 }
 
 export interface MediaToolSet {
@@ -74,7 +76,57 @@ interface LibraryListResult {
   nextCursor?: string;
 }
 
-const MEDIA_TOOL_MANIFESTS: PiToolManifest[] = [
+interface ProcessMediaResultEntry {
+  hash: string;
+  status: 'processed' | 'skipped' | 'failed';
+  actions: Array<'classify' | 'rename'>;
+  tags?: string[];
+  filename?: string;
+  reason?: string;
+}
+
+interface ProcessMediaSummary {
+  requested: number;
+  included: number;
+  processed: number;
+  skipped: number;
+  failed: number;
+  results: ProcessMediaResultEntry[];
+}
+
+export const PROCESS_MEDIA_TOOL_MANIFEST: PiToolManifest = {
+  name: 'process_media',
+  label: 'Process captured media',
+  description:
+    'Run AI tagging and/or renaming for up to 50 captured media hashes. Returns per-hash results and counts; ineligible or trashed media is skipped.',
+  kind: 'system',
+  promptSnippet: 'process_media: tag or rename captured media hashes',
+  promptGuidelines: [
+    'Pass hashes from the trigger context, not arbitrary values.',
+    'Use actions ["classify"] for tagging and ["rename"] for display filenames.',
+  ],
+  parameters: {
+    type: 'object',
+    properties: {
+      hashes: {
+        type: 'array',
+        items: { type: 'string' },
+        minItems: 1,
+        maxItems: 50,
+      },
+      actions: {
+        type: 'array',
+        items: { type: 'string', enum: ['classify', 'rename'] },
+        minItems: 1,
+        maxItems: 2,
+      },
+    },
+    required: ['hashes'],
+    additionalProperties: false,
+  },
+};
+
+export const MEDIA_TOOL_MANIFESTS: PiToolManifest[] = [
   {
     name: 'list_candidates',
     label: 'List media candidates',
@@ -148,6 +200,85 @@ const MEDIA_TOOL_MANIFESTS: PiToolManifest[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'rename_media',
+    label: 'Rename media file',
+    description:
+      'Rename a media library item by setting its display filename. Use hashes returned by search_library.',
+    kind: 'system',
+    promptSnippet: 'rename_media: set a library item display name',
+    promptGuidelines: ['Only rename items the user explicitly identified.'],
+    parameters: {
+      type: 'object',
+      properties: {
+        hash: { type: 'string', description: 'Media hash from search_library' },
+        filename: { type: 'string', description: 'New display filename' },
+      },
+      required: ['hash', 'filename'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'tag_media',
+    label: 'Edit media tags',
+    description: 'Add or remove user tags on a media library item. Returns the resulting tag list.',
+    kind: 'system',
+    promptSnippet: 'tag_media: add or remove tags on a library item',
+    promptGuidelines: ['Keep tags short; reuse existing tags when possible.'],
+    parameters: {
+      type: 'object',
+      properties: {
+        hash: { type: 'string', description: 'Media hash from search_library' },
+        addTags: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 20,
+        },
+        removeTags: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 20,
+        },
+      },
+      required: ['hash'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'star_media',
+    label: 'Star media',
+    description: 'Set or clear the starred flag on a media library item.',
+    kind: 'system',
+    promptSnippet: 'star_media: star or unstar a library item',
+    promptGuidelines: ['Use star_media only when the user asks to favorite an item.'],
+    parameters: {
+      type: 'object',
+      properties: {
+        hash: { type: 'string', description: 'Media hash from search_library' },
+        starred: { type: 'boolean' },
+      },
+      required: ['hash', 'starred'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'note_media',
+    label: 'Update media notes',
+    description: 'Replace the user notes on a media library item. An empty string clears them.',
+    kind: 'system',
+    promptSnippet: 'note_media: set a library item note',
+    promptGuidelines: ['Notes are user-authored; do not invent facts the user did not provide.'],
+    parameters: {
+      type: 'object',
+      properties: {
+        hash: { type: 'string', description: 'Media hash from search_library' },
+        notes: { type: 'string', maxLength: 4000 },
+      },
+      required: ['hash', 'notes'],
+      additionalProperties: false,
+    },
+  },
+  PROCESS_MEDIA_TOOL_MANIFEST,
 ];
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -188,6 +319,60 @@ function requirePage(
 
 function candidateArea(candidate: MediaCandidate): number {
   return (candidate.width ?? 0) * (candidate.height ?? 0);
+}
+
+const MAX_TAGS_PER_CALL = 20;
+const MAX_TAG_LENGTH = 40;
+const MAX_NOTES_LENGTH = 4000;
+const MAX_FILENAME_LENGTH = 255;
+
+function requireLibrary(options: MediaToolOptions): LibraryBackend {
+  const library = options.library?.();
+  if (!library) throw new Error('Media library is unavailable');
+  return library;
+}
+
+function requireHash(record: Record<string, unknown>): string {
+  const hash = optionalString(record, 'hash');
+  if (!hash) throw new Error('hash is required');
+  if (hash.length > 256) throw new Error('hash is invalid');
+  return hash;
+}
+
+function normalizeTagList(raw: unknown, field: string): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error(`${field} must be an array`);
+  if (raw.length > MAX_TAGS_PER_CALL) {
+    throw new Error(`${field} accepts at most ${MAX_TAGS_PER_CALL} tags`);
+  }
+  const tags = raw.map((tag) => {
+    if (typeof tag !== 'string') throw new Error(`${field} must contain strings`);
+    const value = tag.trim();
+    if (!value) throw new Error(`${field} must not contain empty tags`);
+    if (value.length > MAX_TAG_LENGTH) throw new Error('tag is too long');
+    return value;
+  });
+  return [...new Set(tags)];
+}
+
+async function requestLibrary<T>(
+  library: LibraryBackend,
+  method: string,
+  params: Record<string, unknown>
+): Promise<T> {
+  const result = await library.request<T>(method, params);
+  if (!result.success) throw new Error(result.error ?? `${method} failed`);
+  return result.data as T;
+}
+
+function mediaSummary(file: LibraryFile): Record<string, unknown> {
+  return {
+    hash: file.hash,
+    filename: file.ai_filename,
+    tags: parseTags(file.tags),
+    starred: file.is_starred === 1,
+    notes: file.user_notes,
+  };
 }
 
 function parseTags(raw: string | null): string[] {
@@ -491,6 +676,149 @@ export function createMediaTools(options: MediaToolOptions): MediaToolSet {
           nextCursor: data.nextCursor ?? null,
           items,
         },
+      };
+    },
+
+    rename_media: async (args): Promise<PiToolResult> => {
+      const record = asRecord(args);
+      const hash = requireHash(record);
+      const filename = optionalString(record, 'filename');
+      if (!filename) throw new Error('filename is required');
+      if (filename.length > MAX_FILENAME_LENGTH) throw new Error('filename is too long');
+      if (/[\\/\0]/.test(filename)) throw new Error('filename must not contain path separators');
+      const data = await requestLibrary<{ success: boolean; updatedMetadata?: LibraryFile }>(
+        requireLibrary(options),
+        'updateMetadata',
+        { hash, updates: { ai_filename: filename } }
+      );
+      if (!data?.success || !data.updatedMetadata) throw new Error('Media item was not found');
+      const summary = mediaSummary(data.updatedMetadata);
+      return {
+        content: [{ type: 'text', text: `Renamed media:\n${JSON.stringify(summary, null, 2)}` }],
+        details: summary,
+      };
+    },
+
+    tag_media: async (args): Promise<PiToolResult> => {
+      const record = asRecord(args);
+      const hash = requireHash(record);
+      const addTags = normalizeTagList(record.addTags, 'addTags');
+      const removeTags = normalizeTagList(record.removeTags, 'removeTags');
+      if (addTags.length === 0 && removeTags.length === 0) {
+        throw new Error('Provide addTags or removeTags');
+      }
+      const library = requireLibrary(options);
+      let tags: string[] = [];
+      if (removeTags.length > 0) {
+        const removed = await requestLibrary<{ tags: string[] }>(library, 'removeFileTags', {
+          hash,
+          tags: removeTags,
+        });
+        tags = removed.tags ?? [];
+      }
+      if (addTags.length > 0) {
+        const added = await requestLibrary<{ tags: string[] }>(library, 'addFileTags', {
+          hash,
+          tags: addTags,
+        });
+        tags = added.tags ?? [];
+      }
+      const summary = { hash, tags };
+      return {
+        content: [{ type: 'text', text: `Updated tags:\n${JSON.stringify(summary, null, 2)}` }],
+        details: summary,
+      };
+    },
+
+    star_media: async (args): Promise<PiToolResult> => {
+      const record = asRecord(args);
+      const hash = requireHash(record);
+      if (typeof record.starred !== 'boolean') throw new Error('starred must be a boolean');
+      const file = await requestLibrary<LibraryFile | null>(
+        requireLibrary(options),
+        'setFileStarred',
+        {
+          hash,
+          starred: record.starred,
+        }
+      );
+      if (!file) throw new Error('Media item was not found');
+      const summary = mediaSummary(file);
+      return {
+        content: [{ type: 'text', text: `Updated star:\n${JSON.stringify(summary, null, 2)}` }],
+        details: summary,
+      };
+    },
+
+    note_media: async (args): Promise<PiToolResult> => {
+      const record = asRecord(args);
+      const hash = requireHash(record);
+      if (typeof record.notes !== 'string') throw new Error('notes must be a string');
+      if (record.notes.length > MAX_NOTES_LENGTH) throw new Error('notes are too long');
+      const file = await requestLibrary<LibraryFile | null>(
+        requireLibrary(options),
+        'updateFileNotes',
+        {
+          hash,
+          notes: record.notes,
+        }
+      );
+      if (!file) throw new Error('Media item was not found');
+      const summary = mediaSummary(file);
+      return {
+        content: [{ type: 'text', text: `Updated notes:\n${JSON.stringify(summary, null, 2)}` }],
+        details: summary,
+      };
+    },
+
+    process_media: async (args, context): Promise<PiToolResult> => {
+      const backend = options.library?.() ?? null;
+      if (!backend) throw new Error('Library backend is unavailable');
+
+      const vision = options.resolveVisionTarget?.(context.runId);
+      if (!vision) throw new Error('process_media 只能由自动任务调用。');
+
+      const record = asRecord(args);
+      const rawHashes = Array.isArray(record.hashes) ? record.hashes : [];
+      const hashes = [
+        ...new Set(
+          rawHashes
+            .filter((entry): entry is string => typeof entry === 'string')
+            .map((entry) => entry.trim())
+            .filter(Boolean)
+        ),
+      ].slice(0, 50);
+      if (hashes.length === 0) throw new Error('hashes is required');
+
+      const rawActions = Array.isArray(record.actions) ? record.actions : ['classify', 'rename'];
+      const actions = [...new Set(rawActions)].filter(
+        (entry): entry is 'classify' | 'rename' => entry === 'classify' || entry === 'rename'
+      );
+      if (actions.length === 0) throw new Error('actions must contain classify or rename');
+
+      const result = await backend.request<ProcessMediaSummary>(
+        'processMedia',
+        { hashes, actions, vision },
+        600_000
+      );
+      if (!result.success) throw new Error(result.error ?? 'Media processing failed');
+      const summary = result.data;
+      if (!summary) throw new Error('Media processing returned no result');
+
+      const lines = [
+        `Processed ${summary.processed}, skipped ${summary.skipped}, failed ${summary.failed} ` +
+          `(requested ${summary.requested}, included ${summary.included}).`,
+      ];
+      for (const entry of summary.results) {
+        if (entry.status === 'processed') continue;
+        lines.push(`- ${entry.hash}: ${entry.status} (${entry.reason ?? 'no reason'})`);
+      }
+      if (summary.failed > 0 && !appearsVisionModel(vision.model)) {
+        lines.push(`提示：所选模型 ${vision.model} 可能不支持图像输入，请为该任务选择视觉模型。`);
+      }
+      return {
+        content: [{ type: 'text', text: lines.join('\n') }],
+        details: summary,
       };
     },
   };

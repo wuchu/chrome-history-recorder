@@ -2,42 +2,39 @@
  * App-owned RPC handlers.
  *
  * These are merged into the vfs dispatcher ahead of the storage method table,
- * giving the extension app-level configuration, scheduler, and Ollama calls
- * over the same WebSocket connection.
+ * giving the extension app-level configuration, media processing, and Ollama
+ * calls over the same WebSocket connection.
  */
 
-import type { ExternalHandler, VFSAPI, TaskType } from 'vfs';
+import type { ExternalHandler, VFSAPI } from 'vfs';
 import type { OllamaClient } from 'ai';
 import type { ConfigStore } from './config-store';
 import type { EventBus } from './event-bus';
-import type { Scheduler } from './scheduler';
 import type { AppConfig } from './types';
 import type { WorkspaceInfo, WorkspaceUpdateResult } from './workspace-config';
-import type { MediaArchiveConfigUpdate, MediaArchiveStatus } from './media-archive';
+import { processMediaBatch, type ProcessMediaParams } from './media-processing';
+import {
+  defaultMediaStoragePath,
+  mediaStorageInfo,
+  validateMediaStorageDirectory,
+} from './media-storage';
 
 export interface AppWorkspaceHandlers {
   getInfo(): WorkspaceInfo;
   setPath(target: string): WorkspaceUpdateResult;
 }
 
-export interface AppMediaArchiveHandlers {
-  getStatus(): MediaArchiveStatus;
-  updateConfig(update: MediaArchiveConfigUpdate): MediaArchiveStatus;
-  runNow(): MediaArchiveStatus;
-}
-
 export interface AppHandlerDependencies {
   api: VFSAPI;
   ai: OllamaClient;
   store: ConfigStore;
-  scheduler: Scheduler;
   events: EventBus;
   workspace: AppWorkspaceHandlers;
-  mediaArchive: AppMediaArchiveHandlers;
+  workspacePath: string;
 }
 
 export function createAppExternalHandler(dependencies: AppHandlerDependencies): ExternalHandler {
-  const { api, ai, store, scheduler, events, workspace, mediaArchive } = dependencies;
+  const { api, ai, store, events, workspace, workspacePath } = dependencies;
 
   return async (method: string, params: Record<string, unknown>) => {
     switch (method) {
@@ -92,20 +89,25 @@ export function createAppExternalHandler(dependencies: AppHandlerDependencies): 
         return { success: true, restartRequired: true, pendingPath };
       }
 
-      case 'getMediaArchiveStatus':
-        return mediaArchive.getStatus();
+      case 'getMediaStorageInfo':
+        return mediaStorageInfo(workspacePath, store.get().mediaStoragePath);
 
-      case 'updateMediaArchiveConfig':
-        return mediaArchive.updateConfig({
-          enabled: typeof params.enabled === 'boolean' ? params.enabled : undefined,
-          targetPath: typeof params.targetPath === 'string' ? params.targetPath : undefined,
-          intervalMinutes:
-            typeof params.intervalMinutes === 'number' ? params.intervalMinutes : undefined,
-          concurrency: typeof params.concurrency === 'number' ? params.concurrency : undefined,
-        });
-
-      case 'runMediaArchiveNow':
-        return mediaArchive.runNow();
+      case 'setMediaStoragePath': {
+        if (typeof params.path !== 'string') {
+          return { success: false, error: '媒体存储目录必须是字符串' };
+        }
+        const target = params.path.trim();
+        const validationError = validateMediaStorageDirectory(target);
+        if (validationError) return { success: false, error: validationError };
+        const previous = store.get().mediaStoragePath;
+        if (target !== previous) store.update({ mediaStoragePath: target });
+        return {
+          success: true,
+          mediaStoragePath: target,
+          defaultPath: defaultMediaStoragePath(workspacePath),
+          restartRequired: target !== previous,
+        };
+      }
 
       case 'updateConfig': {
         const config = store.update((params.updates ?? {}) as Partial<AppConfig>);
@@ -115,35 +117,6 @@ export function createAppExternalHandler(dependencies: AppHandlerDependencies): 
       case 'migrateConfig': {
         const imported = store.importLegacy((params.config ?? {}) as Partial<AppConfig>);
         return { imported, config: store.get() };
-      }
-
-      case 'getSchedulerStatus':
-      case 'getClassificationControlStatus':
-        return scheduler.getSchedulerStatus();
-
-      case 'startClassification':
-        store.update({ classifyPaused: false, renamePaused: false });
-        scheduler.updatePaused('classify', false);
-        scheduler.updatePaused('rename', false);
-        return scheduler.getSchedulerStatus();
-
-      case 'pauseClassification':
-        store.update({ classifyPaused: true, renamePaused: true });
-        scheduler.updatePaused('classify', true);
-        scheduler.updatePaused('rename', true);
-        return scheduler.getSchedulerStatus();
-
-      case 'setTaskPaused': {
-        const taskType = params.taskType;
-        if (taskType !== 'classify' && taskType !== 'rename') {
-          return { success: false, error: 'Unsupported task type' };
-        }
-        const paused = params.paused === true;
-        store.update(
-          taskType === 'classify' ? { classifyPaused: paused } : { renamePaused: paused }
-        );
-        scheduler.updatePaused(taskType, paused);
-        return scheduler.getSchedulerStatus();
       }
 
       case 'listOllamaModels': {
@@ -163,68 +136,8 @@ export function createAppExternalHandler(dependencies: AppHandlerDependencies): 
       case 'isOllamaAvailable':
         return { available: ai.isAvailable() };
 
-      /**
-       * Scheduler-aware task mutations. The scheduler owns eligibility, so
-       * ineligible media is recorded as skipped instead of pending.
-       */
-      case 'enqueueTask': {
-        const { taskType, hash, priority, maxAttempts, requeue } = params as {
-          taskType?: TaskType;
-          hash?: string;
-          priority?: number;
-          maxAttempts?: number;
-          requeue?: boolean;
-        };
-        if (!taskType || !hash) return { success: false };
-        const success = await scheduler.enqueueTask(taskType, hash, {
-          priority: typeof priority === 'number' ? priority : undefined,
-          maxAttempts: typeof maxAttempts === 'number' ? maxAttempts : undefined,
-          requeue: requeue === true,
-        });
-        return { success };
-      }
-
-      case 'enqueueClassification': {
-        const { hash, priority } = params as { hash?: string; priority?: number };
-        if (!hash) return { success: false };
-        const success = await scheduler.enqueueTask('classify', hash, {
-          priority: typeof priority === 'number' ? priority : undefined,
-          requeue: true,
-        });
-        return { success };
-      }
-
-      case 'requeueTask': {
-        const { taskType, hash } = params as { taskType?: TaskType; hash?: string };
-        if (!taskType || !hash) return { success: false };
-        return scheduler.requeueTask(taskType, hash);
-      }
-
-      case 'requeueAll': {
-        const { taskType } = params as { taskType?: TaskType };
-        const count = await scheduler.requeueAll(taskType);
-        return { count };
-      }
-
-      case 'retryFailedTasks': {
-        const { taskType } = params as { taskType?: TaskType };
-        const count = await scheduler.retryFailed(taskType);
-        return { count };
-      }
-
-      case 'clearQueue':
-        return api.clearQueue(params as unknown as Parameters<typeof api.clearQueue>[0]);
-
-      case 'recoverStaleProcessingTasks': {
-        const result = api.recoverStaleProcessingTasks();
-        scheduler.kick();
-        return result;
-      }
-
-      case 'updateTaskStatus':
-        return api.updateTaskStatus(
-          params as unknown as Parameters<typeof api.updateTaskStatus>[0]
-        );
+      case 'processMedia':
+        return processMediaBatch({ api, ai, events }, params as ProcessMediaParams);
 
       default:
         return undefined;

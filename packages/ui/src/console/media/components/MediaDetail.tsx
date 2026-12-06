@@ -47,8 +47,6 @@ interface MediaDetailProps {
   onClose: () => void;
   onDelete?: (hash: string) => void;
   onDeleteRequest?: (hash: string) => void;
-  /** Requeue one AI task type for this file (single-file refresh). */
-  onRefreshTask?: (taskType: 'classify' | 'rename', hash: string) => void;
   /** `trash` swaps management actions for restore / permanent delete. */
   mode?: 'library' | 'trash';
   onRestore?: (hash: string) => void;
@@ -100,7 +98,6 @@ const MediaDetail = memo(function MediaDetail({
   onClose,
   onDelete,
   onDeleteRequest,
-  onRefreshTask,
   mode = 'library',
   onRestore,
   onPurgeRequest,
@@ -204,18 +201,12 @@ const MediaDetail = memo(function MediaDetail({
   };
 
   const secondaryActions: Array<{ key: string; label: string }> = [];
-  if (mode !== 'trash' && onRefreshTask) {
-    secondaryActions.push({ key: 'classify', label: '重新分类' });
-    secondaryActions.push({ key: 'rename', label: '重新命名' });
-  }
   if (mode === 'trash' && onRestore) {
     secondaryActions.push({ key: 'restore', label: t('trash.restore', '恢复') });
   }
 
   const handleSecondaryAction = (key: string) => {
-    if (key === 'classify' || key === 'rename') {
-      onRefreshTask?.(key, item.hash);
-    } else if (key === 'restore') {
+    if (key === 'restore') {
       onRestore?.(item.hash);
     }
   };

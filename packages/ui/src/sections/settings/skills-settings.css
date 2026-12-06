@@ -1,0 +1,89 @@
+.skills-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.skills-hint.ant-typography {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.skills-root {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.skills-skip-list,
+.skills-diagnostic-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.skills-skip-list li,
+.skills-diagnostic-list li {
+  overflow-wrap: anywhere;
+}
+
+.skill-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.skill-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-secondary);
+}
+
+.skill-row:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.skill-row:last-child {
+  padding-bottom: 0;
+}
+
+.skill-row.is-disabled {
+  opacity: 0.64;
+}
+
+.skill-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.skill-titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.skill-name {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fill-secondary, rgba(127, 127, 127, 0.12));
+  color: var(--text-primary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.skill-size {
+  color: var(--text-secondary, #8c8c8c);
+  font-size: 12px;
+}
+
+.skill-description.ant-typography {
+  margin: 0;
+  font-size: 12px;
+}

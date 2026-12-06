@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ChatThread,
   ChatTurnView,
+  CopilotModelOption,
   CopilotState,
   GlassState,
 } from 'desktop/ipc/contract';
@@ -13,7 +14,8 @@ import ApprovalCard from './ApprovalCard';
 import Composer from './Composer';
 import HistoryDrawer from './HistoryDrawer';
 import { ToolTimeline } from './ToolTimeline';
-import { STARTERS, activeTurnOf } from './view-model';
+import { TurnActivityBubble } from './TurnActivity';
+import { STARTERS, activityOf } from './view-model';
 
 function PlusIcon() {
   return (
@@ -115,33 +117,6 @@ function AssistantMessage({
   );
 }
 
-function StreamingMessage({
-  text,
-  reasoning,
-  turn,
-}: {
-  text: string;
-  reasoning: string;
-  turn: ChatTurnView | null;
-}) {
-  return (
-    <div className="chat-message assistant streaming" data-testid="chat-streaming">
-      {reasoning ? (
-        <details className="chat-reasoning" open>
-          <summary>思考过程</summary>
-          <div>{reasoning}</div>
-        </details>
-      ) : null}
-      {text ? (
-        <div className="chat-assistant-text">{text}</div>
-      ) : (
-        <div className="chat-thinking">正在思考…</div>
-      )}
-      {turn ? <ToolTimeline turn={turn} /> : null}
-    </div>
-  );
-}
-
 function errorText(code: string | undefined, fallback: string): string {
   if (!code) return fallback;
   if (code === 'chat-unavailable') return 'Copilot 暂不可用，请检查模型配置。';
@@ -161,10 +136,13 @@ function CopilotSurface() {
   const [sending, setSending] = React.useState(false);
   const [streamingText, setStreamingText] = React.useState('');
   const [reasoningText, setReasoningText] = React.useState('');
-  const [models, setModels] = React.useState<string[]>([]);
+  const [models, setModels] = React.useState<CopilotModelOption[]>([]);
   const [modelsLoading, setModelsLoading] = React.useState(true);
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const stickToBottomRef = React.useRef(true);
+  const liveTurnIdRef = React.useRef<string | null>(null);
+  const streamTurnRef = React.useRef<string | null>(null);
+  const thinkTurnRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     let active = true;
@@ -175,13 +153,35 @@ function CopilotSurface() {
       if (active) setDock(next.chatDock);
     });
     const offDelta = api.onCopilotDelta((delta) => {
-      if (active) setStreamingText((current) => current + delta);
+      if (!active) return;
+      const turnId = liveTurnIdRef.current;
+      if (streamTurnRef.current !== turnId) {
+        streamTurnRef.current = turnId;
+        setStreamingText(delta);
+        return;
+      }
+      setStreamingText((current) => current + delta);
     });
     const offThinking = api.onCopilotThinkingDelta((delta) => {
-      if (active) setReasoningText((current) => current + delta);
+      if (!active) return;
+      const turnId = liveTurnIdRef.current;
+      if (thinkTurnRef.current !== turnId) {
+        thinkTurnRef.current = turnId;
+        setReasoningText(delta);
+        return;
+      }
+      setReasoningText((current) => current + delta);
     });
     const offGlass = api.onGlass((next) => {
       if (active) setGlass(next);
+    });
+    const offProvider = api.onAgentProvider(() => {
+      void api
+        .copilotListModels()
+        .then((result) => {
+          if (active && result?.ok && Array.isArray(result.models)) setModels(result.models);
+        })
+        .catch(() => undefined);
     });
     void api
       .getGlass()
@@ -220,6 +220,7 @@ function CopilotSurface() {
       offDelta();
       offThinking();
       offGlass();
+      offProvider();
     };
   }, []);
 
@@ -227,8 +228,18 @@ function CopilotSurface() {
   const turns = state?.turns ?? [];
   const turnById = new Map(turns.map((turn) => [turn.id, turn]));
   const turnByUserMessage = new Map(turns.map((turn) => [turn.userMessageId, turn]));
-  const activeTurn = activeTurnOf(state);
+  const activity = activityOf(state);
+  const queuedCount = state?.queuedCount ?? turns.filter((turn) => turn.status === 'queued').length;
   const available = Boolean(state?.available);
+  const liveTurnId = activity?.kind === 'live' ? activity.turn.id : null;
+  liveTurnIdRef.current = liveTurnId;
+  const streamedText =
+    liveTurnId !== null && streamTurnRef.current === liveTurnId ? streamingText : '';
+  const streamedReasoning =
+    liveTurnId !== null && thinkTurnRef.current === liveTurnId ? reasoningText : '';
+  const activityKey = activity
+    ? `${activity.kind}:${activity.turn.id}:${activity.turn.status}`
+    : 'none';
 
   React.useEffect(() => {
     document.body.classList.toggle('chat-glass', glass?.active === true);
@@ -241,7 +252,7 @@ function CopilotSurface() {
       if (scroll) scroll.scrollTop = scroll.scrollHeight;
     });
     return () => cancelAnimationFrame(frame);
-  }, [messages.length, streamingText, reasoningText, sending]);
+  }, [messages.length, streamingText, reasoningText, sending, activityKey, queuedCount]);
 
   async function send(text = draft) {
     const content = text.trim();
@@ -249,6 +260,8 @@ function CopilotSurface() {
     stickToBottomRef.current = true;
     setDraft('');
     setSending(true);
+    streamTurnRef.current = null;
+    thinkTurnRef.current = null;
     setStreamingText('');
     setReasoningText('');
     setLocalError('');
@@ -292,6 +305,8 @@ function CopilotSurface() {
     }
     setLocalError('');
     setDrawerOpen(false);
+    streamTurnRef.current = null;
+    thinkTurnRef.current = null;
     setStreamingText('');
     setReasoningText('');
     try {
@@ -311,10 +326,10 @@ function CopilotSurface() {
     }
   }
 
-  async function selectModel(modelId: string) {
+  async function selectModel(providerId: string, modelId: string) {
     setLocalError('');
     try {
-      const result = await api.copilotSetModel(modelId);
+      const result = await api.copilotSetModel(providerId, modelId);
       if (!result?.ok) setLocalError(errorText(result?.error, '切换模型失败'));
     } catch (error) {
       setLocalError(String(error));
@@ -374,7 +389,7 @@ function CopilotSurface() {
         <div className="chat-list">
           {state === null && !loadError ? (
             <div className="chat-initializing">正在连接 Copilot…</div>
-          ) : messages.length === 0 && !sending ? (
+          ) : messages.length === 0 && !sending && !activity ? (
             <StarterPrompts onPick={(text) => void send(text)} />
           ) : (
             messages.map((message, index) => {
@@ -396,9 +411,13 @@ function CopilotSurface() {
               );
             })
           )}
-          {sending && (
-            <StreamingMessage text={streamingText} reasoning={reasoningText} turn={activeTurn} />
-          )}
+          <TurnActivityBubble
+            activity={activity}
+            sending={sending}
+            text={streamedText}
+            reasoning={streamedReasoning}
+            queuedCount={queuedCount}
+          />
         </div>
       </div>
       {state?.pendingApproval ? (
@@ -414,14 +433,15 @@ function CopilotSurface() {
         onDraft={setDraft}
         onSend={() => void send()}
         onStop={() => void stop()}
-        sending={sending}
+        busy={sending || activity?.kind === 'live'}
         available={available}
         permissionMode={state?.permissionMode ?? 'auto'}
         onPermissionMode={(mode) => void selectPermissionMode(mode)}
+        providerId={state?.providerId ?? null}
         modelId={state?.modelId ?? null}
         models={models}
         modelsLoading={modelsLoading}
-        onModel={(modelId) => void selectModel(modelId)}
+        onModel={(providerId, modelId) => void selectModel(providerId, modelId)}
       />
       <HistoryDrawer
         open={drawerOpen}

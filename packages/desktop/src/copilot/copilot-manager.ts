@@ -13,7 +13,6 @@ export interface CopilotManagerOptions {
   chat: ChatStore;
   manager: AgentRunManager;
   prepareRun: () => Promise<CopilotPrepareRun | { error: string }>;
-  modelId?: () => string | null;
   onUpdate?: () => void;
   onError?: (error: unknown, context: string) => void;
   now?: () => number;
@@ -36,7 +35,6 @@ export class CopilotManager {
   private readonly chat: ChatStore;
   private readonly manager: AgentRunManager;
   private readonly prepareRun: CopilotManagerOptions['prepareRun'];
-  private readonly modelId?: () => string | null;
   private readonly onUpdate?: () => void;
   private readonly onError: (error: unknown, context: string) => void;
   private readonly now: () => number;
@@ -49,7 +47,6 @@ export class CopilotManager {
     this.chat = options.chat;
     this.manager = options.manager;
     this.prepareRun = options.prepareRun;
-    this.modelId = options.modelId;
     this.onUpdate = options.onUpdate;
     this.onError =
       options.onError ??
@@ -71,10 +68,11 @@ export class CopilotManager {
   async sendMessage(content: string, options: { interrupt?: boolean } = {}): Promise<ChatTurn> {
     const text = content.trim();
     if (!text) throw new Error('message is required');
-    const active = this.manager.getActiveRun();
-    if (options.interrupt && active) {
+    // Interrupted and paused runs stay resumable but do not occupy the agent.
+    const blocking = this.manager.getBlockingRun();
+    if (options.interrupt && blocking) {
       this.cancelQueued('被新消息打断，排队消息未执行。');
-      await this.manager.stop(active.id, 'user-interrupt');
+      await this.manager.stop(blocking.id, 'user-interrupt');
     }
 
     const threadId = this.chat.threadId;
@@ -82,12 +80,33 @@ export class CopilotManager {
     const turn = this.chat.createTurn({ userMessageId: message.id, status: 'queued' }, threadId);
     this.emit();
 
-    if (this.manager.getActiveRun()) {
+    if (this.manager.getBlockingRun()) {
       this.queue.push({ message, turn, threadId });
       return this.chat.listTurns(50, threadId).find((entry) => entry.id === turn.id) ?? turn;
     }
 
     return this.startTurn(message, turn, threadId);
+  }
+
+  /**
+   * Starts a turn in a specific thread without switching the active thread and
+   * without entering the interactive queue. Callers (automation) own deferral
+   * when the agent is busy.
+   */
+  async sendMessageToThread(
+    threadId: string,
+    content: string,
+    metadata: Record<string, unknown>
+  ): Promise<ChatTurn> {
+    const text = content.trim();
+    if (!text) throw new Error('message is required');
+    if (!this.chat.getThread(threadId)) throw new Error(`chat-thread-not-found:${threadId}`);
+    if (this.manager.getBlockingRun()) throw new Error('agent-busy');
+
+    const message = this.chat.appendMessage({ role: 'user', content: text }, threadId);
+    const turn = this.chat.createTurn({ userMessageId: message.id, status: 'queued' }, threadId);
+    this.emit();
+    return this.startTurn(message, turn, threadId, metadata);
   }
 
   async pause(): Promise<void> {
@@ -165,7 +184,8 @@ export class CopilotManager {
   private async startTurn(
     message: ChatMessage,
     turn: ChatTurn,
-    threadId: string
+    threadId: string,
+    metadata?: Record<string, unknown>
   ): Promise<ChatTurn> {
     this.startingTurnId = turn.id;
     try {
@@ -192,7 +212,6 @@ export class CopilotManager {
       const goal = history
         ? `Conversation so far:\n${history}\n\nCurrent request: ${message.content}`
         : message.content;
-      const modelId = this.modelId?.() ?? null;
       const run = await this.manager.start({
         goal,
         targetUrl: prepared.targetUrl,
@@ -201,7 +220,7 @@ export class CopilotManager {
           turnId: turn.id,
           chatThreadId: threadId,
           origin: 'copilot',
-          ...(modelId ? { chatModel: modelId } : {}),
+          ...metadata,
         },
       });
       if (!this.finishedTurns.has(turn.id)) {
@@ -278,10 +297,9 @@ export class CopilotManager {
   }
 
   private async startNextQueued(): Promise<void> {
-    if (this.manager.getActiveRun()) return;
+    if (this.manager.getBlockingRun()) return;
     const next = this.queue.shift();
     if (!next) return;
-    if (this.manager.getBlockingRun()) return;
     await this.startTurn(next.message, next.turn, next.threadId);
   }
 

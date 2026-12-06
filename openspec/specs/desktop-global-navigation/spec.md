@@ -2,13 +2,13 @@
 
 ## Purpose
 The desktop application uses a persistent, collapsible left navigation rail as its single
-application-level navigation. 首页 is the browser; 媒体库 / 标签 / 任务 / 设置 are trusted section
-destinations selected from the rail. The active destination and rail state persist across
+application-level navigation. 首页 is the browser; 媒体库 / 标签 / 任务 / 自动任务 / 设置 are trusted
+section destinations selected from the rail. The active destination and rail state persist across
 restarts, while browser page tabs belong to Home only.
 ## Requirements
 ### Requirement: Global navigation rail
 
-The desktop application SHALL render a persistent left navigation rail as the sole application-level navigation, presenting 首页, 媒体库, 标签, 任务, and 设置 in a stable order. Exactly one destination SHALL be active at a time, and the rail SHALL remain interactive regardless of what content is shown.
+The desktop application SHALL render a persistent left navigation rail as the sole application-level navigation, presenting 首页, 媒体库, 标签, 自动任务, and 设置 in a stable order. Exactly one destination SHALL be active at a time, and the rail SHALL remain interactive regardless of what content is shown.
 
 #### Scenario: Render the rail on launch
 - **WHEN** the application starts
@@ -37,7 +37,7 @@ The desktop application SHALL render a persistent left navigation rail as the so
 The 首页 destination SHALL be the only destination that hosts the browser — the page-tab strip, address bar, active page view, and right-side capture panel. Browser tabs SHALL exist only to browse external web pages.
 
 #### Scenario: Browser chrome only on Home
-- **WHEN** a non-Home destination (媒体库, 标签, 任务, or 设置) is active
+- **WHEN** a non-Home destination (媒体库, 标签, 自动任务, or 设置) is active
 - **THEN** the page-tab strip, address bar, and right-side capture panel SHALL be hidden
 
 #### Scenario: Return to Home preserves tabs
@@ -61,7 +61,7 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 
 ### Requirement: Section destinations render trusted surfaces
 
-媒体库, 标签, 任务, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail. When the chat is docked, the content region SHALL exclude the 400px docked chat column.
+媒体库, 标签, 自动任务, and 设置 SHALL render as full-area trusted section views that occupy the content region beside the rail. When the chat is docked, the content region SHALL exclude the 400px docked chat column.
 
 #### Scenario: Open the media library
 - **WHEN** the user selects 媒体库
@@ -71,9 +71,9 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 - **WHEN** the user selects 标签
 - **THEN** the tag governance surface SHALL fill the content region
 
-#### Scenario: Open tasks
-- **WHEN** the user selects 任务
-- **THEN** the media archive card and AI task console SHALL fill the content region
+#### Scenario: Open automations
+- **WHEN** the user selects 自动任务
+- **THEN** the standard automation task list, including the seeded 自动打标签 and 自动重命名 tasks, SHALL fill the content region
 
 #### Scenario: Open settings
 - **WHEN** the user selects 设置
@@ -89,7 +89,7 @@ The 首页 destination SHALL be the only destination that hosts the browser — 
 Each non-Home section surface SHALL delegate its destination title to the title band, SHALL NOT render a duplicate page-level title or subtitle header, and SHALL keep the functional controls that previously lived in that header reachable from the page.
 
 #### Scenario: No duplicate title
-- **WHEN** the user opens 媒体库, 标签, 任务, or 设置
+- **WHEN** the user opens 媒体库, 标签, 自动任务, or 设置
 - **THEN** the page SHALL NOT render its own title and subtitle header
 - **AND** the destination title SHALL remain visible in the title band
 
@@ -108,7 +108,7 @@ Each non-Home section surface SHALL delegate its destination title to the title 
 Every non-Home section page SHALL inset its content by a uniform 6px from the content region edges while continuing to fill the content region. Padding inside cards, search rows, and other controls SHALL remain governed by those controls.
 
 #### Scenario: Consistent inset across sections
-- **WHEN** any of 媒体库, 标签, 任务, or 设置 is active
+- **WHEN** any of 媒体库, 标签, 自动任务, or 设置 is active
 - **THEN** the page content SHALL be inset 6px from the top, right, bottom, and left content edges
 - **AND** the first row of cards or controls SHALL align on that inset
 
@@ -151,4 +151,35 @@ When native glass is active, the persistent left navigation rail SHALL render ov
 - **WHEN** glass is unavailable
 - **THEN** the navigation rail SHALL use its existing opaque surface
 - **AND** all navigation behavior SHALL be unchanged
+
+### Requirement: Borderless rail collapse toggle
+
+The navigation rail's collapse/expand toggle SHALL render without a border and without a resting fill. Hovering it SHALL apply a soft rounded highlight and a brighter icon. The toggle SHALL NOT render a border in any state, and its placement, size, hit area, and collapse/expand behavior SHALL remain unchanged.
+
+#### Scenario: Rest state
+
+- **WHEN** the rail collapse toggle renders at rest
+- **THEN** it SHALL show no border and no resting fill
+- **AND** its icon SHALL use the muted foreground color
+- **AND** its placement at the rail's bottom and its hit area SHALL be unchanged
+
+#### Scenario: Hover feedback
+
+- **WHEN** the pointer hovers the collapse toggle
+- **THEN** it SHALL show a rounded highlight background consistent with the rail's destination hover treatment
+- **AND** its icon SHALL switch to the primary foreground color
+- **AND** it SHALL NOT add a border
+
+#### Scenario: Glass and opaque fallbacks
+
+- **WHEN** native glass is active
+- **THEN** the toggle SHALL stay transparent over the rail's glass tint at rest and SHALL keep the hover highlight
+- **WHEN** glass is unavailable or reduced transparency is requested
+- **THEN** the same borderless resting and hover treatments SHALL apply
+
+#### Scenario: Behavior unchanged
+
+- **WHEN** the user activates the collapse toggle
+- **THEN** the rail SHALL collapse or expand exactly as before
+- **AND** the collapsed state SHALL still be persisted
 

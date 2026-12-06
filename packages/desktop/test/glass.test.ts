@@ -20,6 +20,7 @@ function layout(overrides: Partial<ViewLayout> = {}): ViewLayout {
   return {
     chrome: { x: 0, y: 0, width: 1200, height: 800 },
     content: { x: 56, y: 96, width: 744, height: 704 },
+    backdrop: { x: 56, y: 96, width: 744, height: 704 },
     navWidth: 56,
     contentTop: 96,
     section: 'home',

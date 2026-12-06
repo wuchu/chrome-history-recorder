@@ -9,7 +9,6 @@ export const TAGS_UPDATED = 'tags:updated';
 export const QUEUE_UPDATED = 'queue:updated';
 export const TASK_SCHEDULER = 'task:scheduler';
 export const CLASSIFY_SCHEDULER = 'classify:scheduler';
-export const MEDIA_ARCHIVE_STATUS = 'media-archive:status';
 
 const FILE_EVENTS = new Set([
   'file:captured',

@@ -8,8 +8,8 @@ import {
 
 describe('navigation sections', () => {
   it('defines the rail destinations in order', () => {
-    expect(SECTION_IDS).toEqual(['home', 'library', 'tags', 'tasks', 'settings']);
-    expect(NAV_SECTION_IDS).toEqual(['library', 'tags', 'tasks', 'settings']);
+    expect(SECTION_IDS).toEqual(['home', 'library', 'tags', 'automations', 'settings']);
+    expect(NAV_SECTION_IDS).toEqual(['library', 'tags', 'automations', 'settings']);
   });
 
   it('declares trusted definitions for each section', () => {
@@ -30,7 +30,7 @@ describe('navigation sections', () => {
   it('loads every console section from a UI-owned page', () => {
     expect(SECTION_DEFINITIONS.library.localFile).toBe('library.html');
     expect(SECTION_DEFINITIONS.tags.localFile).toBe('tags.html');
-    expect(SECTION_DEFINITIONS.tasks.localFile).toBe('tasks.html');
+    expect(SECTION_DEFINITIONS.automations.localFile).toBe('automations.html');
     expect(SECTION_DEFINITIONS.settings.localFile).toBe('desktop-settings.html');
     for (const id of NAV_SECTION_IDS) {
       expect(SECTION_DEFINITIONS[id].contextIsolation).toBe(true);
@@ -39,7 +39,7 @@ describe('navigation sections', () => {
 
   it('rejects arbitrary section ids', () => {
     expect(isSectionId('tags')).toBe(true);
-    expect(isSectionId('tasks')).toBe(true);
+    expect(isSectionId('tasks')).toBe(false);
     expect(isSectionId('library')).toBe(true);
     expect(isSectionId('settings')).toBe(true);
     expect(isSectionId('https://example.com')).toBe(false);

@@ -171,7 +171,7 @@ export async function runSeed(options: SeedOptions = {}): Promise<SeedResult> {
   if (await detectDevBackend(ports, probe)) {
     throw new SeedError(
       'The development backend is running; seeding would race with it.',
-      'Stop `pnpm dev:extension-app` (or the development desktop instance) and rerun.'
+      'Stop the development desktop instance (`pnpm dev`) and rerun.'
     );
   }
 

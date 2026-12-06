@@ -38,9 +38,15 @@ export const READ_ONLY_AGENT_TOOL_NAMES = new Set([
   'tabs_open',
   'tabs_activate',
   'tabs_close',
+  'chrome_tabs_list',
+  'chrome_tab_activate',
   'list_candidates',
   'save_candidates',
   'search_library',
+  // Automation-only pipeline tool; writes media metadata through processMedia.
+  'process_media',
+  'list_dir',
+  'read_file',
 ]);
 
 const STATE_CHANGING_SEGMENTS = new Set([
@@ -172,6 +178,8 @@ export interface AgentPolicyOptions {
  */
 export class AgentPolicy implements BrowserPolicy {
   private settings: AgentPolicySettings;
+  private allowedToolNames: ReadonlySet<string> = READ_ONLY_AGENT_TOOL_NAMES;
+  private toolEnabled: ((name: string) => boolean) | null = null;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly lastByDomain = new Map<string, number>();
@@ -228,8 +236,17 @@ export class AgentPolicy implements BrowserPolicy {
     return { url: normalized, domain };
   }
 
+  /**
+   * Replace the registered tool surface admitted by the guard. The default is
+   * the read-only set so standalone policy instances stay conservative.
+   */
+  setToolSurface(allowed: ReadonlySet<string>, isEnabled?: (name: string) => boolean): void {
+    this.allowedToolNames = allowed;
+    this.toolEnabled = isEnabled ?? null;
+  }
+
   isToolAllowed(toolName: string): boolean {
-    return READ_ONLY_AGENT_TOOL_NAMES.has(toolName);
+    return this.allowedToolNames.has(toolName);
   }
 
   /**
@@ -265,7 +282,10 @@ export class AgentPolicy implements BrowserPolicy {
 
   assertToolAllowed(toolName: string): void {
     if (!this.isToolAllowed(toolName)) {
-      throw new AgentPolicyError(`Tool ${toolName} is not allowed by the read-only policy`);
+      throw new AgentPolicyError(`Tool ${toolName} is not allowed by the registered tool policy`);
+    }
+    if (this.toolEnabled && !this.toolEnabled(toolName)) {
+      throw new AgentPolicyError(`Tool ${toolName} is disabled in the tool catalog`);
     }
   }
 

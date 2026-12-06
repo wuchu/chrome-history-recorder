@@ -150,6 +150,8 @@ async function init(config) {
         baseUrl: provider.baseUrl,
         api: provider.api,
         apiKey: `$${apiKeyEnv}`,
+        ...(provider.headers ? { headers: provider.headers } : {}),
+        ...(provider.authHeader !== undefined ? { authHeader: provider.authHeader } : {}),
         ...(provider.compat ? { compat: provider.compat } : {}),
         models: provider.models,
       },

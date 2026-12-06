@@ -15,6 +15,7 @@ export {
   type OllamaModel,
   type RenameResult,
   type TagClassificationResult,
+  type VisionRequestTarget,
 } from './ollama-client';
 export {
   NATIVE_VISION_MIME_TYPES,

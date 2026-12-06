@@ -7,9 +7,6 @@ export declare const MAX_VIDEO_SIZE_LIMIT: number;
 export declare const DEFAULT_MAX_VIDEO_SIZE: number;
 export declare const DEFAULT_ENABLED_VIDEO_TYPES: string[];
 export declare const SUPPORTED_VIDEO_MIME_TYPES: string[];
-export declare const MIN_MEDIA_ARCHIVE_INTERVAL_MINUTES = 1;
-export declare const MAX_MEDIA_ARCHIVE_INTERVAL_MINUTES = 1440;
-export declare const DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES = 5;
 export declare const MIN_TASK_CONCURRENCY = 1;
 export declare const MAX_TASK_CONCURRENCY = 8;
 export declare const DEFAULT_TASK_CONCURRENCY = 1;
@@ -33,10 +30,7 @@ export interface AppConfig {
     videoCaptureMode: VideoCaptureMode;
     videoCaptureModeByHost: Record<string, VideoCaptureMode>;
     videoAssemblyFillGaps: boolean;
-    mediaArchiveEnabled: boolean;
-    mediaArchiveTargetPath: string;
-    mediaArchiveIntervalMinutes: number;
-    mediaArchiveConcurrency: number;
+    mediaStoragePath: string;
 }
 export declare const DEFAULT_APP_CONFIG: AppConfig;
 /**
@@ -46,6 +40,10 @@ export declare const DEFAULT_APP_CONFIG: AppConfig;
 export interface LegacySchedulingConfig {
     classificationConcurrency?: number;
     classificationPaused?: boolean;
+    mediaArchiveTargetPath?: string;
+    mediaArchiveEnabled?: boolean;
+    mediaArchiveIntervalMinutes?: number;
+    mediaArchiveConcurrency?: number;
 }
 export declare function normalizeConcurrency(value: unknown): number;
 export declare function normalizeVideoCaptureMode(value: unknown, fallback?: VideoCaptureMode): VideoCaptureMode;

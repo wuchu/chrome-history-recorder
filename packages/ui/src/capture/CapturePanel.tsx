@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Select } from 'antd';
-import type { CaptureSessionSnapshot, MediaCandidate, TabsState } from '../bridge/types';
+import type {
+  CaptureSessionSnapshot,
+  CaptureTargetDescriptor,
+  CaptureTargetList,
+  MediaCandidate,
+  TabsState,
+} from '../bridge/types';
 import { useDesktopEvent } from '../bridge/hooks';
 
 const api = window.desktop;
@@ -38,13 +44,27 @@ export function CapturePanel() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [activeTabIsApp, setActiveTabIsApp] = useState(false);
   const [localLog, setLocalLog] = useState<LocalLogEntry[]>([]);
+  const [targets, setTargets] = useState<CaptureTargetList | null>(null);
+  const [targetValue, setTargetValue] = useState('local');
   const logId = useRef(0);
 
   useDesktopEvent(api.onCaptureState, setCapture);
+  useDesktopEvent(api.onBridgeState, () => {
+    void refreshTargets();
+  });
   useDesktopEvent(api.onTabs, (state: TabsState) => {
     if (!state || !Array.isArray(state.tabs)) return;
     setActiveTabIsApp(hasAppTab(state));
   });
+
+  async function refreshTargets() {
+    try {
+      const list = await api.captureListTargets();
+      setTargets(list);
+    } catch {
+      setTargets(null);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -61,10 +81,25 @@ export function CapturePanel() {
         setActiveTabIsApp(hasAppTab(state));
       })
       .catch(() => undefined);
+    void refreshTargets();
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!targetValue.startsWith('chrome:') || !targets) return;
+    const tabId = Number.parseInt(targetValue.slice('chrome:'.length), 10);
+    if (!targets.chrome.tabs.some((tab) => tab.id === tabId)) setTargetValue('local');
+  }, [targets, targetValue]);
+
+  function currentTarget(): CaptureTargetDescriptor {
+    if (targetValue.startsWith('chrome:')) {
+      const tabId = Number.parseInt(targetValue.slice('chrome:'.length), 10);
+      if (Number.isInteger(tabId)) return { kind: 'chrome', tabId };
+    }
+    return { kind: 'local' };
+  }
 
   function appendLocal(kind: string, detail: unknown) {
     logId.current += 1;
@@ -75,7 +110,7 @@ export function CapturePanel() {
   }
 
   async function scanPage() {
-    const result = await api.captureScan();
+    const result = await api.captureScan(currentTarget());
     if (!result || result.ok === false) {
       appendLocal('ui-error', result?.error || '扫描失败');
       return;
@@ -93,7 +128,7 @@ export function CapturePanel() {
       .filter((candidate): candidate is MediaCandidate => Boolean(candidate));
     if (picked.length === 0) return;
 
-    const result = await api.captureSaveCandidates(picked);
+    const result = await api.captureSaveCandidates(picked, currentTarget());
     if (!result || result.ok === false) {
       appendLocal('ui-error', result?.error || '保存失败');
       return;
@@ -103,9 +138,26 @@ export function CapturePanel() {
     setSelected(new Set());
   }
 
-  const disabledByTab = activeTabIsApp;
+  const localSelected = currentTarget().kind === 'local';
+  const disabledByTab = localSelected && activeTabIsApp;
   const active = capture?.status === 'active';
   const counters = capture?.counters;
+  const targetOptions: Array<{ value: string; label: string; disabled?: boolean }> = [
+    {
+      value: 'local',
+      label: targets?.local ? `桌面页面 · ${targets.local.title || targets.local.url}` : '桌面页面',
+    },
+  ];
+  if (targets?.chrome.state.connected) {
+    for (const tab of targets.chrome.tabs) {
+      targetOptions.push({
+        value: `chrome:${tab.id}`,
+        label: `Chrome · ${tab.title || tab.url}`,
+      });
+    }
+  } else {
+    targetOptions.push({ value: 'chrome:none', label: 'Chrome · 未连接桥接', disabled: true });
+  }
   const counterEntries: Array<[string, number]> = [
     ['保存', counters?.saved ?? 0],
     ['重复', counters?.duplicate ?? 0],
@@ -121,20 +173,32 @@ export function CapturePanel() {
     : !capture
       ? '未开始'
       : active
-        ? `捕获中 · ${capture.pageUrl || ''}`
-        : capture.status === 'stopped'
-          ? '已停止'
-          : '未开始';
+        ? `捕获中 · ${capture.targetLabel || capture.pageUrl || ''}`
+        : capture.status === 'error'
+          ? `已中断 · ${capture.errorReason || '未知原因'}`
+          : capture.status === 'stopped'
+            ? '已停止'
+            : '未开始';
 
   return (
     <section id="capture">
       <h2>捕获</h2>
+      <label className="field">
+        <span>目标</span>
+        <Select
+          size="small"
+          value={targetValue}
+          disabled={active}
+          onChange={(value) => setTargetValue(value)}
+          options={targetOptions}
+        />
+      </label>
       <div className="capture-controls">
         <Button
           type="primary"
           disabled={disabledByTab || active}
           onClick={() => {
-            void api.captureStart().then((result) => {
+            void api.captureStart(currentTarget()).then((result) => {
               if (result && result.ok === false) appendLocal('ui-error', result.error);
             });
           }}

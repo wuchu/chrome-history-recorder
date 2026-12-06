@@ -1,5 +1,5 @@
-import type { WebContents } from 'electron';
 import { inferMimeType, isHttpUrl, parseDataUrl, resolveMimeType } from './filters';
+import type { CaptureTarget } from './target';
 import type { CaptureSink, MediaCandidate, PageScanResult } from './types';
 
 const SCAN_SCRIPT = `(() => {
@@ -112,8 +112,10 @@ function refererHeaders(pageUrl: string): Record<string, string> {
   }
 }
 
-export async function scanPage(webContents: WebContents): Promise<PageScanResult> {
-  const result = (await webContents.executeJavaScript(SCAN_SCRIPT, false)) as PageScanResult;
+export async function scanPage(target: CaptureTarget): Promise<PageScanResult> {
+  const result = (await target.fetcher.executeJavaScript<PageScanResult>(
+    SCAN_SCRIPT
+  )) as PageScanResult;
   return {
     candidates: Array.isArray(result?.candidates) ? result.candidates : [],
     totalFound: Number(result?.totalFound ?? 0),
@@ -132,7 +134,7 @@ export interface LoadedMedia {
 }
 
 export async function loadCandidateMedia(
-  webContents: WebContents,
+  target: CaptureTarget,
   candidate: MediaCandidate,
   maxBytes: number
 ): Promise<LoadedMedia | null> {
@@ -148,7 +150,7 @@ export async function loadCandidateMedia(
   }
 
   if (candidate.url.startsWith('blob:')) {
-    const result = (await webContents.executeJavaScript(
+    const result = await target.fetcher.executeJavaScript<{ dataUrl?: string; error?: string }>(
       `(async () => {
         try {
           const response = await fetch(${JSON.stringify(candidate.url)});
@@ -165,9 +167,8 @@ export async function loadCandidateMedia(
         } catch (error) {
           return { error: String(error) };
         }
-      })()`,
-      false
-    )) as { dataUrl?: string; error?: string };
+      })()`
+    );
 
     if (!result?.dataUrl) return null;
     const decoded = parseDataUrl(result.dataUrl);
@@ -183,7 +184,7 @@ export async function loadCandidateMedia(
   if (!isHttpUrl(candidate.url)) return null;
 
   try {
-    const response = await webContents.session.fetch(candidate.url, {
+    const response = await target.fetcher.fetch(candidate.url, {
       headers: refererHeaders(candidate.pageUrl),
       redirect: 'follow',
     });
@@ -224,7 +225,7 @@ function delay(ms: number): Promise<void> {
 }
 
 export async function saveCandidates(
-  webContents: WebContents,
+  target: CaptureTarget,
   candidates: MediaCandidate[],
   sink: CaptureSink,
   options: SaveCandidatesOptions
@@ -243,7 +244,7 @@ export async function saveCandidates(
     let media: LoadedMedia | null = null;
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
       try {
-        media = await loadCandidateMedia(webContents, candidate, options.maxBytes);
+        media = await loadCandidateMedia(target, candidate, options.maxBytes);
       } catch {
         media = null;
       }

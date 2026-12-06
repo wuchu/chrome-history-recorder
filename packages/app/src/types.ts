@@ -17,10 +17,6 @@ export const SUPPORTED_VIDEO_MIME_TYPES = [
   'video/x-matroska',
 ];
 
-export const MIN_MEDIA_ARCHIVE_INTERVAL_MINUTES = 1;
-export const MAX_MEDIA_ARCHIVE_INTERVAL_MINUTES = 1440;
-export const DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES = 5;
-
 export const MIN_TASK_CONCURRENCY = 1;
 export const MAX_TASK_CONCURRENCY = 8;
 export const DEFAULT_TASK_CONCURRENCY = 1;
@@ -54,10 +50,7 @@ export interface AppConfig {
   videoCaptureMode: VideoCaptureMode;
   videoCaptureModeByHost: Record<string, VideoCaptureMode>;
   videoAssemblyFillGaps: boolean;
-  mediaArchiveEnabled: boolean;
-  mediaArchiveTargetPath: string;
-  mediaArchiveIntervalMinutes: number;
-  mediaArchiveConcurrency: number;
+  mediaStoragePath: string;
 }
 
 export const DEFAULT_APP_CONFIG: AppConfig = {
@@ -75,10 +68,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   videoCaptureMode: DEFAULT_VIDEO_CAPTURE_MODE,
   videoCaptureModeByHost: { ...DEFAULT_VIDEO_CAPTURE_MODE_BY_HOST },
   videoAssemblyFillGaps: true,
-  mediaArchiveEnabled: false,
-  mediaArchiveTargetPath: '',
-  mediaArchiveIntervalMinutes: DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES,
-  mediaArchiveConcurrency: DEFAULT_TASK_CONCURRENCY,
+  mediaStoragePath: '',
 };
 
 /**
@@ -88,6 +78,10 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
 export interface LegacySchedulingConfig {
   classificationConcurrency?: number;
   classificationPaused?: boolean;
+  mediaArchiveTargetPath?: string;
+  mediaArchiveEnabled?: boolean;
+  mediaArchiveIntervalMinutes?: number;
+  mediaArchiveConcurrency?: number;
 }
 
 export function normalizeConcurrency(value: unknown): number {
@@ -150,9 +144,20 @@ export function migrateLegacyScheduling<T extends Partial<AppConfig> & LegacySch
   if (migrated.renamePaused === undefined) {
     migrated.renamePaused = migrated.classificationPaused;
   }
+  if (migrated.mediaStoragePath === undefined) {
+    const legacyTarget =
+      typeof migrated.mediaArchiveTargetPath === 'string'
+        ? migrated.mediaArchiveTargetPath.trim()
+        : '';
+    migrated.mediaStoragePath = legacyTarget;
+  }
 
   delete migrated.classificationConcurrency;
   delete migrated.classificationPaused;
+  delete migrated.mediaArchiveTargetPath;
+  delete migrated.mediaArchiveEnabled;
+  delete migrated.mediaArchiveIntervalMinutes;
+  delete migrated.mediaArchiveConcurrency;
   return migrated;
 }
 
@@ -173,13 +178,6 @@ export function normalizeAppConfig(config: AppConfig): AppConfig {
     : [];
   const enabledVideoTypes = [...new Set(requestedTypes)];
 
-  const mediaArchiveIntervalMinutes = Number.isFinite(config.mediaArchiveIntervalMinutes)
-    ? Math.min(
-        MAX_MEDIA_ARCHIVE_INTERVAL_MINUTES,
-        Math.max(MIN_MEDIA_ARCHIVE_INTERVAL_MINUTES, Math.floor(config.mediaArchiveIntervalMinutes))
-      )
-    : DEFAULT_MEDIA_ARCHIVE_INTERVAL_MINUTES;
-
   return {
     ...config,
     ollamaMaxConcurrency: normalizeConcurrency(config.ollamaMaxConcurrency),
@@ -195,10 +193,7 @@ export function normalizeAppConfig(config: AppConfig): AppConfig {
     videoCaptureModeByHost: normalizeVideoCaptureModeByHost(config.videoCaptureModeByHost),
     videoAssemblyFillGaps:
       typeof config.videoAssemblyFillGaps === 'boolean' ? config.videoAssemblyFillGaps : true,
-    mediaArchiveEnabled: config.mediaArchiveEnabled === true,
-    mediaArchiveTargetPath:
-      typeof config.mediaArchiveTargetPath === 'string' ? config.mediaArchiveTargetPath.trim() : '',
-    mediaArchiveIntervalMinutes,
-    mediaArchiveConcurrency: normalizeConcurrency(config.mediaArchiveConcurrency),
+    mediaStoragePath:
+      typeof config.mediaStoragePath === 'string' ? config.mediaStoragePath.trim() : '',
   };
 }

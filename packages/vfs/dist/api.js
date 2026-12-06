@@ -639,6 +639,12 @@ class VFSAPI {
         return { success: this.db.recordSkippedTask(params) };
     }
     /**
+     * Mark pending/processing tasks of the given types as skipped.
+     */
+    markTasksSkippedByType(params) {
+        return { count: this.db.markTasksSkippedByType(params) };
+    }
+    /**
      * Convert persisted pending/failed tasks for ineligible media to skipped.
      */
     skipIneligibleTasks(params) {

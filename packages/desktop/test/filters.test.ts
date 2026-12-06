@@ -100,6 +100,32 @@ describe('evaluateVideoResponse', () => {
     ).toBe(false);
   });
 
+  it('honors the capture-videos switch and enabled MIME allowlist', () => {
+    const base = {
+      url: 'https://example.com/movie.mp4',
+      mimeType: 'video/mp4',
+      status: 200,
+      headers: { 'content-length': '5000000' },
+      contentLength: 5_000_000,
+      seenUrls: new Set<string>(),
+    };
+    expect(
+      evaluateVideoResponse({ ...base, config: { ...config, captureVideos: false } })
+    ).toMatchObject({ eligible: false, silent: true });
+    expect(
+      evaluateVideoResponse({
+        ...base,
+        config: { ...config, enabledVideoTypes: ['video/webm'] },
+      })
+    ).toMatchObject({ eligible: false, reason: 'video-type-disabled' });
+    expect(
+      evaluateVideoResponse({
+        ...base,
+        config: { ...config, enabledVideoTypes: ['video/mp4'] },
+      }).eligible
+    ).toBe(true);
+  });
+
   it('rejects oversized videos and seen URLs', () => {
     expect(
       evaluateVideoResponse({

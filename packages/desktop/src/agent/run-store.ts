@@ -51,7 +51,7 @@ import {
   type UpdateAgentStepInput,
 } from './types';
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const DEFAULT_LIST_LIMIT = 50;
 
 const RUN_STATUS_SQL = AGENT_RUN_STATUSES.map((status) => `'${status}'`).join(', ');
@@ -182,6 +182,29 @@ CREATE INDEX IF NOT EXISTS idx_chat_turns_run
 
 const MIGRATION_V5 = `
 ALTER TABLE chat_threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+`;
+
+const MIGRATION_V6 = `
+CREATE TABLE IF NOT EXISTS automation_tasks (
+    id            TEXT PRIMARY KEY,
+    thread_id     TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    prompt        TEXT NOT NULL,
+    provider_id   TEXT NOT NULL,
+    model_id      TEXT NOT NULL,
+    triggers_json TEXT NOT NULL,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    tool_policy   TEXT NOT NULL DEFAULT 'workspace-readonly',
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    next_run_at   INTEGER,
+    FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_automation_tasks_due
+    ON automation_tasks(enabled, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_automation_tasks_thread
+    ON automation_tasks(thread_id);
 `;
 interface AgentRunRow {
   id: string;
@@ -546,6 +569,7 @@ export class AgentRunStore {
       3: MIGRATION_V3,
       4: MIGRATION_V4,
       5: MIGRATION_V5,
+      6: MIGRATION_V6,
     };
 
     while (version < SCHEMA_VERSION) {
@@ -561,6 +585,14 @@ export class AgentRunStore {
       apply();
       version = next;
     }
+  }
+
+  /**
+   * Runs a callback with the shared SQLite handle so sibling stores (for
+   * example automation tasks) reuse the same connection and migration owner.
+   */
+  withDatabase<T>(callback: (db: Database.Database) => T): T {
+    return callback(this.db);
   }
 
   private mapRun(row: AgentRunRow): AgentRun {

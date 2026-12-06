@@ -1,11 +1,8 @@
 /**
- * App handler eligibility tests.
- *
- * Verifies that manual enqueue, single requeue, retry-failed, and full rescan
- * never create pending work for ineligible media.
+ * processMedia eligibility tests through the app RPC handler.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -14,28 +11,15 @@ import { BlobStorage, SQLiteDatabase, ThumbnailStorage, VFSAPI, ensureWorkspace 
 import { ConfigStore } from '../src/config-store';
 import { EventBus } from '../src/event-bus';
 import { createAppExternalHandler } from '../src/handlers';
-import { Scheduler } from '../src/scheduler';
-
-function createFakeAi(): OllamaClient {
-  return {
-    isAvailable: () => true,
-    classifyTagsByHash: async () => ({
-      tags: ['cat'],
-      aliases: {},
-      confidence: 0.9,
-      model: 'fake-model',
-    }),
-    renameByHash: async () => ({ suggestedName: 'cute_cat', model: 'fake-model' }),
-  } as unknown as OllamaClient;
-}
 
 describe('App handler media eligibility', () => {
   let workspace: string;
   let db: SQLiteDatabase;
   let api: VFSAPI;
-  let store: ConfigStore;
-  let events: EventBus;
-  let scheduler: Scheduler;
+  let ai: OllamaClient & {
+    classifyTagsByHash: ReturnType<typeof vi.fn>;
+    renameByHash: ReturnType<typeof vi.fn>;
+  };
   let handler: ReturnType<typeof createAppExternalHandler>;
 
   beforeEach(() => {
@@ -46,30 +30,32 @@ describe('App handler media eligibility', () => {
     ensureWorkspace(workspace);
     db = new SQLiteDatabase(workspace);
     api = new VFSAPI(db, new BlobStorage(workspace), new ThumbnailStorage(workspace), workspace);
-    store = new ConfigStore(workspace);
+    const store = new ConfigStore(workspace);
     store.load();
-    events = new EventBus();
-    scheduler = new Scheduler({ api, ai: createFakeAi(), config: store, events });
+    ai = {
+      isAvailable: () => true,
+      classifyTagsByHash: vi.fn(async () => ({
+        tags: ['cat'],
+        aliases: {},
+        confidence: 0.9,
+        model: 'fake-model',
+      })),
+      renameByHash: vi.fn(async () => ({ suggestedName: 'cute_cat', model: 'fake-model' })),
+    } as unknown as typeof ai;
     handler = createAppExternalHandler({
       api,
-      ai: createFakeAi(),
+      ai,
       store,
-      scheduler,
-      events,
+      events: new EventBus(),
+      workspacePath: workspace,
       workspace: {
         getInfo: () => ({}) as never,
         setPath: () => ({}) as never,
-      },
-      mediaArchive: {
-        getStatus: () => ({}) as never,
-        updateConfig: () => ({}) as never,
-        runNow: () => ({}) as never,
       },
     });
   });
 
   afterEach(() => {
-    scheduler.stop();
     try {
       db.close();
     } catch {
@@ -82,66 +68,52 @@ describe('App handler media eligibility', () => {
     return api.saveFile({ buffer: Buffer.from(content), mimeType }).hash;
   }
 
-  function failOnce(hash: string): void {
-    api.enqueueTask({ taskType: 'classify', hash, maxAttempts: 1 });
-    api.updateTaskStatus({
-      taskType: 'classify',
-      hash,
-      status: 'failed',
-      error: 'boom',
-      retryDelayMs: 0,
+  it('skips ineligible media without calling the model', async () => {
+    const ico = save('image/x-icon', 'icon');
+    const png = save('image/png', 'png');
+
+    const summary = (await handler('processMedia', {
+      hashes: [ico, png],
+      actions: ['classify'],
+    })) as {
+      processed: number;
+      skipped: number;
+      results: Array<{ hash: string; status: string; reason?: string }>;
+    };
+
+    expect(summary.processed).toBe(1);
+    expect(summary.skipped).toBe(1);
+    expect(summary.results.find((entry) => entry.hash === ico)).toMatchObject({
+      status: 'skipped',
+      reason: expect.stringContaining('icon'),
     });
-  }
-
-  it('records skipped work when enqueueing ineligible media', async () => {
-    const ico = save('image/x-icon', 'icon');
-
-    const result = await handler('enqueueTask', { taskType: 'classify', hash: ico });
-
-    expect(result).toMatchObject({ success: true });
-    expect(api.getTasksByHash(ico)[0].status).toBe('skipped');
+    expect(ai.classifyTagsByHash).toHaveBeenCalledTimes(1);
+    expect(ai.classifyTagsByHash).toHaveBeenCalledWith(png);
   });
 
-  it('returns an actionable reason for a single ineligible requeue', async () => {
-    const ico = save('image/x-icon', 'icon');
-
-    const result = (await handler('requeueTask', { taskType: 'classify', hash: ico })) as {
-      success: boolean;
-      skipped: boolean;
-      reason?: string;
-    };
-
-    expect(result.success).toBe(false);
-    expect(result.skipped).toBe(true);
-    expect(result.reason).toContain('image/x-icon');
-    expect(api.getTasksByHash(ico)[0].status).toBe('skipped');
-  });
-
-  it('splits retry-failed into skipped and pending by eligibility', async () => {
-    const ico = save('image/x-icon', 'icon');
+  it('skips trashed media', async () => {
     const png = save('image/png', 'png');
-    failOnce(ico);
-    failOnce(png);
+    api.trashFile({ hash: png });
 
-    const result = (await handler('retryFailedTasks', { taskType: 'classify' })) as {
-      count: number;
-    };
+    const summary = (await handler('processMedia', {
+      hashes: [png],
+      actions: ['classify', 'rename'],
+    })) as { processed: number; skipped: number; results: Array<{ reason?: string }> };
 
-    expect(result.count).toBe(1);
-    expect(api.getTasksByHash(ico)[0].status).toBe('skipped');
-    expect(api.getTasksByHash(png)[0].status).toBe('pending');
+    expect(summary).toMatchObject({ processed: 0, skipped: 1 });
+    expect(summary.results[0]?.reason).toContain('trash');
+    expect(ai.classifyTagsByHash).not.toHaveBeenCalled();
+    expect(ai.renameByHash).not.toHaveBeenCalled();
   });
 
-  it('keeps ineligible tasks skipped during a full rescan', async () => {
-    const ico = save('image/x-icon', 'icon');
+  it('applies tags and display filenames for eligible media', async () => {
     const png = save('image/png', 'png');
-    api.recordSkippedTask({ taskType: 'classify', hash: ico, error: 'unsupported' });
-    api.enqueueTask({ taskType: 'classify', hash: png });
 
-    const result = (await handler('requeueAll', { taskType: 'classify' })) as { count: number };
+    await handler('processMedia', { hashes: [png], actions: ['classify', 'rename'] });
 
-    expect(result.count).toBe(1);
-    expect(api.getTasksByHash(ico)[0].status).toBe('skipped');
-    expect(api.getTasksByHash(png)[0].status).toBe('pending');
+    expect(api.getMetadata(png)).toMatchObject({
+      tags: expect.stringContaining('cat'),
+      ai_filename: 'cute_cat',
+    });
   });
 });

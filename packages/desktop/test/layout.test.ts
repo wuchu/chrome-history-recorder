@@ -118,6 +118,49 @@ describe('computeLayout', () => {
     expect(computeLayout({ width: 40, height: 40 }).content.width).toBe(0);
   });
 
+  it('covers the Home content rectangle with the backdrop', () => {
+    const result = computeLayout({ width: 1280, height: 860 });
+
+    expect(result.backdrop).toEqual(result.content);
+  });
+
+  it('starts the backdrop under the title band on sections', () => {
+    const result = computeLayout({ width: 1280, height: 860 }, { section: 'library' });
+
+    expect(result.backdrop).toEqual({
+      x: NAV_WIDTH_COLLAPSED,
+      y: TITLEBAR_HEIGHT,
+      width: 1280 - NAV_WIDTH_COLLAPSED,
+      height: 860 - TITLEBAR_HEIGHT,
+    });
+  });
+
+  it('keeps the backdrop under the capture panel but stops at the chat dock', () => {
+    const result = computeLayout(
+      { width: 1280, height: 860 },
+      { chatDock: 'docked', captureOpen: true }
+    );
+
+    expect(result.backdrop).toEqual({
+      x: NAV_WIDTH_COLLAPSED,
+      y: TOOLBAR_HEIGHT,
+      width: 1280 - NAV_WIDTH_COLLAPSED - CHAT_DOCK_WIDTH,
+      height: 860 - TOOLBAR_HEIGHT,
+    });
+    expect(result.backdrop.width).toBe(result.content.width + CAPTURE_WIDTH);
+  });
+
+  it('clamps the backdrop dimensions at zero for tiny windows', () => {
+    const result = computeLayout({ width: 100, height: 40 });
+
+    expect(result.backdrop).toEqual({
+      x: NAV_WIDTH_COLLAPSED,
+      y: TOOLBAR_HEIGHT,
+      width: 100 - NAV_WIDTH_COLLAPSED,
+      height: 0,
+    });
+  });
+
   it('clamps the dock width to the window width', () => {
     const result = computeLayout({ width: 300, height: 500 }, { chatDock: 'docked' });
     expect(result.chatRect?.width).toBe(300);

@@ -20,6 +20,8 @@ class FakeTransport implements PiWorkerTransport {
   readonly sent: PiMainToWorker[] = [];
   killed = false;
   failInit = false;
+  transportOptions: { env?: Record<string, string>; workerPath?: string; serviceName?: string } =
+    {};
   private readonly messageListeners = new Set<(message: PiWorkerToMain) => void>();
   private readonly exitListeners = new Set<(code: number | null) => void>();
 
@@ -125,8 +127,9 @@ function setup(
   const texts: string[] = [];
   const host = new PiAgentHost({
     manager,
-    createTransport: () => {
+    createTransport: (transportOptions) => {
       const transport = new FakeTransport();
+      transport.transportOptions = transportOptions;
       transport.failInit = options.failInit === true;
       transports.push(transport);
       return transport;
@@ -456,25 +459,109 @@ describe('PiAgentHost', () => {
     expect(manager.listSteps(run.id)[0]?.reason).toBe('blocked by policy');
   });
 
-  it('applies per-run prompt, model, and agent dir overrides', async () => {
+  it('applies per-run prompt, model, provider, env, tools, and agent dir overrides', async () => {
+    const workspaceTool: PiToolManifest = {
+      name: 'read_file',
+      label: 'Read file',
+      description: 'Read a workspace file.',
+      parameters: { type: 'object' },
+      kind: 'system',
+    };
     const { dir, manager, transports } = setup({
       resolveRunConfig: (run) =>
         run.metadata?.origin === 'copilot'
-          ? { systemPrompt: 'copilot prompt', modelId: 'chat-model', agentDirSuffix: 'copilot' }
+          ? {
+              systemPrompt: 'copilot prompt',
+              modelId: 'chat-model',
+              agentDirSuffix: 'copilot',
+              provider: {
+                id: 'chat-provider',
+                name: 'Chat Provider',
+                baseUrl: 'https://chat.example.com/v1',
+                api: 'openai-completions',
+                apiKeyEnv: 'PI_PROVIDER_API_KEY',
+                models: [{ id: 'chat-model' }],
+              },
+              env: { PI_PROVIDER_API_KEY: 'secret', PI_EXTRA: '1' },
+              tools: [workspaceTool],
+            }
           : {},
     });
     const run = await manager.start({
       goal: 'summarize the page',
-      metadata: { origin: 'copilot', chatModel: 'chat-model' },
+      metadata: { origin: 'copilot' },
     });
 
-    const init = transports[0].sent[0];
+    const transport = transports[0];
+    const init = transport.sent[0];
     expect(init.type).toBe('init');
     if (init.type !== 'init') throw new Error('missing init');
     expect(init.config.systemPrompt).toBe('copilot prompt');
     expect(init.config.modelId).toBe('chat-model');
+    expect(init.config.provider.id).toBe('chat-provider');
+    expect(init.config.tools.map((tool) => tool.name)).toEqual(['read_file']);
     expect(init.config.agentDir).toBe(path.join(dir, 'agent', 'copilot'));
+    expect(transport.transportOptions.env).toMatchObject({
+      PI_PROVIDER_API_KEY: 'secret',
+      PI_EXTRA: '1',
+      PI_CODING_AGENT_DIR: path.join(dir, 'agent', 'copilot'),
+    });
     expect(run.metadata?.origin).toBe('copilot');
+  });
+
+  it('keeps capture runs on the host provider and tools', async () => {
+    const { manager, transports } = setup({
+      resolveRunConfig: (run) =>
+        run.metadata?.origin === 'copilot'
+          ? { provider: { id: 'chat-provider' } as never, tools: [] }
+          : {},
+    });
+    await manager.start({ goal: 'capture' });
+
+    const init = transports[0].sent[0];
+    expect(init.type).toBe('init');
+    if (init.type !== 'init') throw new Error('missing init');
+    expect(init.config.provider.id).toBe('ollama');
+    expect(init.config.modelId).toBe('test-model');
+    expect(init.config.tools.map((tool) => tool.name)).toContain('report_step');
+  });
+
+  it('rejects a tool that is not declared for the run', async () => {
+    const { manager, transports } = setup({
+      handlers: {
+        read_file: async () => ({ content: [{ type: 'text', text: 'data' }] }),
+      },
+      resolveRunConfig: () => ({
+        tools: [
+          {
+            name: 'read_file',
+            label: 'Read file',
+            description: 'Read a workspace file.',
+            parameters: { type: 'object' },
+            kind: 'system',
+          },
+        ],
+      }),
+    });
+    const run = await manager.start({ goal: 'goal' });
+    const transport = transports[0];
+
+    transport.emit({
+      type: 'tool-invoke',
+      runId: run.id,
+      callId: 'undeclared-1',
+      toolName: 'report_step',
+      args: {},
+    });
+    await flush();
+
+    const result = transport.sent.find((message) => message.type === 'tool-result');
+    expect(result).toMatchObject({
+      type: 'tool-result',
+      callId: 'undeclared-1',
+      ok: false,
+      error: 'Tool report_step is not available for this run',
+    });
   });
 
   it('runs an approved tool call', async () => {

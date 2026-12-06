@@ -1762,6 +1762,26 @@ export class SQLiteDatabase {
   }
 
   /**
+   * Mark all pending/processing tasks of the given types as skipped. Used by
+   * the app when the classify/rename scheduler is retired.
+   */
+  markTasksSkippedByType(params: { taskTypes: string[]; error: string }): number {
+    const types = [...new Set(params.taskTypes.filter((type) => typeof type === 'string'))];
+    if (types.length === 0) return 0;
+    const now = new Date().toISOString();
+    const placeholders = types.map(() => '?').join(', ');
+    const result = this.db
+      .prepare(
+        `UPDATE tasks
+         SET status = 'skipped', error = ?, completed_at = ?, started_at = NULL,
+             next_run_at = NULL, updated_at = ?
+         WHERE task_type IN (${placeholders}) AND status IN ('pending', 'processing')`
+      )
+      .run(params.error, now, now, ...types);
+    return result.changes;
+  }
+
+  /**
    * Requeue every eligible task of a type (full rescan), creating rows for
    * files that never had that task type. Ineligible media becomes or remains
    * skipped and is never reset to pending.

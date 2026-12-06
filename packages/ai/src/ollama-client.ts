@@ -76,6 +76,14 @@ interface OllamaTagsResponse {
 }
 
 /**
+ * Per-request vision target supplied by the calling automation task.
+ */
+export interface VisionRequestTarget {
+  endpoint: string;
+  model: string;
+}
+
+/**
  * Ollama Client configuration
  */
 export interface OllamaClientConfig {
@@ -155,23 +163,29 @@ function normalizeOllamaModels(data: OllamaTagsResponse): OllamaModel[] {
 /**
  * Select a usable vision model from installed Ollama models.
  */
-function isLikelyVisionModel(model: OllamaModel): boolean {
-  const name = model.name.toLowerCase();
-  const family = model.family?.toLowerCase() ?? '';
+function normalizeModelToken(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
 
-  return [
-    'llava',
-    'bakllava',
-    'moondream',
-    'minicpm-v',
-    'qwen2-vl',
-    'qwen2.5vl',
-    'qwen-vl',
-    'vision',
-    'vl',
-    'gemma3',
-    'gemma4',
-  ].some((keyword) => name.includes(keyword) || family.includes(keyword));
+const VISION_MODEL_MARKERS = [
+  'llava',
+  'bakllava',
+  'moondream',
+  'minicpmv',
+  'qwen2vl',
+  'qwen25vl',
+  'qwenvl',
+  'vision',
+  'vl',
+  'gemma3',
+  'gemma4',
+];
+
+function isLikelyVisionModel(model: OllamaModel): boolean {
+  const name = normalizeModelToken(model.name);
+  const family = normalizeModelToken(model.family ?? '');
+
+  return VISION_MODEL_MARKERS.some((keyword) => name.includes(keyword) || family.includes(keyword));
 }
 
 /**
@@ -340,6 +354,7 @@ export class OllamaClient {
   private healthCheckInterval?: ReturnType<typeof setInterval>;
   private lastHealthStatus?: boolean;
   private readonly chatSemaphore: AsyncSemaphore;
+  private readonly targetSemaphore: AsyncSemaphore;
 
   constructor(config: OllamaClientConfig) {
     this.config = {
@@ -353,6 +368,7 @@ export class OllamaClient {
     };
     this.media = config.media;
     this.chatSemaphore = new AsyncSemaphore(this.config.maxConcurrency ?? 1);
+    this.targetSemaphore = new AsyncSemaphore(1);
   }
 
   /**
@@ -554,20 +570,27 @@ export class OllamaClient {
   /**
    * Send a single vision request to Ollama and return the text content.
    */
-  private async callVision(prompt: string, buffer: ArrayBuffer): Promise<string> {
-    if (!this.available) {
+  private async callVision(
+    prompt: string,
+    buffer: ArrayBuffer,
+    target?: VisionRequestTarget
+  ): Promise<string> {
+    if (!target && !this.available) {
       throw new Error('Ollama service not available');
     }
 
+    const endpoint = target?.endpoint ?? this.config.endpoint;
+    const model = target?.model ?? this.config.model;
+    const semaphore = target ? this.targetSemaphore : this.chatSemaphore;
     const base64Image = await encodeBase64Async(new Uint8Array(buffer));
-    const release = await this.chatSemaphore.acquire();
+    const release = await semaphore.acquire();
 
     try {
-      const response = await fetch(`${this.config.endpoint}/api/chat`, {
+      const response = await fetch(`${endpoint}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: this.config.model,
+          model,
           messages: [
             {
               role: 'user',
@@ -587,13 +610,13 @@ export class OllamaClient {
         const detail = responseText ? `: ${responseText}` : '';
         if (response.status === 404) {
           throw new Error(
-            `Ollama model not found or chat endpoint unavailable for model "${this.config.model}"${detail}. ` +
-              `Select an installed vision model from the model dropdown or run: ollama pull ${this.config.model}`
+            `Ollama model not found or chat endpoint unavailable for model "${model}"${detail}. ` +
+              `Select an installed vision model from the model dropdown or run: ollama pull ${model}`
           );
         }
         if (response.status === 400) {
           throw new Error(
-            `Ollama rejected the image request for model "${this.config.model}"${detail}. ` +
+            `Ollama rejected the image request for model "${model}"${detail}. ` +
               'This usually means the selected model does not support images. Select a vision model such as llava:7b.'
           );
         }
@@ -611,7 +634,10 @@ export class OllamaClient {
    * Classification task: one vision call that generates tags and canonicalizes
    * them against the top-N vocabulary.
    */
-  async classifyTagsByHash(hash: string): Promise<TagClassificationResult> {
+  async classifyTagsByHash(
+    hash: string,
+    target?: VisionRequestTarget
+  ): Promise<TagClassificationResult> {
     let vocabulary: string[] = [];
     try {
       vocabulary = this.media.getTagVocabulary(40);
@@ -622,7 +648,8 @@ export class OllamaClient {
     const { buffer } = await this.getRepresentativeImage(hash);
     const content = await this.callVision(
       buildTagsPrompt(vocabulary, this.config.promptTemplates?.classify),
-      buffer
+      buffer,
+      target
     );
     const tags = parseTagsResult(content);
 
@@ -630,22 +657,23 @@ export class OllamaClient {
       tags,
       aliases: {},
       confidence: tags.length > 0 ? 0.8 : 0.1,
-      model: this.config.model ?? '',
+      model: target?.model ?? this.config.model ?? '',
     };
   }
 
   /**
    * Rename task: one vision call that produces a display filename only.
    */
-  async renameByHash(hash: string): Promise<RenameResult> {
+  async renameByHash(hash: string, target?: VisionRequestTarget): Promise<RenameResult> {
     const { buffer } = await this.getRepresentativeImage(hash);
     const content = await this.callVision(
       buildRenamePrompt(this.config.promptTemplates?.rename),
-      buffer
+      buffer,
+      target
     );
     return {
       suggestedName: parseRenameResult(content, hash),
-      model: this.config.model ?? '',
+      model: target?.model ?? this.config.model ?? '',
     };
   }
 }

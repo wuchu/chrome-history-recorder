@@ -89,14 +89,62 @@ export function activeTurnOf(state: CopilotState | null): ChatTurnView | null {
   );
 }
 
+export type TurnActivity =
+  | { kind: 'live'; turn: ChatTurnView }
+  | { kind: 'queued'; turn: ChatTurnView; count: number };
+
+function isLiveTurn(turn: ChatTurnView): boolean {
+  return (
+    turn.status === 'running' || turn.status === 'paused' || turn.status === 'waiting_for_user'
+  );
+}
+
+/**
+ * Resolve the turn the chat should show activity for: the blocking turn first,
+ * then the newest live turn, then the newest queued turn. Terminal statuses,
+ * including restart-recovered `interrupted`, never produce activity.
+ */
+export function activityOf(state: CopilotState | null): TurnActivity | null {
+  if (!state) return null;
+  const turns = state.turns;
+  const direct = state.activeTurnId
+    ? turns.find((turn) => turn.id === state.activeTurnId)
+    : undefined;
+  if (direct && isLiveTurn(direct)) return { kind: 'live', turn: direct };
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    if (isLiveTurn(turns[index])) return { kind: 'live', turn: turns[index] };
+  }
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    if (turns[index].status !== 'queued') continue;
+    const count =
+      state.queuedCount > 0
+        ? state.queuedCount
+        : turns.filter((turn) => turn.status === 'queued').length;
+    return { kind: 'queued', turn: turns[index], count };
+  }
+  return null;
+}
+
+export function activityLabel(activity: TurnActivity): string {
+  if (activity.kind === 'queued') {
+    return activity.count > 1
+      ? `已排队，等待当前任务完成… · 排队 ${activity.count}`
+      : '已排队，等待当前任务完成…';
+  }
+  if (activity.turn.status === 'paused') return '已暂停';
+  if (activity.turn.status === 'waiting_for_user') return '等待你接管页面…';
+  return '正在思考…';
+}
+
 export function contextText(state: CopilotState | null): string {
   if (!state) return '正在连接 Copilot…';
   const active = state.activeTab;
   const provider = state.provider;
+  const providerName = state.providerName ?? provider?.providerName ?? 'AI';
   const providerText = provider
     ? provider.degraded
       ? `AI 降级：${provider.reason || '模型不可用'}`
-      : `${provider.activeProvider === 'ollama' ? 'Ollama' : provider.activeProvider === 'cloud' ? 'Cloud' : '规则'} · ${provider.modelId || ''}`
+      : `${providerName}${state.modelId ? ` · ${state.modelId}` : ''}`
     : '';
   if (!active) return providerText ? `无页面 · ${providerText}` : '无页面';
   const target =

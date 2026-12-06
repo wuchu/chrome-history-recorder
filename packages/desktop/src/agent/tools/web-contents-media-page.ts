@@ -1,5 +1,6 @@
 import { nativeImage } from 'electron';
 import type { WebContents } from 'electron';
+import { createLocalCaptureTarget } from '../../capture/local-target';
 import { loadCandidateMedia, scanPage } from '../../capture/one-shot';
 import type { MediaCandidate } from '../../capture/types';
 import type { CandidateThumbnail, MediaPage } from './media-tools';
@@ -111,11 +112,12 @@ function resizeThumbnail(
  * the page's session so authenticated images and posters work.
  */
 export function createWebContentsMediaPage(contents: WebContents): MediaPage {
+  const target = createLocalCaptureTarget(contents, 'agent');
   return {
     getUrl: () => contents.getURL(),
-    scanImageCandidates: () => scanPage(contents),
+    scanImageCandidates: () => scanPage(target),
     scanVideoCandidates: async () => {
-      const raw = await contents.executeJavaScript(VIDEO_SCAN_SCRIPT, false);
+      const raw = await target.fetcher.executeJavaScript<unknown>(VIDEO_SCAN_SCRIPT);
       return Array.isArray(raw)
         ? raw.map(normalizeVideoCandidate).filter((item): item is MediaCandidate => item !== null)
         : [];
@@ -125,7 +127,7 @@ export function createWebContentsMediaPage(contents: WebContents): MediaPage {
       if (!raw || raw.startsWith('data:[omitted]')) return null;
 
       const media = await loadCandidateMedia(
-        contents,
+        target,
         { ...candidate, url: raw, posterUrl: undefined },
         MAX_THUMBNAIL_SOURCE_BYTES
       );

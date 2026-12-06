@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { defineConfig } from 'wxt';
 
 /**
- * Build profile. `BMR_PROFILE=development` produces a build that talks to the
- * development backend (9765/9766) and namespaces its storage; anything else is
- * treated as production.
+ * Build profile. `BMR_PROFILE=development` produces a bridge that dials the
+ * development bridge port (18778) instead of production (18768); anything else
+ * is treated as production.
  */
 const RAW_PROFILE = process.env.BMR_PROFILE?.trim();
 const BUILD_PROFILE =
@@ -21,7 +21,6 @@ const DEV_PUBLIC_KEY = `MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAulHkiBAKBwVA
 
 // See https://wxt.dev/api/config.html
 export default defineConfig({
-  modules: ['@wxt-dev/module-react'],
   srcDir: 'src',
   outDir: '.wxt',
   vite: () => ({
@@ -31,8 +30,8 @@ export default defineConfig({
   }),
   manifest: {
     name: 'Media Recorder',
-    description: 'Capture images and videos from web pages using a Chrome Side Panel',
-    version: '0.4.0',
+    description: 'Local Chrome bridge for the Capture Browser desktop app',
+    version: '0.5.0',
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',
@@ -40,24 +39,13 @@ export default defineConfig({
       96: 'icon/96.png',
       128: 'icon/128.png',
     },
-    permissions: [
-      'activeTab',
-      'storage',
-      'downloads',
-      'declarativeNetRequest',
-      'sidePanel',
-      'debugger',
-      'offscreen',
-      'contextMenus',
-      'scripting',
-    ],
+    permissions: ['debugger', 'scripting'],
     host_permissions: [
-      '<all_urls>', // 允许访问所有域名，用于拦截所有网站的媒体
-      'http://localhost/*', // 允许访问本地 Ollama/VFS 服务
-      'http://127.0.0.1/*', // 允许访问本地 Ollama 服务
+      '<all_urls>', // Media responses and page fetches happen for any site the user captures.
     ],
     action: {
-      default_title: 'Media Recorder',
+      default_title: 'Capture Bridge',
+      default_popup: 'popup.html',
       default_icon: {
         16: 'icon/16.png',
         32: 'icon/32.png',
@@ -66,27 +54,18 @@ export default defineConfig({
         128: 'icon/128.png',
       },
     },
-    side_panel: {
-      default_path: 'sidepanel.html',
-    },
-    // Fixed key for development - ensures consistent Extension ID
-    // Remove this for production builds
-    ...(process.env.NODE_ENV !== 'production' && { key: DEV_PUBLIC_KEY }),
+    // Fixed key so the bridge host's Origin allowlist stays stable across dev
+    // builds and packaged builds.
+    key: DEV_PUBLIC_KEY,
   },
-  // 浏览器启动配置 - 根据环境变量控制
-  // NO_BROWSER=1 时禁用自动启动
-  // CHROME_PROFILE_PATH 可指定自定义 Chrome profile（可选）
-  webExt: process.env.NO_BROWSER
-    ? {
-        disabled: true,
-      }
-    : {
-        chromiumArgs: ['https://www.baidu.com'],
-        // Development builds default to an isolated Chromium profile inside the
-        // development data subtree; CHROME_PROFILE_PATH still overrides it.
-        chromiumProfile:
-          process.env.CHROME_PROFILE_PATH ||
-          (BUILD_PROFILE === 'development' ? DEV_EXTENSION_PROFILE : undefined),
-        keepProfileChanges: true,
-      },
+  // 浏览器启动配置 - CHROME_PROFILE_PATH 可指定自定义 Chrome profile（可选）
+  webExt: {
+    chromiumArgs: ['https://www.baidu.com'],
+    // Development builds default to an isolated Chromium profile inside the
+    // development data subtree; CHROME_PROFILE_PATH still overrides it.
+    chromiumProfile:
+      process.env.CHROME_PROFILE_PATH ||
+      (BUILD_PROFILE === 'development' ? DEV_EXTENSION_PROFILE : undefined),
+    keepProfileChanges: true,
+  },
 });

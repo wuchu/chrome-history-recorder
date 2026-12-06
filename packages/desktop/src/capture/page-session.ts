@@ -1,4 +1,3 @@
-import type { WebContents } from 'electron';
 import { BufferLedger } from './ledger';
 import {
   detectTrackKind,
@@ -11,11 +10,12 @@ import {
   parseContentRange,
   resolveMimeType,
 } from './filters';
+import type { CaptureTarget } from './target';
 import type { CaptureConfig, CaptureEventInput, CompletedTrack, TrackKind } from './types';
 
-const DEBUGGER_PROTOCOL_VERSION = '1.3';
 const COMPLETION_IDLE_MS = 1500;
 const MAX_GAP_COUNT = 20;
+const REMOTE_COVERAGE_SLACK_BYTES = 64 * 1024;
 
 export interface PageSessionCallbacks {
   onEvent: (event: CaptureEventInput) => void;
@@ -72,7 +72,7 @@ function refererHeaders(pageUrl: string): Record<string, string> {
 }
 
 export class PageSession {
-  private readonly webContents: WebContents;
+  private readonly target: CaptureTarget;
   private config: CaptureConfig;
   private readonly callbacks: PageSessionCallbacks;
   private attached = false;
@@ -85,19 +85,17 @@ export class PageSession {
   private completionTimers = new Map<string, NodeJS.Timeout>();
   private completionInProgress = new Set<string>();
   private videoMeta = new Map<string, VideoMeta>();
+  private unsubscribeMessage: (() => void) | null = null;
+  private unsubscribeDetach: (() => void) | null = null;
 
-  private readonly boundMessage = (_event: unknown, method: string, params: any): void => {
-    this.onMessage(method, params);
-  };
-
-  private readonly boundDetach = (_event: unknown, reason: string): void => {
+  private readonly boundDetach = (reason: string): void => {
     this.attached = false;
     this.clearTimers();
     this.callbacks.onEvent({ kind: 'detached', reason });
   };
 
-  constructor(webContents: WebContents, config: CaptureConfig, callbacks: PageSessionCallbacks) {
-    this.webContents = webContents;
+  constructor(target: CaptureTarget, config: CaptureConfig, callbacks: PageSessionCallbacks) {
+    this.target = target;
     this.config = { ...config };
     this.callbacks = callbacks;
   }
@@ -122,30 +120,31 @@ export class PageSession {
     this.videoMeta.clear();
     this.clearTimers();
 
-    await this.webContents.debugger.attach(DEBUGGER_PROTOCOL_VERSION);
-    this.webContents.debugger.on('message', this.boundMessage);
-    this.webContents.debugger.on('detach', this.boundDetach);
-    await this.webContents.debugger.sendCommand('Network.enable', {});
+    await this.target.channel.attach();
+    this.unsubscribeMessage = this.target.channel.onMessage((method, params) =>
+      this.onMessage(method, params)
+    );
+    this.unsubscribeDetach = this.target.channel.onDetach(this.boundDetach);
+    await this.target.channel.sendCommand('Network.enable', {});
     this.attached = true;
-    this.callbacks.onEvent({ kind: 'attached', pageUrl: this.pageUrl() });
+    this.callbacks.onEvent({
+      kind: 'attached',
+      pageUrl: this.pageUrl(),
+      target: this.target.kind,
+      label: this.target.label,
+    });
   }
 
   async detach(): Promise<void> {
     if (!this.attached) return;
     this.attached = false;
     this.clearTimers();
+    this.unsubscribeMessage?.();
+    this.unsubscribeDetach?.();
+    this.unsubscribeMessage = null;
+    this.unsubscribeDetach = null;
     try {
-      this.webContents.debugger.removeListener('message', this.boundMessage);
-    } catch {
-      // Ignore listener cleanup failures.
-    }
-    try {
-      this.webContents.debugger.removeListener('detach', this.boundDetach);
-    } catch {
-      // Ignore listener cleanup failures.
-    }
-    try {
-      await this.webContents.debugger.detach();
+      await this.target.channel.detach();
     } catch {
       // Ignore detach failures.
     }
@@ -153,7 +152,7 @@ export class PageSession {
   }
 
   private pageUrl(): string {
-    return this.webContents.getURL();
+    return this.target.getUrl();
   }
 
   private emit(event: CaptureEventInput): void {
@@ -282,23 +281,11 @@ export class PageSession {
     });
 
     try {
-      const response = await this.webContents.session.fetch(record.url, {
+      const bytes = await this.target.fetcher.fetchBytes(record.url, {
         headers: refererHeaders(record.pageUrl),
-        redirect: 'follow',
+        maxBytes: this.config.maxVideoBytes,
       });
 
-      if (!response.ok) {
-        this.emit({
-          kind: 'video-skipped',
-          url: record.url,
-          reason: 'redownload-failed',
-          status: response.status,
-          trackKind: record.trackKind,
-        });
-        return;
-      }
-
-      const bytes = Buffer.from(await response.arrayBuffer());
       if (bytes.length > this.config.maxVideoBytes) {
         this.emit({
           kind: 'video-skipped',
@@ -370,12 +357,20 @@ export class PageSession {
     };
     this.streams.set(record.requestId, stream);
 
-    stream.command = this.webContents.debugger
+    if (this.target.kind === 'chrome') {
+      // Metadata-only bridge events cannot stream payloads; coverage is tracked
+      // from dataReceived lengths and the body is fetched once on finish.
+      stream.ready = true;
+      return;
+    }
+
+    stream.command = this.target.channel
       .sendCommand('Network.streamResourceContent', { requestId: record.requestId })
-      .then((result: { bufferedData?: string } | undefined) => {
+      .then((result) => {
+        const buffered = (result as { bufferedData?: string } | undefined)?.bufferedData;
         stream.ready = true;
-        if (typeof result?.bufferedData === 'string' && result.bufferedData.length > 0) {
-          this.appendStreamChunk(stream, result.bufferedData);
+        if (typeof buffered === 'string' && buffered.length > 0) {
+          this.appendStreamChunk(stream, buffered);
         }
         const pending = stream.pending.splice(0);
         for (const chunk of pending) this.appendStreamChunk(stream, chunk);
@@ -393,6 +388,13 @@ export class PageSession {
   private onDataReceived(params: any): void {
     const stream = this.streams.get(String(params.requestId));
     if (!stream) return;
+
+    if (this.target.kind === 'chrome') {
+      const dataLength = Number(params.dataLength ?? 0);
+      if (Number.isFinite(dataLength) && dataLength > 0) stream.received += dataLength;
+      return;
+    }
+
     const data = params.data;
     if (typeof data !== 'string' || data.length === 0) return;
     if (!stream.ready) {
@@ -462,7 +464,7 @@ export class PageSession {
 
     let body: { bytes: Buffer; via: string };
     try {
-      body = await this.getBody(record.requestId, false);
+      body = await this.target.channel.readBody(record.requestId, this.config.maxImageBytes);
     } catch (error) {
       this.emit({ kind: 'image-failed', url: record.url, error: String(error) });
       return;
@@ -497,6 +499,11 @@ export class PageSession {
   }
 
   private async finishStream(record: RequestRecord): Promise<void> {
+    if (this.target.kind === 'chrome') {
+      await this.finishRemoteStream(record);
+      return;
+    }
+
     const stream = this.streams.get(record.requestId);
     const ledger = this.ledgers.get(record.url);
     if (!ledger) return;
@@ -512,13 +519,17 @@ export class PageSession {
           length: stream.length,
           failed: stream.failed,
         });
-        const fallback = await this.getBody(record.requestId, false).catch(() => null);
+        const fallback = await this.target.channel
+          .readBody(record.requestId, this.config.maxVideoBytes)
+          .catch(() => null);
         if (fallback && fallback.bytes.length > 0) {
           ledger.addChunk(record.startOffset ?? 0, fallback.bytes);
         }
       }
     } else if (record.status === 200) {
-      const fallback = await this.getBody(record.requestId, false).catch(() => null);
+      const fallback = await this.target.channel
+        .readBody(record.requestId, this.config.maxVideoBytes)
+        .catch(() => null);
       if (fallback && fallback.bytes.length > 0) {
         ledger.addChunk(0, fallback.bytes);
       }
@@ -528,6 +539,97 @@ export class PageSession {
       ledger.setTotal(record.total);
     }
     this.scheduleCompletionCheck(record.url);
+  }
+
+  /**
+   * Remote buffer-only path: bridge events carry no payload, so the body is
+   * re-fetched through the bridge once the response finishes. Coverage from
+   * dataReceived gates the fetch unless gap fill is enabled.
+   */
+  private async finishRemoteStream(record: RequestRecord): Promise<void> {
+    const stream = this.streams.get(record.requestId);
+    this.streams.delete(record.requestId);
+
+    const length = stream?.length ?? record.total ?? record.contentLength;
+    const observed = stream?.received ?? 0;
+    if (!this.config.gapFill && length > 0 && observed + REMOTE_COVERAGE_SLACK_BYTES < length) {
+      this.emit({
+        kind: 'video-skipped',
+        url: record.url,
+        reason: 'incomplete-coverage',
+        coverage: length > 0 ? observed / length : 0,
+        total: length,
+        gapFill: false,
+      });
+      this.emit({
+        kind: 'video-incomplete',
+        url: record.url,
+        coverage: length > 0 ? observed / length : 0,
+      });
+      this.finishedUrls.add(record.url);
+      return;
+    }
+
+    let bytes: Buffer;
+    try {
+      bytes = await this.target.fetcher.fetchBytes(record.url, {
+        headers: refererHeaders(record.pageUrl),
+        maxBytes: this.config.maxVideoBytes,
+      });
+    } catch (error) {
+      this.emit({
+        kind: 'video-skipped',
+        url: record.url,
+        reason: 'redownload-error',
+        error: String(error),
+        trackKind: record.trackKind,
+      });
+      this.finishedUrls.add(record.url);
+      return;
+    }
+
+    if (bytes.length < this.config.minVideoBytes) {
+      this.emit({
+        kind: 'video-skipped',
+        url: record.url,
+        reason: 'video-too-small',
+        size: bytes.length,
+        trackKind: record.trackKind,
+      });
+      this.finishedUrls.add(record.url);
+      return;
+    }
+    if (bytes.length > this.config.maxVideoBytes) {
+      this.emit({
+        kind: 'video-skipped',
+        url: record.url,
+        reason: 'video-too-large',
+        size: bytes.length,
+        trackKind: record.trackKind,
+      });
+      this.finishedUrls.add(record.url);
+      return;
+    }
+
+    const meta = this.videoMeta.get(record.url);
+    this.finishedUrls.add(record.url);
+    this.ledgers.delete(record.url);
+    this.emit({
+      kind: 'video-assembled',
+      url: record.url,
+      size: bytes.length,
+      trackKind: record.trackKind,
+      via: 'buffer-only',
+    });
+    this.callbacks.onTrack({
+      bytes,
+      mimeType: record.mimeType,
+      sourceUrl: record.url,
+      pageUrl: record.pageUrl,
+      trackKind: record.trackKind,
+      startedAt: meta?.startedAt ?? record.startedAt,
+      via: 'buffer-only',
+    });
   }
 
   private scheduleCompletionCheck(url: string): void {
@@ -591,23 +693,23 @@ export class PageSession {
         }
 
         try {
-          const headers = refererHeaders(meta?.pageUrl ?? '');
-          headers.Range = `bytes=${gap.start}-${gap.end}`;
-          const response = await this.webContents.session.fetch(url, { headers });
-          if (response.status !== 206) {
+          const result = await this.target.fetcher.fetchRange(url, gap, {
+            headers: refererHeaders(meta?.pageUrl ?? ''),
+            maxBytes: this.config.maxGapBytes,
+          });
+          if (result.status !== 206) {
             this.emit({
               kind: 'video-gap-failed',
               url,
               gap,
               reason: 'range-not-honored',
-              status: response.status,
+              status: result.status,
             });
             continue;
           }
-          const bytes = Buffer.from(await response.arrayBuffer());
-          ledger.addChunk(gap.start, bytes);
-          filled += bytes.length;
-          this.emit({ kind: 'video-gap-filled', url, gap, size: bytes.length });
+          ledger.addChunk(gap.start, result.bytes);
+          filled += result.bytes.length;
+          this.emit({ kind: 'video-gap-filled', url, gap, size: result.bytes.length });
         } catch (error) {
           this.emit({ kind: 'video-gap-failed', url, gap, error: String(error) });
         }
@@ -678,36 +780,5 @@ export class PageSession {
         trackKind: record.trackKind,
       });
     }
-  }
-
-  private async getBody(
-    requestId: string,
-    preferStream: boolean
-  ): Promise<{ bytes: Buffer; via: string }> {
-    if (preferStream) {
-      try {
-        const result = (await this.webContents.debugger.sendCommand(
-          'Network.streamResourceContent',
-          { requestId }
-        )) as { bufferedData?: string };
-        const data = result?.bufferedData;
-        if (typeof data === 'string' && data.length > 0) {
-          return { bytes: Buffer.from(data, 'base64'), via: 'streamResourceContent' };
-        }
-      } catch (error) {
-        this.emit({
-          kind: 'stream-resource-content-failed',
-          requestId,
-          error: String(error),
-        });
-      }
-    }
-
-    const result = (await this.webContents.debugger.sendCommand('Network.getResponseBody', {
-      requestId,
-    })) as { body?: string; base64Encoded?: boolean };
-    const body = result?.body ?? '';
-    const bytes = result?.base64Encoded ? Buffer.from(body, 'base64') : Buffer.from(body, 'binary');
-    return { bytes, via: 'getResponseBody' };
   }
 }

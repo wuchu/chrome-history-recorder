@@ -307,6 +307,15 @@ export declare class VFSAPI {
         success: boolean;
     };
     /**
+     * Mark pending/processing tasks of the given types as skipped.
+     */
+    markTasksSkippedByType(params: {
+        taskTypes: string[];
+        error: string;
+    }): {
+        count: number;
+    };
+    /**
      * Convert persisted pending/failed tasks for ineligible media to skipped.
      */
     skipIneligibleTasks(params: SkipIneligibleTasksParams): {

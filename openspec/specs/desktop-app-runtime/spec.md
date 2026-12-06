@@ -73,16 +73,19 @@ The desktop application SHALL use the workspace model under the active data prof
 
 ### Requirement: Ollama external dependency
 
-The application SHALL treat Ollama as an external optional dependency, detect its availability, and allow the user to configure a model.
+The application SHALL treat Ollama as an external optional dependency for media classification, detect its availability, and allow the user to configure a model. Agent chat SHALL NOT require Ollama and SHALL use the selected chat provider instead.
 
 #### Scenario: Ollama available
+
 - **WHEN** Ollama is reachable
 - **THEN** the application SHALL show its status and allow model selection
 
 #### Scenario: Ollama unavailable
+
 - **WHEN** Ollama is not reachable
 - **THEN** the application SHALL show a status message
 - **AND** capture and archive SHALL continue to work
+- **AND** chat SHALL continue when a non-Ollama provider is configured
 
 ### Requirement: Packaging and update
 
@@ -106,17 +109,20 @@ Public releases of the application SHALL be distributed as a signed and notarize
 The desktop application SHALL support an unsigned internal test package for pre-release verification on real machines. The package SHALL carry every runtime dependency required by its bundled workers so that packaged behavior matches development behavior.
 
 #### Scenario: Build an internal test package
+
 - **WHEN** maintainers build an internal test package
 - **THEN** the package MAY be unsigned and SHALL NOT be notarized
 - **AND** its version SHALL differ from previous internal test packages
 - **AND** it SHALL include the runtime dependency closure of the bundled Pi worker
 
 #### Scenario: Packaged Copilot runtime
-- **WHEN** the packaged application runs with Ollama reachable and the user sends a Copilot chat message
+
+- **WHEN** the packaged application runs with a configured available chat provider and the user sends a Copilot chat message
 - **THEN** the bundled Pi worker SHALL start successfully
 - **AND** the assistant reply SHALL be produced without `MODULE_NOT_FOUND` errors
 
 #### Scenario: Packaged launch and capture
+
 - **WHEN** the packaged application is launched
 - **THEN** the embedded backend SHALL start
 - **AND** the user SHALL be able to browse and save one media item to the library
@@ -175,18 +181,24 @@ The desktop host SHALL pass `BMR_PROFILE`, `BMR_HOME`, and the derived workspace
 
 ### Requirement: Profile-scoped keychain credentials
 
-The desktop SHALL namespace cloud provider keychain entries by data profile so that development runs cannot read production credentials.
+The desktop SHALL namespace agent provider keychain entries by data profile and by provider id so that development runs cannot read production credentials and one provider cannot read another provider's secret.
 
 #### Scenario: Development keychain lookup
 
-- **WHEN** the development profile reads or writes a cloud provider secret
+- **WHEN** the development profile reads or writes a provider secret
 - **THEN** it SHALL use a development-specific keychain service name
 - **AND** it SHALL NOT read the production service entry
 
 #### Scenario: Production keychain lookup
 
-- **WHEN** the production profile reads a cloud provider secret
+- **WHEN** the production profile reads a provider secret
 - **THEN** it SHALL use the production service name unchanged from the previous behavior
+
+#### Scenario: Multiple providers
+
+- **WHEN** two providers have secrets stored in the same profile
+- **THEN** each secret SHALL be stored under its own provider id
+- **AND** reading one provider's secret SHALL NOT return another provider's secret
 
 ### Requirement: Window geometry persistence
 
@@ -215,4 +227,33 @@ The desktop application SHALL remember the main window's normal bounds, maximize
 - **WHEN** `window-state.json` is missing, unparsable, or contains invalid geometry
 - **THEN** the application SHALL fall back to the default window geometry
 - **AND** it SHALL start without surfacing an error to the user
+
+### Requirement: Flash-free window reveal
+
+The main window SHALL be created hidden and SHALL become visible only after the trusted chrome view has painted its first frame, with a bounded timeout fallback so a load failure cannot leave the application invisible.
+
+#### Scenario: Launch with a healthy chrome view
+
+- **WHEN** the application finishes starting its backend and creates the main window
+- **THEN** the window SHALL be created with `show: false`
+- **AND** the remembered maximize and fullscreen state SHALL still be applied before reveal
+- **AND** the window SHALL be shown only after the chrome view's first frame has been committed
+- **AND** the user SHALL NOT see a transparent window without the title band, navigation rail, and Home toolbar
+
+#### Scenario: Chrome view fails or stalls
+
+- **WHEN** the chrome view does not report its first frame within the bounded timeout
+- **THEN** the window SHALL still be revealed when the timeout elapses
+- **AND** the content rectangle SHALL remain covered by the theme-colored backdrop rather than the desktop
+
+#### Scenario: Re-show an existing window
+
+- **WHEN** the user selects the tray's show item or activates the application while the window already exists
+- **THEN** the window SHALL be focused and shown without recreating it or repeating the first-paint gate
+
+#### Scenario: Restored fullscreen
+
+- **WHEN** the remembered window state requests native fullscreen
+- **THEN** the window SHALL enter fullscreen before the reveal
+- **AND** the reveal SHALL NOT briefly show the windowed bounds first
 

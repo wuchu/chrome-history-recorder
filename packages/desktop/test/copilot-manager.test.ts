@@ -114,4 +114,18 @@ describe('CopilotManager', () => {
     const recovered = copilot.snapshot().turns.find((entry) => entry.id === turn.id);
     expect(recovered?.status).toBe('interrupted');
   });
+
+  it('starts new messages when only an interrupted run remains', async () => {
+    const { store, manager, copilot } = setup();
+    const first = await copilot.sendMessage('第一次');
+    expect(first.status).toBe('running');
+
+    expect(store.recoverInterruptedRuns()).toBe(1);
+    expect(manager.getBlockingRun()).toBeNull();
+
+    const second = await copilot.sendMessage('第二次');
+    expect(second.status).toBe('running');
+    expect(second.runId).toBeTruthy();
+    expect(copilot.queuedCount()).toBe(0);
+  });
 });

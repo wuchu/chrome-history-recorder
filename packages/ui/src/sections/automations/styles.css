@@ -1,0 +1,109 @@
+.automations-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.automations-hint.ant-typography {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.automation-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.automation-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border-secondary);
+}
+
+.automation-row:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.automation-row:last-child {
+  padding-bottom: 0;
+}
+
+.automation-row.is-disabled {
+  opacity: 0.72;
+}
+
+.automation-rowHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.automation-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.automation-prompt.ant-typography {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.automation-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.automation-meta > div {
+  min-width: 0;
+}
+
+.automation-meta dt {
+  margin-bottom: 2px;
+  color: var(--text-tertiary);
+}
+
+.automation-meta dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.automation-actions {
+  width: 100%;
+}
+
+.automation-form {
+  width: 100%;
+}
+
+.automation-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.automation-field > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.automation-field .ant-select {
+  width: 100%;
+}
+
+.automation-switch {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}

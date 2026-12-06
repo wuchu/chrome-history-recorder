@@ -102,7 +102,7 @@ describe('AgentRunStore', () => {
     expect(loaded?.metadata).toEqual({ site: 'example' });
 
     const raw = new Database(dbPath, { readonly: true });
-    expect(raw.pragma('user_version', { simple: true })).toBe(5);
+    expect(raw.pragma('user_version', { simple: true })).toBe(6);
     raw.close();
     expect(fs.statSync(dbPath).mode & 0o777).toBe(0o600);
   });
@@ -318,7 +318,7 @@ describe('AgentRunStore', () => {
     expect(recovered?.activeSince).toBeNull();
 
     const check = new Database(dbPath, { readonly: true });
-    expect(check.pragma('user_version', { simple: true })).toBe(5);
+    expect(check.pragma('user_version', { simple: true })).toBe(6);
     check.close();
   });
 

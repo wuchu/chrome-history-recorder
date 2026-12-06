@@ -1,26 +1,50 @@
 import type {
   AgentActionResult,
+  AgentConfigResult,
+  AgentConfigSnapshot,
   AgentEventsResult,
   AgentPanelState,
+  AgentPersonalityState,
+  AgentProviderApiKind,
+  AgentProviderDraft,
   AgentProviderStatus,
+  AgentProviderSummary,
+  AgentProviderTestResult,
+  AgentWorkspacePickResult,
   AgentRun,
   AgentRunDetailResult,
   AgentRunEvent,
   AgentRunListResult,
   AgentStartInput,
   AppPreferences,
+  AutomationEventPayload,
+  AutomationLastRun,
+  AutomationListResult,
+  AutomationMutationResult,
+  AutomationRunReason,
+  AutomationRunResult,
+  AutomationTask,
+  AutomationTaskInput,
+  AutomationTaskPatch,
+  AutomationTaskView,
+  AutomationTrigger,
   BackendEvent,
   BackendInfo,
   BackendRequestResult,
   BackendState,
   CaptureSessionSnapshot,
   CaptureStateSnapshot,
+  CaptureTargetDescriptor,
+  CaptureTargetList,
+  BridgeHostState,
+  ChromeTabInfo,
   ChatDock,
   ChatPermissionMode,
   ChatApprovalDecision,
   ChatThread,
   ConfirmRequestState,
   CopilotAction,
+  CopilotModelOption,
   CopilotModelsResult,
   CopilotState,
   FindResultState,
@@ -51,6 +75,20 @@ import type {
   TabsState,
   ThemeMode,
   ThemeStateInput,
+  ToolCatalogEntry,
+  ToolCatalogResult,
+  ToolCatalogSnapshot,
+  ToolCategoryId,
+  ToolsEventPayload,
+  SkillCatalog,
+  SkillCatalogEntry,
+  SkillCatalogResult,
+  SkillImportKind,
+  SkillImportResponse,
+  SkillImportResult,
+  SkillImportSkip,
+  SkillRemoveResponse,
+  SkillsEventPayload,
   ZoomState,
   BrowserTabState,
   WindowChromeState,
@@ -58,27 +96,51 @@ import type {
 
 export type {
   AgentActionResult,
+  AgentConfigResult,
+  AgentConfigSnapshot,
   AgentEventsResult,
   AgentPanelState,
+  AgentPersonalityState,
+  AgentProviderApiKind,
+  AgentProviderDraft,
   AgentProviderStatus,
+  AgentProviderSummary,
+  AgentProviderTestResult,
+  AgentWorkspacePickResult,
   AgentRun,
   AgentRunDetailResult,
   AgentRunEvent,
   AgentRunListResult,
   AgentStartInput,
   AppPreferences,
+  AutomationEventPayload,
+  AutomationLastRun,
+  AutomationListResult,
+  AutomationMutationResult,
+  AutomationRunReason,
+  AutomationRunResult,
+  AutomationTask,
+  AutomationTaskInput,
+  AutomationTaskPatch,
+  AutomationTaskView,
+  AutomationTrigger,
   BackendEvent,
   BackendInfo,
   BackendRequestResult,
   BackendState,
   CaptureSessionSnapshot,
   CaptureStateSnapshot,
+  CaptureTargetDescriptor,
+  CaptureTargetList,
+  BridgeHostState,
+  ChromeTabInfo,
   ChatDock,
   ChatPermissionMode,
   ChatApprovalDecision,
   ChatThread,
   ConfirmRequestState,
   CopilotAction,
+  CopilotModelOption,
   CopilotModelsResult,
   CopilotState,
   FindResultState,
@@ -109,6 +171,20 @@ export type {
   TabsState,
   ThemeMode,
   ThemeStateInput,
+  ToolCatalogEntry,
+  ToolCatalogResult,
+  ToolCatalogSnapshot,
+  ToolCategoryId,
+  ToolsEventPayload,
+  SkillCatalog,
+  SkillCatalogEntry,
+  SkillCatalogResult,
+  SkillImportKind,
+  SkillImportResponse,
+  SkillImportResult,
+  SkillImportSkip,
+  SkillRemoveResponse,
+  SkillsEventPayload,
   ZoomState,
   BrowserTabState,
   WindowChromeState,
@@ -194,13 +270,18 @@ export interface DesktopApi {
   getState(): Promise<NavigationState>;
   openDevTools(): Promise<unknown>;
 
-  captureStart(): Promise<IpcResult>;
+  captureStart(target?: CaptureTargetDescriptor): Promise<IpcResult>;
   captureStop(): Promise<IpcResult>;
   captureSetVideoMode(mode: string): Promise<IpcResult>;
   captureSetGapFill(enabled: boolean): Promise<IpcResult>;
   captureGetState(): Promise<CaptureStateSnapshot | null>;
-  captureScan(): Promise<CaptureScanResult>;
-  captureSaveCandidates(candidates: unknown[]): Promise<CaptureSaveResult>;
+  captureListTargets(): Promise<CaptureTargetList | null>;
+  captureScan(target?: CaptureTargetDescriptor): Promise<CaptureScanResult>;
+  captureSaveCandidates(
+    candidates: unknown[],
+    target?: CaptureTargetDescriptor
+  ): Promise<CaptureSaveResult>;
+  bridgeGetState(): Promise<BridgeHostState | null>;
 
   backendGetState(): Promise<BackendState | null>;
   backendGetInfo(): Promise<BackendInfo | null>;
@@ -227,6 +308,17 @@ export interface DesktopApi {
   zoomReset(): Promise<ZoomActionResult>;
 
   agentCheckProvider(): Promise<AgentProviderCheckResult>;
+  agentConfigGet(): Promise<AgentConfigResult>;
+  agentProviderSave(provider: AgentProviderDraft): Promise<AgentConfigResult>;
+  agentProviderRemove(id: string): Promise<AgentConfigResult>;
+  agentProviderSetActive(id: string): Promise<AgentConfigResult>;
+  agentProviderSetSecret(id: string, secret: string): Promise<AgentConfigResult>;
+  agentProviderTest(id: string): Promise<AgentProviderTestResult>;
+  agentChatConfigSet(input: {
+    personality?: AgentPersonalityState;
+    workingDir?: string | null;
+  }): Promise<AgentConfigResult>;
+  agentPickWorkspace(): Promise<AgentWorkspacePickResult>;
   appGetPreferences(): Promise<AppPreferences>;
   setTheme(input: ThemeStateInput): Promise<IpcResult & { resolved?: 'light' | 'dark' }>;
   appSetLaunchAtLogin(enabled: boolean): Promise<LaunchAtLoginResult>;
@@ -253,6 +345,18 @@ export interface DesktopApi {
   omniboxClearHistory(): Promise<OmniboxQueryResult>;
   omniboxSetSearchEngine(engine: SearchEngineId): Promise<OmniboxPreferenceResult>;
 
+  automationsList(): Promise<AutomationListResult>;
+  automationsCreate(input: AutomationTaskInput): Promise<AutomationMutationResult>;
+  automationsUpdate(id: string, patch: AutomationTaskPatch): Promise<AutomationMutationResult>;
+  automationsDelete(id: string): Promise<AutomationMutationResult>;
+  automationsRun(id: string): Promise<AutomationRunResult>;
+  toolsList(): Promise<ToolCatalogResult>;
+  toolsUpdate(disabledTools: string[]): Promise<ToolCatalogResult>;
+  skillsList(): Promise<SkillCatalogResult>;
+  skillsUpdate(disabledSkills: string[]): Promise<SkillCatalogResult>;
+  skillsImport(kind: SkillImportKind, overwrite?: boolean): Promise<SkillImportResponse>;
+  skillsRemove(path: string): Promise<SkillRemoveResponse>;
+
   copilotGetState(): Promise<CopilotState>;
   copilotSend(content: string, interrupt?: boolean): Promise<CopilotActionResult>;
   copilotControl(action: CopilotAction): Promise<CopilotActionResult>;
@@ -262,7 +366,7 @@ export interface DesktopApi {
   copilotRenameThread(id: string, title: string): Promise<CopilotActionResult>;
   copilotPinThread(id: string, pinned: boolean): Promise<CopilotActionResult>;
   copilotListModels(): Promise<CopilotModelsResult>;
-  copilotSetModel(modelId: string): Promise<CopilotActionResult>;
+  copilotSetModel(providerId: string, modelId: string): Promise<CopilotActionResult>;
   copilotSetPermissionMode(mode: ChatPermissionMode): Promise<CopilotActionResult>;
   copilotResolveApproval(id: string, decision: ChatApprovalDecision): Promise<CopilotActionResult>;
 
@@ -286,6 +390,7 @@ export interface DesktopApi {
   onFocusAddressBar(callback: () => void): () => void;
   onCaptureState(callback: (state: CaptureStateSnapshot) => void): () => void;
   onBackendState(callback: (state: BackendState) => void): () => void;
+  onBridgeState(callback: (state: BridgeHostState) => void): () => void;
   onBackendEvent(callback: (event: BackendEvent) => void): () => void;
   onTabs(callback: (state: TabsState) => void): () => void;
   onPermissionRequest(callback: (request: PermissionRequestState) => void): () => void;
@@ -302,6 +407,9 @@ export interface DesktopApi {
   onOmniboxResults(callback: (results: OmniboxResults) => void): () => void;
   onOmniboxHighlight(callback: (index: number) => void): () => void;
   onOmniboxClosed(callback: () => void): () => void;
+  onAutomations(callback: (payload: AutomationEventPayload) => void): () => void;
+  onTools(callback: (payload: ToolsEventPayload) => void): () => void;
+  onSkills(callback: (payload: SkillsEventPayload) => void): () => void;
   onCopilot(callback: (state: CopilotState) => void): () => void;
   onCopilotDelta(callback: (delta: string) => void): () => void;
   onCopilotThinkingDelta(callback: (delta: string) => void): () => void;

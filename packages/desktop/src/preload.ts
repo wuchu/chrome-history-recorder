@@ -3,10 +3,28 @@ import {
   EVENTS,
   IPC,
   type AgentActionResult,
+  type AgentConfigResult,
   type AgentEventsResult,
   type AgentPanelState,
+  type AgentPersonalityState,
+  type AgentProviderDraft,
   type AgentProviderStatus,
+  type AgentProviderTestResult,
+  type AgentWorkspacePickResult,
   type AppPreferences,
+  type AutomationEventPayload,
+  type AutomationListResult,
+  type AutomationMutationResult,
+  type AutomationRunResult,
+  type AutomationTaskInput,
+  type AutomationTaskPatch,
+  type ToolCatalogResult,
+  type SkillCatalogResult,
+  type SkillImportKind,
+  type SkillImportResponse,
+  type SkillRemoveResponse,
+  type SkillsEventPayload,
+  type ToolsEventPayload,
   type ChatPermissionMode,
   type ChatApprovalDecision,
   type CopilotAction,
@@ -33,6 +51,9 @@ import {
   type ThemeStateInput,
   type ZoomState,
   type CaptureStateSnapshot,
+  type CaptureTargetDescriptor,
+  type CaptureTargetList,
+  type BridgeHostState,
   type MediaCandidate,
   type NavigationState,
   type OmniboxAcceptInput,
@@ -64,15 +85,18 @@ export const api = {
   stop: () => ipcRenderer.invoke(IPC.stop),
   getState: () => ipcRenderer.invoke(IPC.getState) as Promise<NavigationState>,
   openDevTools: () => ipcRenderer.invoke(IPC.openDevTools),
-  captureStart: () => ipcRenderer.invoke(IPC.captureStart),
+  captureStart: (target?: CaptureTargetDescriptor) => ipcRenderer.invoke(IPC.captureStart, target),
   captureStop: () => ipcRenderer.invoke(IPC.captureStop),
   captureSetVideoMode: (mode: string) => ipcRenderer.invoke(IPC.captureSetVideoMode, mode),
   captureSetGapFill: (enabled: boolean) => ipcRenderer.invoke(IPC.captureSetGapFill, enabled),
   captureGetState: () =>
     ipcRenderer.invoke(IPC.captureGetState) as Promise<CaptureStateSnapshot | null>,
-  captureScan: () => ipcRenderer.invoke(IPC.captureScan),
-  captureSaveCandidates: (candidates: MediaCandidate[]) =>
-    ipcRenderer.invoke(IPC.captureSaveCandidates, candidates),
+  captureListTargets: () =>
+    ipcRenderer.invoke(IPC.captureListTargets) as Promise<CaptureTargetList | null>,
+  captureScan: (target?: CaptureTargetDescriptor) => ipcRenderer.invoke(IPC.captureScan, target),
+  captureSaveCandidates: (candidates: MediaCandidate[], target?: CaptureTargetDescriptor) =>
+    ipcRenderer.invoke(IPC.captureSaveCandidates, candidates, target),
+  bridgeGetState: () => ipcRenderer.invoke(IPC.bridgeGetState) as Promise<BridgeHostState | null>,
   backendGetState: () => ipcRenderer.invoke(IPC.backendGetState) as Promise<BackendState | null>,
   backendGetInfo: () => ipcRenderer.invoke(IPC.backendGetInfo) as Promise<BackendInfo | null>,
   backendRequest: (method: string, params?: Record<string, unknown>) =>
@@ -114,6 +138,23 @@ export const api = {
       provider?: AgentProviderStatus;
       error?: string;
     }>,
+  agentConfigGet: () => ipcRenderer.invoke(IPC.agentConfigGet) as Promise<AgentConfigResult>,
+  agentProviderSave: (provider: AgentProviderDraft) =>
+    ipcRenderer.invoke(IPC.agentProviderSave, { provider }) as Promise<AgentConfigResult>,
+  agentProviderRemove: (id: string) =>
+    ipcRenderer.invoke(IPC.agentProviderRemove, { id }) as Promise<AgentConfigResult>,
+  agentProviderSetActive: (id: string) =>
+    ipcRenderer.invoke(IPC.agentProviderSetActive, { id }) as Promise<AgentConfigResult>,
+  agentProviderSetSecret: (id: string, secret: string) =>
+    ipcRenderer.invoke(IPC.agentProviderSetSecret, { id, secret }) as Promise<AgentConfigResult>,
+  agentProviderTest: (id: string) =>
+    ipcRenderer.invoke(IPC.agentProviderTest, { id }) as Promise<AgentProviderTestResult>,
+  agentChatConfigSet: (input: {
+    personality?: AgentPersonalityState;
+    workingDir?: string | null;
+  }) => ipcRenderer.invoke(IPC.agentChatConfigSet, input) as Promise<AgentConfigResult>,
+  agentPickWorkspace: () =>
+    ipcRenderer.invoke(IPC.agentWorkspacePick) as Promise<AgentWorkspacePickResult>,
   appGetPreferences: () => ipcRenderer.invoke(IPC.appGetPreferences) as Promise<AppPreferences>,
   setTheme: (input: ThemeStateInput) =>
     ipcRenderer.invoke(IPC.appSetTheme, input) as Promise<{
@@ -168,6 +209,25 @@ export const api = {
     ipcRenderer.invoke(IPC.omniboxClearHistory) as Promise<OmniboxQueryResult>,
   omniboxSetSearchEngine: (engine: SearchEngineId) =>
     ipcRenderer.invoke(IPC.omniboxSetSearchEngine, { engine }) as Promise<OmniboxPreferenceResult>,
+  automationsList: () => ipcRenderer.invoke(IPC.automationsList) as Promise<AutomationListResult>,
+  automationsCreate: (input: AutomationTaskInput) =>
+    ipcRenderer.invoke(IPC.automationsCreate, input) as Promise<AutomationMutationResult>,
+  automationsUpdate: (id: string, patch: AutomationTaskPatch) =>
+    ipcRenderer.invoke(IPC.automationsUpdate, { id, patch }) as Promise<AutomationMutationResult>,
+  automationsDelete: (id: string) =>
+    ipcRenderer.invoke(IPC.automationsDelete, { id }) as Promise<AutomationMutationResult>,
+  automationsRun: (id: string) =>
+    ipcRenderer.invoke(IPC.automationsRun, { id }) as Promise<AutomationRunResult>,
+  toolsList: () => ipcRenderer.invoke(IPC.toolsList) as Promise<ToolCatalogResult>,
+  toolsUpdate: (disabledTools: string[]) =>
+    ipcRenderer.invoke(IPC.toolsUpdate, { disabledTools }) as Promise<ToolCatalogResult>,
+  skillsList: () => ipcRenderer.invoke(IPC.skillsList) as Promise<SkillCatalogResult>,
+  skillsUpdate: (disabledSkills: string[]) =>
+    ipcRenderer.invoke(IPC.skillsUpdate, { disabledSkills }) as Promise<SkillCatalogResult>,
+  skillsImport: (kind: SkillImportKind, overwrite = false) =>
+    ipcRenderer.invoke(IPC.skillsImport, { kind, overwrite }) as Promise<SkillImportResponse>,
+  skillsRemove: (path: string) =>
+    ipcRenderer.invoke(IPC.skillsRemove, { path }) as Promise<SkillRemoveResponse>,
   getWindowChrome: () => ipcRenderer.invoke(IPC.windowGetChrome) as Promise<WindowChromeState>,
   toggleWindowZoom: () => ipcRenderer.invoke(IPC.windowToggleZoom) as Promise<IpcResult>,
   copilotGetState: () => ipcRenderer.invoke(IPC.copilotGetState) as Promise<CopilotState>,
@@ -197,8 +257,11 @@ export const api = {
     ipcRenderer.invoke(IPC.copilotPinThread, { id, pinned }) as Promise<CopilotThreadActionResult>,
   copilotListModels: () =>
     ipcRenderer.invoke(IPC.copilotListModels) as Promise<CopilotModelsResult>,
-  copilotSetModel: (modelId: string) =>
-    ipcRenderer.invoke(IPC.copilotSetModel, { modelId }) as Promise<CopilotThreadActionResult>,
+  copilotSetModel: (providerId: string, modelId: string) =>
+    ipcRenderer.invoke(IPC.copilotSetModel, {
+      providerId,
+      modelId,
+    }) as Promise<CopilotThreadActionResult>,
   copilotSetPermissionMode: (mode: ChatPermissionMode) =>
     ipcRenderer.invoke(IPC.copilotSetPermissionMode, {
       mode,
@@ -251,6 +314,11 @@ export const api = {
     const listener = (_event: unknown, state: BackendState) => callback(state);
     ipcRenderer.on(EVENTS.backendState, listener);
     return () => ipcRenderer.removeListener(EVENTS.backendState, listener);
+  },
+  onBridgeState: (callback: (state: BridgeHostState) => void) => {
+    const listener = (_event: unknown, state: BridgeHostState) => callback(state);
+    ipcRenderer.on(EVENTS.bridgeState, listener);
+    return () => ipcRenderer.removeListener(EVENTS.bridgeState, listener);
   },
   onBackendEvent: (callback: (event: BackendEvent) => void) => {
     const listener = (_event: unknown, event: BackendEvent) => callback(event);
@@ -333,6 +401,21 @@ export const api = {
     const listener = () => callback();
     ipcRenderer.on(EVENTS.omniboxClosed, listener);
     return () => ipcRenderer.removeListener(EVENTS.omniboxClosed, listener);
+  },
+  onAutomations: (callback: (payload: AutomationEventPayload) => void) => {
+    const listener = (_event: unknown, payload: AutomationEventPayload) => callback(payload);
+    ipcRenderer.on(EVENTS.automations, listener);
+    return () => ipcRenderer.removeListener(EVENTS.automations, listener);
+  },
+  onTools: (callback: (payload: ToolsEventPayload) => void) => {
+    const listener = (_event: unknown, payload: ToolsEventPayload) => callback(payload);
+    ipcRenderer.on(EVENTS.tools, listener);
+    return () => ipcRenderer.removeListener(EVENTS.tools, listener);
+  },
+  onSkills: (callback: (payload: SkillsEventPayload) => void) => {
+    const listener = (_event: unknown, payload: SkillsEventPayload) => callback(payload);
+    ipcRenderer.on(EVENTS.skills, listener);
+    return () => ipcRenderer.removeListener(EVENTS.skills, listener);
   },
   onCopilot: (callback: (state: CopilotState) => void) => {
     const listener = (_event: unknown, state: CopilotState) => callback(state);

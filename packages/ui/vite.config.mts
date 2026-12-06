@@ -48,7 +48,7 @@ export default defineConfig(({ command }) => ({
         chat: path.resolve(rootDir, 'pages/chat.html'),
         library: path.resolve(rootDir, 'pages/library.html'),
         tags: path.resolve(rootDir, 'pages/tags.html'),
-        tasks: path.resolve(rootDir, 'pages/tasks.html'),
+        automations: path.resolve(rootDir, 'pages/automations.html'),
         settings: path.resolve(rootDir, 'pages/desktop-settings.html'),
         capture: path.resolve(rootDir, 'pages/capture.html'),
         omnibox: path.resolve(rootDir, 'pages/omnibox.html'),

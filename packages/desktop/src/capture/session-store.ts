@@ -6,6 +6,7 @@ import type {
   CaptureMediaItem,
   CaptureSessionSnapshot,
   CaptureStatus,
+  CaptureTargetKind,
   VideoMode,
 } from './types';
 
@@ -33,8 +34,12 @@ export class CaptureSessionStore {
   private status: CaptureStatus = 'idle';
   private startedAt: string | null = null;
   private stoppedAt: string | null = null;
+  private errorReason: string | null = null;
   private pageUrl = '';
   private view: 'page' | 'agent' = 'page';
+  private target: CaptureTargetKind = 'local';
+  private targetId: string | null = null;
+  private targetLabel: string | null = null;
   private videoMode: VideoMode = 'off';
   private gapFill = true;
   private counters = emptyCounters();
@@ -57,24 +62,41 @@ export class CaptureSessionStore {
     this.emit();
   }
 
-  start(input: { pageUrl: string; view: 'page' | 'agent' }): void {
+  start(input: {
+    pageUrl: string;
+    view: 'page' | 'agent';
+    target: CaptureTargetKind;
+    targetId: string;
+    targetLabel: string;
+  }): void {
     this.status = 'active';
     this.startedAt = new Date().toISOString();
     this.stoppedAt = null;
+    this.errorReason = null;
     this.pageUrl = input.pageUrl;
     this.view = input.view;
+    this.target = input.target;
+    this.targetId = input.targetId;
+    this.targetLabel = input.targetLabel;
     this.counters = emptyCounters();
     this.events = [];
     this.recentItems = [];
     this.savedHashes = new Set();
-    this.record({ kind: 'session-started', pageUrl: input.pageUrl, view: input.view });
+    this.record({
+      kind: 'session-started',
+      pageUrl: input.pageUrl,
+      view: input.view,
+      target: input.target,
+      label: input.targetLabel,
+    });
   }
 
-  stop(): void {
+  stop(reason?: string, status: CaptureStatus = 'stopped'): void {
     if (this.status !== 'active') return;
-    this.status = 'stopped';
+    this.status = status;
     this.stoppedAt = new Date().toISOString();
-    this.record({ kind: 'session-stopped' });
+    this.errorReason = status === 'error' ? (reason ?? 'unknown') : null;
+    this.record({ kind: status === 'error' ? 'session-error' : 'session-stopped', reason });
   }
 
   isActive(): boolean {
@@ -94,8 +116,12 @@ export class CaptureSessionStore {
       status: this.status,
       startedAt: this.startedAt,
       stoppedAt: this.stoppedAt,
+      errorReason: this.errorReason,
       pageUrl: this.pageUrl,
       view: this.view,
+      target: this.target,
+      targetId: this.targetId,
+      targetLabel: this.targetLabel,
       videoMode: this.videoMode,
       gapFill: this.gapFill,
       counters: { ...this.counters },

@@ -114,11 +114,20 @@ describe('data home and profile paths', () => {
   });
 
   it('assigns distinct default ports per profile and face', () => {
-    expect(defaultPorts('production', 'desktop')).toEqual({ ws: 18765, http: 18766 });
-    expect(defaultPorts('development', 'desktop')).toEqual({ ws: 18775, http: 18776 });
+    expect(defaultPorts('production', 'desktop')).toEqual({
+      ws: 18765,
+      http: 18766,
+      bridge: 18768,
+    });
+    expect(defaultPorts('development', 'desktop')).toEqual({
+      ws: 18775,
+      http: 18776,
+      bridge: 18778,
+    });
     expect(defaultPorts('production', 'standalone')).toEqual({ ws: 8765, http: 8766 });
     expect(defaultPorts('development', 'standalone')).toEqual({ ws: 9765, http: 9766 });
     expect(defaultPorts('test', 'standalone')).toEqual({ ws: 0, http: 0 });
+    expect(defaultPorts('test', 'desktop')).toEqual({ ws: 0, http: 0, bridge: 0 });
   });
 });
 

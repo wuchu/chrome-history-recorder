@@ -75,12 +75,14 @@ Each chat turn linked to a run SHALL expose the run's steps as ordered tool card
 
 ### Requirement: Permission-mode enforcement
 
-The application SHALL enforce the selected permission mode on every tool call of a chat run: `auto` allows the read-only tool set without asking, `ask` requests approval before each tool call except progress reporting, and `full` allows every registered tool without asking. The mode SHALL be read at gate time so a change applies to subsequent calls.
+The application SHALL enforce the selected permission mode on every tool call of a chat run: `auto` allows the read-only tool set without asking and refuses tools outside it, `ask` requests approval before each tool call except progress reporting, and `full` allows every registered preset tool without asking. The tool guard SHALL admit the full registered preset surface and SHALL reject any tool that is disabled in the catalog. The mode SHALL be read at gate time so a change applies to subsequent calls.
 
 #### Scenario: Auto mode
 
 - **WHEN** the mode is `auto` and the agent calls a tool in the read-only tool set
 - **THEN** the call SHALL proceed without an approval request
+- **WHEN** the agent calls a registered write tool
+- **THEN** the call SHALL be refused without an approval request
 
 #### Scenario: Ask mode
 
@@ -94,12 +96,18 @@ The application SHALL enforce the selected permission mode on every tool call of
 
 #### Scenario: Full mode
 
-- **WHEN** the mode is `full`
-- **THEN** every registered tool call SHALL proceed without an approval request
+- **WHEN** the mode is `full` and the tool is enabled
+- **THEN** the call SHALL proceed without an approval request
+
+#### Scenario: Disabled tool
+
+- **WHEN** the agent calls a preset tool that is disabled in the catalog
+- **THEN** the tool guard SHALL reject the call before the permission-mode check
+- **AND** no approval request SHALL be raised
 
 #### Scenario: Policy still applies
 
-- **WHEN** a tool call violates the domain policy or the registered tool surface in any mode
+- **WHEN** a tool call violates the domain policy or targets a name outside the registered preset surface in any mode
 - **THEN** the tool guard SHALL reject it before the permission-mode check
 
 #### Scenario: Mode change during a run
@@ -188,15 +196,29 @@ After a restart the application SHALL reconcile persisted turns with run state i
 
 ### Requirement: Chat model selection
 
-The selected chat model SHALL apply to new chat runs without changing the capture agent's model.
+The selected chat model SHALL apply to new chat runs without changing the capture agent's model. The selection SHALL identify both a provider and a model from that provider's configured model catalog, SHALL be validated before a run starts, and SHALL persist across restarts. The capture agent SHALL continue to use the active provider.
 
 #### Scenario: Model change before send
 
-- **WHEN** the user selects a chat model and sends a message
-- **THEN** the new run SHALL use the selected model
+- **WHEN** the user selects a provider and model and sends a message
+- **THEN** the new run SHALL use the selected provider and model
+- **AND** the capture agent's provider and model SHALL remain unchanged
 
 #### Scenario: Model change during a run
 
-- **WHEN** the user selects a different model while a run is active
-- **THEN** the active run SHALL continue on its current model and later runs SHALL use the new model
+- **WHEN** the user selects a different provider or model while a run is active
+- **THEN** the active run SHALL continue on its current provider and model
+- **AND** later runs SHALL use the new selection
+
+#### Scenario: Selection no longer valid
+
+- **WHEN** the selected provider is removed, loses its secret, or no longer lists the selected model before a run starts
+- **THEN** the application SHALL reject the selection with a readable error
+- **AND** the composer SHALL prompt the user to choose a valid model
+
+#### Scenario: No provider configured
+
+- **WHEN** no provider is configured for chat
+- **THEN** sending SHALL fail with a local error and the turn SHALL end as failed
+- **AND** the composer SHALL be disabled with an explanation
 

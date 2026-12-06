@@ -237,6 +237,12 @@ function validateWorkspaceTarget(target, options = {}) {
             }
             return resolved;
         }
+        // Development setup seeds config files before the first backend start. A
+        // profile marker identifies the directory as an uninitialized workspace;
+        // admission still validates the marker profile and SQLite creates vfs.db.
+        if ((0, vfs_1.readWorkspaceMarker)(resolved)) {
+            return resolved;
+        }
         throw new WorkspaceConfigError('not-a-workspace', '目标目录非空且不是已有工作区（缺少 vfs.db）');
     }
     const parent = path_1.default.dirname(resolved);

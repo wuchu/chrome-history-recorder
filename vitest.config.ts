@@ -26,7 +26,7 @@ export default defineConfig({
       BMR_HOME: testHome,
     },
     include: ['packages/**/test/**/*.test.{ts,tsx}'],
-    exclude: ['node_modules/**', '**/node_modules/**', 'dist', '.wxt'],
+    exclude: ['node_modules/**', '**/node_modules/**', 'dist', '.wxt', 'packages/desktop/build/**'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

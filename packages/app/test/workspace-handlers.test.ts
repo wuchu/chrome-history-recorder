@@ -18,10 +18,9 @@ function createHandler(setPath: (target: string) => { pendingPath: string }) {
     api: {} as AppHandlerDependencies['api'],
     ai: {} as AppHandlerDependencies['ai'],
     store: {} as AppHandlerDependencies['store'],
-    scheduler: {} as AppHandlerDependencies['scheduler'],
     events: {} as AppHandlerDependencies['events'],
     workspace,
-    mediaArchive: {} as AppHandlerDependencies['mediaArchive'],
+    workspacePath: '/tmp/workspace',
   });
 
   return { handler, workspace };

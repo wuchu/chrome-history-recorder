@@ -113,10 +113,12 @@ function profilePaths(home, profile) {
 }
 function defaultPorts(profile, face) {
     if (profile === 'test') {
-        return { ws: 0, http: 0 };
+        return face === 'desktop' ? { ws: 0, http: 0, bridge: 0 } : { ws: 0, http: 0 };
     }
     if (face === 'desktop') {
-        return profile === 'production' ? { ws: 18765, http: 18766 } : { ws: 18775, http: 18776 };
+        if (profile === 'production')
+            return { ws: 18765, http: 18766, bridge: 18768 };
+        return { ws: 18775, http: 18776, bridge: 18778 };
     }
     return profile === 'production' ? { ws: 8765, http: 8766 } : { ws: 9765, http: 9766 };
 }

@@ -53,6 +53,13 @@ export interface OllamaModel {
     quantizationLevel?: string;
 }
 /**
+ * Per-request vision target supplied by the calling automation task.
+ */
+export interface VisionRequestTarget {
+    endpoint: string;
+    model: string;
+}
+/**
  * Ollama Client configuration
  */
 export interface OllamaClientConfig {
@@ -84,6 +91,7 @@ export declare class OllamaClient {
     private healthCheckInterval?;
     private lastHealthStatus?;
     private readonly chatSemaphore;
+    private readonly targetSemaphore;
     constructor(config: OllamaClientConfig);
     /**
      * Check Ollama health
@@ -144,10 +152,10 @@ export declare class OllamaClient {
      * Classification task: one vision call that generates tags and canonicalizes
      * them against the top-N vocabulary.
      */
-    classifyTagsByHash(hash: string): Promise<TagClassificationResult>;
+    classifyTagsByHash(hash: string, target?: VisionRequestTarget): Promise<TagClassificationResult>;
     /**
      * Rename task: one vision call that produces a display filename only.
      */
-    renameByHash(hash: string): Promise<RenameResult>;
+    renameByHash(hash: string, target?: VisionRequestTarget): Promise<RenameResult>;
 }
 //# sourceMappingURL=ollama-client.d.ts.map

@@ -1,10 +1,15 @@
 export type VideoMode = 'off' | 're-download' | 'buffer-only';
-export type CaptureStatus = 'idle' | 'active' | 'stopped';
+export type CaptureStatus = 'idle' | 'active' | 'stopped' | 'error';
 export type TrackKind = 'audio' | 'video' | 'av';
+export type CaptureTargetKind = 'local' | 'chrome';
 
 export interface CaptureConfig {
   videoMode: VideoMode;
   gapFill: boolean;
+  /** App-level switch; when false, video/audio capture is skipped entirely. */
+  captureVideos: boolean;
+  /** MIME types eligible for video capture (from app config). */
+  enabledVideoTypes: string[];
   maxImageBytes: number;
   minImageBytes: number;
   maxVideoBytes: number;
@@ -16,6 +21,8 @@ export interface CaptureConfig {
 export const DEFAULT_CAPTURE_CONFIG: CaptureConfig = {
   videoMode: 'off',
   gapFill: true,
+  captureVideos: true,
+  enabledVideoTypes: ['video/mp4', 'video/webm'],
   maxImageBytes: 50 * 1024 * 1024,
   minImageBytes: 10 * 1024,
   maxVideoBytes: 512 * 1024 * 1024,
@@ -63,8 +70,12 @@ export interface CaptureSessionSnapshot {
   status: CaptureStatus;
   startedAt: string | null;
   stoppedAt: string | null;
+  errorReason: string | null;
   pageUrl: string;
   view: 'page' | 'agent';
+  target: CaptureTargetKind;
+  targetId: string | null;
+  targetLabel: string | null;
   videoMode: VideoMode;
   gapFill: boolean;
   counters: CaptureCounters;

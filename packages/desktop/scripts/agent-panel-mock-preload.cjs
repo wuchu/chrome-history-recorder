@@ -116,10 +116,12 @@ const tabs = [
   },
 ];
 let provider = {
-  activeProvider: 'ollama',
+  providerId: 'ollama',
+  providerName: 'Ollama',
   modelId: 'mock-model',
   baseUrl: 'http://localhost:11434/v1',
-  ollamaAvailable: true,
+  local: true,
+  available: true,
   degraded: false,
   reason: null,
   checkedAt: Date.now(),
@@ -157,14 +159,17 @@ function notifyTabs() {
 
 function buildCopilotState() {
   const snapshotTabs = tabsSnapshot();
+  const thread = {
+    id: 'main',
+    title: copilotMessages[0]?.content ?? 'Copilot',
+    pinned: false,
+    createdAt: Date.now() - 3000,
+    updatedAt: Date.now(),
+  };
   return {
     available: true,
-    thread: {
-      id: 'main',
-      title: copilotMessages[0]?.content ?? 'Copilot',
-      createdAt: Date.now() - 3000,
-      updatedAt: Date.now(),
-    },
+    thread,
+    threads: [thread],
     messages: copilotMessages.map((message) => ({ ...message })),
     turns: copilotTurns.map((turn) => ({
       ...turn,
@@ -179,6 +184,12 @@ function buildCopilotState() {
       null,
     tabs: snapshotTabs.tabs,
     queuedCount: 0,
+    modelId: provider.modelId,
+    providerId: provider.providerId,
+    providerName: provider.providerName,
+    selection: { providerId: provider.providerId, modelId: provider.modelId },
+    permissionMode: 'auto',
+    pendingApproval: null,
   };
 }
 
@@ -669,6 +680,62 @@ const api = {
     return { ok: true, state: buildCopilotState() };
   },
   copilotControl: async () => ({ ok: true, state: buildCopilotState() }),
+  copilotThreads: async () => ({ ok: true, threads: buildCopilotState().threads }),
+  copilotCreateThread: async () => ({ ok: true, state: buildCopilotState() }),
+  copilotSwitchThread: async () => ({ ok: true, state: buildCopilotState() }),
+  copilotRenameThread: async () => ({ ok: true, state: buildCopilotState() }),
+  copilotPinThread: async () => ({ ok: true, state: buildCopilotState() }),
+  copilotListModels: async () => ({
+    ok: true,
+    models: [
+      {
+        providerId: provider.providerId,
+        providerName: provider.providerName,
+        modelId: provider.modelId,
+        label: `${provider.providerName} · ${provider.modelId}`,
+      },
+    ],
+    selection: { providerId: provider.providerId, modelId: provider.modelId },
+  }),
+  copilotSetModel: async () => ({ ok: true, state: buildCopilotState() }),
+  copilotSetPermissionMode: async () => ({ ok: true, state: buildCopilotState() }),
+  copilotResolveApproval: async () => ({ ok: true, state: buildCopilotState() }),
+  agentConfigGet: async () => ({
+    ok: true,
+    config: {
+      providers: [
+        {
+          id: 'ollama',
+          name: 'Ollama',
+          preset: 'ollama',
+          api: 'openai-completions',
+          baseUrl: 'http://localhost:11434/v1',
+          models: [{ id: 'mock-model' }],
+          consentGranted: false,
+          active: true,
+          local: true,
+          hasSecret: false,
+          available: true,
+          reason: null,
+        },
+      ],
+      activeProviderId: 'ollama',
+      chatSelection: { providerId: 'ollama', modelId: 'mock-model' },
+      chat: {
+        personality: { presetId: 'assistant', instructions: null },
+        workingDir: null,
+        defaultWorkingDir: '/tmp/mock-ai-workspace',
+        agentsMdPresent: false,
+      },
+    },
+  }),
+  agentProviderSave: async () => ({ ok: true }),
+  agentProviderRemove: async () => ({ ok: true }),
+  agentProviderSetActive: async () => ({ ok: true }),
+  agentProviderSetSecret: async () => ({ ok: true }),
+  agentProviderTest: async () => ({ ok: true, reachable: true, status: 200, models: [] }),
+  agentChatConfigSet: async () => ({ ok: true }),
+  agentPickWorkspace: async () => ({ ok: true, path: null }),
   confirmRespond: async () => ({ ok: true }),
   onConfirmRequest: (callback) => {
     confirmListeners.add(callback);
@@ -754,8 +821,9 @@ const api = {
   agentTestDegrade: async () => {
     provider = {
       ...provider,
-      activeProvider: 'rule',
-      ollamaAvailable: false,
+      providerId: null,
+      providerName: null,
+      available: false,
       degraded: true,
       reason: 'Ollama 模型不可用',
       checkedAt: Date.now(),
@@ -767,8 +835,9 @@ const api = {
   agentCheckProvider: async () => {
     provider = {
       ...provider,
-      activeProvider: 'ollama',
-      ollamaAvailable: true,
+      providerId: 'ollama',
+      providerName: 'Ollama',
+      available: true,
       degraded: false,
       reason: null,
       checkedAt: Date.now(),

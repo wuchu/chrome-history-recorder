@@ -74,15 +74,26 @@ function getExtensionFromMimeType(mimeType) {
 function getMimeTypeFromExtension(ext) {
     return EXT_TO_MIME[ext.toLowerCase()] || 'application/octet-stream';
 }
-/**
- * Blob storage class
- */
 class BlobStorage {
     blobsPath;
     tmpPath;
-    constructor(workspacePath) {
-        this.blobsPath = path_1.default.join(workspacePath, 'blobs');
-        this.tmpPath = path_1.default.join(workspacePath, '.tmp');
+    constructor(workspacePath, options = {}) {
+        this.blobsPath = options.blobRoot ?? path_1.default.join(workspacePath, 'blobs');
+        this.tmpPath =
+            options.tempRoot ??
+                (options.blobRoot ? path_1.default.join(options.blobRoot, '.tmp') : path_1.default.join(workspacePath, '.tmp'));
+    }
+    assertRootAvailable() {
+        let stat;
+        try {
+            stat = fs_1.default.statSync(this.blobsPath);
+        }
+        catch {
+            throw new Error(`Media storage directory is unavailable: ${this.blobsPath}`);
+        }
+        if (!stat.isDirectory()) {
+            throw new Error(`Media storage path is not a directory: ${this.blobsPath}`);
+        }
     }
     /**
      * Get blob file path
@@ -95,6 +106,7 @@ class BlobStorage {
      * Temporary files live outside `blobs/` so they are never indexed.
      */
     createTempFilePath() {
+        this.assertRootAvailable();
         fs_1.default.mkdirSync(this.tmpPath, { recursive: true, mode: 0o755 });
         return path_1.default.join(this.tmpPath, `upload-${crypto_1.default.randomUUID()}.tmp`);
     }
@@ -103,6 +115,7 @@ class BlobStorage {
      * Returns `saved: false` when the destination blob already exists.
      */
     finalizeTempFile(tempPath, hash, mimeType) {
+        this.assertRootAvailable();
         const ext = getExtensionFromMimeType(mimeType);
         const filePath = this.getBlobPath(hash, ext);
         const size = fs_1.default.statSync(tempPath).size;
@@ -131,6 +144,7 @@ class BlobStorage {
      * Returns true if file was saved, false if duplicate
      */
     saveBlob(buffer, hash, mimeType) {
+        this.assertRootAvailable();
         const ext = getExtensionFromMimeType(mimeType);
         const filePath = this.getBlobPath(hash, ext);
         // Check if file already exists (duplicate)
@@ -184,7 +198,13 @@ class BlobStorage {
      * List all blobs
      */
     listBlobs() {
-        const files = fs_1.default.readdirSync(this.blobsPath);
+        let files;
+        try {
+            files = fs_1.default.readdirSync(this.blobsPath);
+        }
+        catch {
+            return [];
+        }
         const blobs = [];
         for (const file of files) {
             const filePath = path_1.default.join(this.blobsPath, file);

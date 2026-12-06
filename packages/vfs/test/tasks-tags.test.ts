@@ -257,6 +257,37 @@ describe('SQLiteDatabase tasks and tags', () => {
       expect(status.byType?.rename.skipped).toBe(1);
     });
 
+    it('marks pending and processing tasks skipped by type', () => {
+      insertFile('pending');
+      insertFile('processing');
+      insertFile('done');
+      insertFile('other');
+      db.enqueueTask({ taskType: 'classify', hash: 'pending' });
+      db.enqueueTask({ taskType: 'rename', hash: 'processing' });
+      db.updateTaskStatus({ taskType: 'rename', hash: 'processing', status: 'processing' });
+      db.enqueueTask({ taskType: 'classify', hash: 'done' });
+      db.updateTaskStatus({ taskType: 'classify', hash: 'done', status: 'completed' });
+      db.enqueueTask({ taskType: 'archive', hash: 'other' });
+
+      const count = db.markTasksSkippedByType({
+        taskTypes: ['classify', 'rename'],
+        error: 'legacy AI queue retired',
+      });
+
+      expect(count).toBe(2);
+      expect(db.getTasksByHash('pending')[0]).toMatchObject({
+        status: 'skipped',
+        error: 'legacy AI queue retired',
+      });
+      expect(db.getTasksByHash('processing')[0]).toMatchObject({
+        status: 'skipped',
+        error: 'legacy AI queue retired',
+      });
+      expect(db.getTasksByHash('done')[0].status).toBe('completed');
+      expect(db.getTasksByHash('other')[0].status).toBe('pending');
+      expect(db.claimTasks(10, ['classify', 'rename'])).toHaveLength(0);
+    });
+
     it('splits retry-failed into skipped and pending by eligibility', () => {
       insertFile('ico', { mime_type: 'image/x-icon' });
       insertFile('png');
