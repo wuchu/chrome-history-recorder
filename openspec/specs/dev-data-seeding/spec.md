@@ -67,7 +67,7 @@ The seeded development library SHALL provide representative states for UI and pi
 
 The system SHALL provide development commands with guarded behavior:
 
-- `dev:setup` creates the development subtree, marker, launcher, and a default development configuration, and ensures the dedicated extension browser profile directory exists.
+- `dev:setup` creates the development subtree, marker, launcher, and a default development configuration.
 - `dev:seed` generates fixtures and ingests them into the development workspace; optional `--ai` enqueues classification, and `--reset` recreates the workspace first.
 - `dev:doctor` prints the resolved profile, data home, workspace, launcher, ports, and any profile or migration inconsistencies, and exits non-zero on mismatch.
 - `dev:reset` deletes only the development subtree, with realpath, directory-name, and marker assertions; it SHALL refuse to delete the data home root, the user home, the filesystem root, or any production path.

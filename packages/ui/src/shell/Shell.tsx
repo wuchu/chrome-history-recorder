@@ -33,7 +33,6 @@ import {
 import { Dropdown } from 'antd';
 import type {
   BrowserTabState,
-  CaptureStateSnapshot,
   ConfirmRequestState,
   GlassState,
   LibraryToolbarState,
@@ -133,7 +132,6 @@ export function Shell() {
   const [permission, setPermission] = useState<PermissionRequestState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequestState | null>(null);
   const [dataProfile, setDataProfile] = useState<string | null>(null);
-  const [capture, setCapture] = useState<CaptureStateSnapshot | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsOpenRef = useRef(false);
 
@@ -239,7 +237,6 @@ export function Shell() {
     setFindCount(result.matches ? `${result.activeMatchOrdinal}/${result.matches}` : '0/0');
   });
   useDesktopEvent(api.onZoom, setZoom);
-  useDesktopEvent(api.onCaptureState, setCapture);
   useDesktopEvent(api.onWindowChrome, (state) => {
     if (state) setChrome(state);
   });
@@ -306,12 +303,6 @@ export function Shell() {
       .zoomGet()
       .then((result) => {
         if (active && result?.zoom) setZoom(result.zoom);
-      })
-      .catch(() => undefined);
-    api
-      .captureGetState()
-      .then((state) => {
-        if (active) setCapture(state);
       })
       .catch(() => undefined);
     return () => {
@@ -419,6 +410,17 @@ export function Shell() {
     [applySectionState]
   );
 
+  const openCaptureFromBadge = useCallback(async () => {
+    await activateSection('home');
+    try {
+      const result = await api.appSetPanelState('capture', true);
+      if (result?.panels) applyPanelState(result.panels);
+      else if (!result?.ok) showError(result?.error || '打开捕获面板失败');
+    } catch (err) {
+      showError(errorText(err));
+    }
+  }, [activateSection, applyPanelState, showError]);
+
   const changeLibraryView = useCallback(
     (view: LibraryToolbarState['view']) => {
       setLibraryToolbar((current) => (current ? { ...current, view } : current));
@@ -520,8 +522,8 @@ export function Shell() {
     void setChromePopover(open);
   }
 
-  const capturingActiveTab =
-    capture?.status === 'active' && capture.tabId !== null && capture.tabId === tabs.activeTabId;
+  const capturingActiveTab = tabs.tabs.some((tab) => tab.active && tab.capturing);
+  const capturingCount = tabs.tabs.filter((tab) => tab.capturing).length;
 
   const respond = useCallback(
     async (allowed: boolean) => {
@@ -964,6 +966,13 @@ export function Shell() {
                     )}
                     {tab.title || '新标签页'}
                   </span>
+                  {tab.capturing && (
+                    <span
+                      className="tab-capture-dot"
+                      title="正在捕获此标签"
+                      aria-label="正在捕获此标签"
+                    />
+                  )}
                   {tab.closable && (
                     <button
                       type="button"
@@ -1071,6 +1080,19 @@ export function Shell() {
                   {item.icon}
                 </span>
                 <span className="nav-label">{item.label}</span>
+                {item.id === 'home' && capturingCount > 0 && section.activeSection !== 'home' && (
+                  <span
+                    className="nav-capture-badge"
+                    title={`${capturingCount} 个标签正在捕获`}
+                    aria-label={`${capturingCount} 个标签正在捕获`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void openCaptureFromBadge();
+                    }}
+                  >
+                    {capturingCount}
+                  </span>
+                )}
               </button>
             );
           })}

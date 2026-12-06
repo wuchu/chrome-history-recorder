@@ -2,10 +2,10 @@
 
 Internal test artifact for the macOS desktop app. Not a public release.
 
-- **Version:** `0.1.3` (desktop package; the extension remains `0.5.0`)
+- **Version:** `0.1.4` (desktop package)
 - **Platform:** macOS arm64
-- **Artifacts:** `packages/desktop/release/Capture-Browser-0.1.3-arm64.dmg` and
-  `packages/desktop/release/Capture Browser-0.1.3-arm64-mac.zip`
+- **Artifacts:** `packages/desktop/release/Capture-Browser-0.1.4-arm64.dmg` and
+  `packages/desktop/release/Capture Browser-0.1.4-arm64-mac.zip`
 - **Signing:** unsigned and not notarized
 
 ## Install
@@ -54,10 +54,7 @@ manually.
 ## Known limitations
 
 - Unsigned build: Gatekeeper prompts on first launch; no notarization.
-- The default Electron icon is used when no 1024×1024 icon source is present in
-  `packages/desktop/build/`.
-- Version drift between desktop (`0.1.3`) and the Chrome extension (`0.5.0`) is
-  expected.
+- The packaged app uses the generated Capture Browser brand icon.
 - Public-release requirements (Developer ID signing, notarization, update feed)
   are tracked separately and are not part of this build.
 
@@ -74,4 +71,4 @@ isolated `BMR_HOME=/tmp/bmr-internal-smoke`):
 
 ## Rollback
 
-Reinstall the previous `0.1.2` build (its dmg/zip remain in `packages/desktop/release/`); the on-disk data layout is unchanged.
+Reinstall the previous `0.1.3` build (its dmg/zip remain in `packages/desktop/release/`); the on-disk data layout is unchanged.

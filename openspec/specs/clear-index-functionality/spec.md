@@ -54,7 +54,7 @@ The Extension Options page SHALL provide a UI button to trigger the clear index 
 The Extension runtime SHALL provide a way to invoke the clear index operation from the Options page.
 
 #### Scenario: Extension runtime clearIndex function
-- **WHEN** the Options page invokes `clearIndex()` via the extension runtime
+- **WHEN** the desktop settings surface invokes `clearIndex()` through the desktop bridge
 - **THEN** the system SHALL send the message to the background service worker
 - **AND** the background service worker SHALL invoke the VFS WebSocket client `clearIndex()` method
 - **AND** the result SHALL be returned to the Options page

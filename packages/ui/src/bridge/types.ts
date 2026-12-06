@@ -34,10 +34,6 @@ import type {
   BackendState,
   CaptureSessionSnapshot,
   CaptureStateSnapshot,
-  CaptureTargetDescriptor,
-  CaptureTargetList,
-  BridgeHostState,
-  ChromeTabInfo,
   ChatDock,
   ChatPermissionMode,
   ChatApprovalDecision,
@@ -130,10 +126,6 @@ export type {
   BackendState,
   CaptureSessionSnapshot,
   CaptureStateSnapshot,
-  CaptureTargetDescriptor,
-  CaptureTargetList,
-  BridgeHostState,
-  ChromeTabInfo,
   ChatDock,
   ChatPermissionMode,
   ChatApprovalDecision,
@@ -270,18 +262,13 @@ export interface DesktopApi {
   getState(): Promise<NavigationState>;
   openDevTools(): Promise<unknown>;
 
-  captureStart(target?: CaptureTargetDescriptor): Promise<IpcResult>;
-  captureStop(): Promise<IpcResult>;
-  captureSetVideoMode(mode: string): Promise<IpcResult>;
-  captureSetGapFill(enabled: boolean): Promise<IpcResult>;
-  captureGetState(): Promise<CaptureStateSnapshot | null>;
-  captureListTargets(): Promise<CaptureTargetList | null>;
-  captureScan(target?: CaptureTargetDescriptor): Promise<CaptureScanResult>;
-  captureSaveCandidates(
-    candidates: unknown[],
-    target?: CaptureTargetDescriptor
-  ): Promise<CaptureSaveResult>;
-  bridgeGetState(): Promise<BridgeHostState | null>;
+  captureStart(tabId?: string): Promise<IpcResult>;
+  captureStop(tabId?: string): Promise<IpcResult>;
+  captureSetVideoMode(mode: string, tabId?: string): Promise<IpcResult>;
+  captureSetGapFill(enabled: boolean, tabId?: string): Promise<IpcResult>;
+  captureGetState(tabId?: string): Promise<CaptureStateSnapshot | null>;
+  captureScan(tabId?: string): Promise<CaptureScanResult>;
+  captureSaveCandidates(candidates: unknown[], tabId?: string): Promise<CaptureSaveResult>;
 
   backendGetState(): Promise<BackendState | null>;
   backendGetInfo(): Promise<BackendInfo | null>;
@@ -390,7 +377,6 @@ export interface DesktopApi {
   onFocusAddressBar(callback: () => void): () => void;
   onCaptureState(callback: (state: CaptureStateSnapshot) => void): () => void;
   onBackendState(callback: (state: BackendState) => void): () => void;
-  onBridgeState(callback: (state: BridgeHostState) => void): () => void;
   onBackendEvent(callback: (event: BackendEvent) => void): () => void;
   onTabs(callback: (state: TabsState) => void): () => void;
   onPermissionRequest(callback: (request: PermissionRequestState) => void): () => void;

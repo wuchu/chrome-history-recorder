@@ -13,7 +13,6 @@ const api = window.desktop;
 
 const CATEGORY_ORDER: ToolCategoryId[] = [
   'browser',
-  'chrome',
   'media-library',
   'workspace',
   'capture',
@@ -22,7 +21,6 @@ const CATEGORY_ORDER: ToolCategoryId[] = [
 
 const CATEGORY_LABELS: Record<ToolCategoryId, string> = {
   browser: '浏览器与 CDP',
-  chrome: 'Chrome 桥',
   'media-library': '媒体库',
   workspace: 'AI 工作区',
   capture: '媒体捕获',
@@ -31,7 +29,6 @@ const CATEGORY_LABELS: Record<ToolCategoryId, string> = {
 
 const CATEGORY_HINTS: Record<ToolCategoryId, string> = {
   browser: '控制当前网页、执行 CDP 观察与标签页操作。',
-  chrome: '通过本机桥接读取 Chrome 标签页并捕获其中的媒体。',
   'media-library': '检索与整理已入库媒体的元数据。',
   workspace: '读取和写入 AI 聊天使用的工作目录。',
   capture: '扫描页面候选并保存媒体文件。',

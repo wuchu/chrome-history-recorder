@@ -394,7 +394,6 @@ describe('startup preparation', () => {
     expect(fs.existsSync(path.join(prepared, 'thumbnails'))).toBe(true);
     expect(readWorkspaceMarker(prepared)?.profile).toBe('development');
     expect(fs.existsSync(path.join(dataHome, 'development', 'archive'))).toBe(true);
-    expect(fs.existsSync(path.join(dataHome, 'development', 'extension-profile'))).toBe(true);
   });
 
   it('accepts a new workspace inside the development subtree', () => {

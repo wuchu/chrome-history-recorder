@@ -34,7 +34,7 @@ describe('desktop profile bootstrap', () => {
     expect(context.dataHomePath).toBe(home);
     expect(context.paths.userDataPath).toBe(path.join(home, 'development', 'user-data'));
     expect(context.paths.workspacePath).toBe(path.join(home, 'development', 'workspace'));
-    expect(context.ports).toEqual({ ws: 18775, http: 18776, bridge: 18778 });
+    expect(context.ports).toEqual({ ws: 18775, http: 18776 });
     expect(context.appName).toBe('Capture Browser (Development)');
   });
 
@@ -44,7 +44,7 @@ describe('desktop profile bootstrap', () => {
 
     expect(context.profile).toBe('production');
     expect(context.isDevelopment).toBe(false);
-    expect(context.ports).toEqual({ ws: 18765, http: 18766, bridge: 18768 });
+    expect(context.ports).toEqual({ ws: 18765, http: 18766 });
     expect(context.appName).toBe('Capture Browser');
   });
 
@@ -56,7 +56,7 @@ describe('desktop profile bootstrap', () => {
     });
 
     expect(context.profile).toBe('test');
-    expect(context.ports).toEqual({ ws: 0, http: 0, bridge: 0 });
+    expect(context.ports).toEqual({ ws: 0, http: 0 });
     expect(context.appName).toBe('Capture Browser (Test)');
   });
 

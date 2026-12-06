@@ -6,7 +6,7 @@
 ## Requirements
 ### Requirement: VFS Service provides file storage operations
 
-The VFS Service SHALL provide atomic file save, read, trash, restore, and permanent delete operations with content-addressable storage (hash-based blob files), consumable both in-process by the app and remotely by the extension.
+The VFS Service SHALL provide atomic file save, read, trash, restore, and permanent delete operations with content-addressable storage (hash-based blob files), consumable both in-process by the app and over the local transport.
 
 #### Scenario: Save new file
 - **WHEN** a caller invokes `saveFile` with buffer, mimeType, sourceUrl

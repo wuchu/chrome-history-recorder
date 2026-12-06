@@ -7,15 +7,15 @@ Provide user-editable AI prompt templates for classification and renaming, with 
 ## Requirements
 
 ### Requirement: Prompt template storage
-The system SHALL store AI prompt templates as part of extension configuration, with one template per prompt type (`classify`, `rename`).
+The system SHALL store AI prompt templates as part of app configuration, with one template per prompt type (`classify`, `rename`).
 
 #### Scenario: Templates are optional
-- **WHEN** extension configuration is loaded
+- **WHEN** app configuration is loaded
 - **THEN** the system SHALL treat an absent, empty, or whitespace-only template value as unset
 
 #### Scenario: Templates persist across restarts
 - **WHEN** the user saves a template
-- **THEN** the system SHALL persist it with the rest of extension configuration and apply it to future AI requests
+- **THEN** the system SHALL persist it with the rest of app configuration and apply it to future AI requests
 
 ### Requirement: Placeholder substitution
 The system SHALL substitute `{{placeholder}}` variables into prompt templates before sending them to the model.

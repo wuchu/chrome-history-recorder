@@ -2,31 +2,22 @@
 
 ## Purpose
 
-Defines the desktop console implemented entirely in the `ui` workspace package — its section composition, typed desktop bridge data access, live backend updates, theme modes, and media actions — without relying on the Chrome extension's Options bundle.
+Defines the desktop console implemented entirely in the `ui` workspace package — its section composition, typed desktop bridge data access, live backend updates, theme modes, and media actions.
 ## Requirements
 ### Requirement: Desktop-owned console source
 
-The desktop console SHALL be implemented entirely in the `ui` workspace package. The desktop host SHALL load only HTML and assets emitted by the `ui` build for console sections, and SHALL NOT load the Chrome extension's built Options bundle. The `ui` package SHALL NOT import code from the `extension` package, and the `extension` package SHALL NOT import code from the `ui` package.
+The desktop console SHALL be implemented entirely in the `ui` workspace package. The desktop host SHALL load only HTML and assets emitted by the `ui` build for console sections.
 
 #### Scenario: Console sources live in the UI package
 
 - **WHEN** developers inspect `packages/ui/src/`
 - **THEN** it SHALL contain the media library, tag governance, media storage settings, automation task, and settings sources used by desktop sections
-- **AND** no desktop section SHALL require `packages/extension/src/entrypoints/options` to build or render
 
 #### Scenario: Desktop loads only UI build output
 
 - **WHEN** the desktop main process creates a 媒体库, 标签, 自动任务, or 设置 section view
 - **THEN** it SHALL load an HTML document emitted by the `ui` package
 - **AND** it SHALL NOT register or navigate to an `options://` URL
-- **AND** it SHALL NOT read the extension `.wxt` build directory for UI
-
-#### Scenario: Package isolation
-
-- **WHEN** lint or a module graph check analyzes workspace imports
-- **THEN** `packages/ui` SHALL have no dependency on the `extension` package
-- **AND** `packages/extension` SHALL have no dependency on the `ui` package
-- **AND** neither package SHALL import the other's source files
 
 ### Requirement: Console section composition
 

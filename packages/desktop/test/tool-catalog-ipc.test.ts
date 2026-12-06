@@ -30,6 +30,14 @@ describe('sanitizeDisabledTools', () => {
     expect(sanitizeDisabledTools({ disabledTools: [] })).toEqual([]);
   });
 
+  it('drops retired Chrome bridge tool names', () => {
+    expect(
+      sanitizeDisabledTools({
+        disabledTools: ['chrome_capture_start', 'chrome_tabs_list', 'navigate'],
+      })
+    ).toEqual(['navigate']);
+  });
+
   it('rejects invalid payloads', () => {
     expect(sanitizeDisabledTools(null)).toBeNull();
     expect(sanitizeDisabledTools([])).toBeNull();
@@ -43,7 +51,7 @@ describe('createToolCatalogIpcHandlers', () => {
     const { handlers } = setup({ disabled: ['navigate'] });
     const result = handlers.list(event);
     expect(result.ok).toBe(true);
-    expect(result.catalog?.tools).toHaveLength(29);
+    expect(result.catalog?.tools).toHaveLength(23);
     expect(result.catalog?.tools.find((tool) => tool.name === 'navigate')?.enabled).toBe(false);
     expect(result.catalog?.tools.find((tool) => tool.name === 'write_file')?.access).toBe('write');
 
@@ -58,7 +66,7 @@ describe('createToolCatalogIpcHandlers', () => {
   it('persists sanitized updates and broadcasts', () => {
     const { handlers, broadcasts, getDisabled } = setup();
     const result = handlers.update(event, {
-      disabledTools: ['write_file', 'unknown', 'write_file'],
+      disabledTools: ['write_file', 'unknown', 'chrome_capture_start', 'write_file'],
     });
     expect(result.ok).toBe(true);
     expect(getDisabled()).toEqual(['write_file']);

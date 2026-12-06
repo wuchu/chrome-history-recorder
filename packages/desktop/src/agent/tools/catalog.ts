@@ -2,17 +2,10 @@ import type { PiToolManifest } from '../pi/protocol';
 import { DEFAULT_PI_TOOLS } from '../pi/tools';
 import { READ_ONLY_WORKSPACE_TOOL_MANIFESTS, WORKSPACE_TOOL_MANIFESTS } from '../workspace';
 import { BROWSER_TOOL_MANIFESTS } from './browser-tools';
-import { CHROME_TOOL_MANIFESTS } from './chrome-tools';
 import { MEDIA_TOOL_MANIFESTS } from './media-tools';
 import { TAB_TOOL_MANIFESTS } from './tab-tools';
 
-export type ToolCategoryId =
-  | 'browser'
-  | 'chrome'
-  | 'media-library'
-  | 'workspace'
-  | 'capture'
-  | 'runtime';
+export type ToolCategoryId = 'browser' | 'media-library' | 'workspace' | 'capture' | 'runtime';
 
 export interface ToolCatalogGroup {
   id: ToolCategoryId;
@@ -35,15 +28,6 @@ const BROWSER_NAMES = [
   'tabs_close',
 ];
 
-const CHROME_NAMES = [
-  'chrome_tabs_list',
-  'chrome_tab_activate',
-  'chrome_capture_start',
-  'chrome_capture_stop',
-  'chrome_scan_page',
-  'chrome_save_media',
-];
-
 const MEDIA_LIBRARY_NAMES = [
   'search_library',
   'rename_media',
@@ -64,17 +48,12 @@ const WRITE_TOOL_NAMES = new Set([
   'process_media',
   'write_file',
   'make_dir',
-  'chrome_capture_start',
-  'chrome_capture_stop',
-  'chrome_scan_page',
-  'chrome_save_media',
 ]);
 
 const manifestByName = new Map<string, PiToolManifest>();
 for (const manifest of [
   ...BROWSER_TOOL_MANIFESTS,
   ...TAB_TOOL_MANIFESTS,
-  ...CHROME_TOOL_MANIFESTS,
   ...MEDIA_TOOL_MANIFESTS,
   ...WORKSPACE_TOOL_MANIFESTS,
   ...DEFAULT_PI_TOOLS,
@@ -96,12 +75,6 @@ export const PRESET_TOOL_GROUPS: ToolCatalogGroup[] = [
     label: '浏览器与 CDP',
     description: '控制当前网页、执行 CDP 观察与标签页操作。',
     tools: pick(BROWSER_NAMES),
-  },
-  {
-    id: 'chrome',
-    label: 'Chrome 桥',
-    description: '通过本机桥接读取 Chrome 标签页并捕获其中的媒体。',
-    tools: pick(CHROME_NAMES),
   },
   {
     id: 'media-library',

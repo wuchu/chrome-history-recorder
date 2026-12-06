@@ -1,7 +1,7 @@
 export type VideoMode = 'off' | 're-download' | 'buffer-only';
 export type CaptureStatus = 'idle' | 'active' | 'stopped' | 'error';
 export type TrackKind = 'audio' | 'video' | 'av';
-export type CaptureTargetKind = 'local' | 'chrome';
+export type CaptureTargetKind = 'local';
 
 export interface CaptureConfig {
   videoMode: VideoMode;
@@ -67,6 +67,7 @@ export interface CaptureMediaItem {
 }
 
 export interface CaptureSessionSnapshot {
+  tabId: string;
   status: CaptureStatus;
   startedAt: string | null;
   stoppedAt: string | null;

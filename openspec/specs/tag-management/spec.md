@@ -5,7 +5,7 @@
 Provide an AI-owned tag vocabulary stored in VFS SQLite, with a curation interface in the Options page for renaming, merging, deleting, and pinning tags.
 ## Requirements
 ### Requirement: AI-owned tag vocabulary storage
-The system SHALL store content tags in the VFS SQLite tag vocabulary rather than in extension configuration.
+The system SHALL store content tags in the VFS SQLite tag vocabulary rather than in a separate configuration store.
 
 #### Scenario: Persist vocabulary entries
 - **WHEN** a tag is created or used

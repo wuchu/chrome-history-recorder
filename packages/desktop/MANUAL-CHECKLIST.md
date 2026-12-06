@@ -85,8 +85,8 @@ Signing/notarization require Developer ID credentials; verify
       (no `Google Chrome` brand), and shared/isolated partitions match.
 - [ ] Open a Cloudflare-protected target such as `https://sidhub.cc/`. A managed challenge
       is expected; the app must not rewrite the UA/client hints or claim to pass it.
-- [ ] The verification takeover prompt remains available; if the challenge cannot be
-      completed in the Electron browser, use the Chrome extension.
+- [ ] The verification takeover prompt remains available; the challenge must be
+      completed in the Electron browser or the run remains paused.
 - [ ] An ordinary site still navigates, renders, and captures normally.
 
 ### Capture

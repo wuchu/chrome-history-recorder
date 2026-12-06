@@ -2,11 +2,10 @@
   "name": "browser-media-recorder",
   "version": "0.4.0",
   "private": true,
-  "description": "Chrome extension for capturing images and videos using DevTools API",
+  "description": "Desktop browser for capturing and processing media from the pages you browse",
   "scripts": {
-    "dev": "pnpm dev:setup && pnpm build:app && cross-env BMR_PROFILE=development concurrently -n ui,ext,desktop -c blue,magenta,green \"pnpm --filter ui dev\" \"pnpm --filter extension dev\" \"pnpm --filter desktop dev:electron\"",
+    "dev": "pnpm dev:setup && pnpm build:app && cross-env BMR_PROFILE=development concurrently -n ui,desktop -c blue,green \"pnpm --filter ui dev\" \"pnpm --filter desktop dev:electron\"",
     "dev:debug": "cross-env CAPTURE_DEV_DEBUG=1 pnpm dev",
-    "dev:extension": "cross-env BMR_PROFILE=development pnpm --filter extension dev",
     "dev:vfs": "pnpm --filter vfs dev",
     "dev:app": "pnpm --filter app dev",
     "dev:ui": "pnpm --filter ui dev",
@@ -17,14 +16,12 @@
     "dev:desktop": "pnpm build:app && pnpm --filter desktop start",
     "dev:desktop:ui": "cross-env BMR_PROFILE=development concurrently \"pnpm --filter ui dev\" \"pnpm --filter desktop dev:electron\"",
     "dev:desktop:debug": "pnpm build:app && pnpm --filter desktop start:debug",
-    "build": "pnpm icons:generate && pnpm --filter vfs build && pnpm --filter ai build && pnpm --filter app build && pnpm --filter ui build && pnpm --filter desktop build && pnpm --filter extension build",
+    "build": "pnpm icons:generate && pnpm --filter vfs build && pnpm --filter ai build && pnpm --filter app build && pnpm --filter ui build && pnpm --filter desktop build",
     "build:vfs": "pnpm --filter vfs build",
     "build:ai": "pnpm --filter ai build",
     "build:app": "pnpm --filter vfs build && pnpm --filter ai build && pnpm --filter app build",
     "build:ui": "pnpm --filter ui build",
     "build:desktop": "pnpm --filter desktop build",
-    "build:extension": "pnpm --filter extension build",
-    "zip": "pnpm --filter extension zip",
     "icons:generate": "node scripts/generate-app-icons.mjs",
     "icons:check": "node scripts/check-app-icons.mjs",
     "lint": "eslint .",
@@ -55,11 +52,10 @@
     "vitest": "^3.0.0"
   },
   "keywords": [
-    "chrome-extension",
     "image-capture",
     "video-capture",
     "devtools",
-    "wxt"
+    "electron"
   ],
   "author": "",
   "license": "MIT"

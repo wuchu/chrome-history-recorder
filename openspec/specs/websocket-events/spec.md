@@ -56,7 +56,7 @@ app 事件总线必须 (SHALL) 在文件捕获时推送实时事件。
   ```
 
 ### Requirement: 分类状态事件
-app 事件总线必须 (SHALL) 聚合 AI 分类相关事件，并通过 vfs transport 推送给 extension。
+app 事件总线必须 (SHALL) 聚合 AI 分类相关事件，并通过 vfs transport 推送给已连接的客户端。
 
 #### Scenario: 推送分类开始事件
 - **WHEN** app 调度器开始处理一个 `classify` 任务

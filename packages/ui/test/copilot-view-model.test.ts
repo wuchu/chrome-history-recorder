@@ -58,6 +58,7 @@ function state(overrides: Partial<CopilotState> = {}): CopilotState {
       active: true,
       closable: false,
       owner: 'user',
+      capturing: false,
     },
     agentTargetTab: null,
     tabs: [],

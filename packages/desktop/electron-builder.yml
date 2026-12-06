@@ -11,8 +11,6 @@ files:
   - pi-worker/**/*
   - package.json
 extraResources:
-  - from: ../extension/.wxt/chrome-mv3
-    to: extension/.wxt/chrome-mv3
   - from: build/backend
     to: backend
     filter:

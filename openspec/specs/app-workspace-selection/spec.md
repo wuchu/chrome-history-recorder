@@ -73,7 +73,6 @@ The app SHALL persist a custom workspace path in a profile-scoped launcher confi
 #### Scenario: Configuration does not live in the workspace
 - **WHEN** the app persists the workspace path
 - **THEN** it SHALL NOT write the path to `workspace/config.json`
-- **AND** it SHALL NOT use extension `chrome.storage` as the source of truth for the path
 
 #### Scenario: Legacy launcher file is not read
 - **WHEN** the app starts in any profile and only the legacy platform launcher file exists
@@ -85,7 +84,7 @@ The app SHALL persist a custom workspace path in a profile-scoped launcher confi
 The app SHALL expose the workspace path state through the existing `getWorkspaceConfig` RPC with resolution and profile metadata.
 
 #### Scenario: Return current path and metadata
-- **WHEN** the extension calls `getWorkspaceConfig`
+- **WHEN** the desktop console calls `getWorkspaceConfig`
 - **THEN** the app SHALL return `path`, `defaultPath`, `source`, `profile`, and `dataHomePath`
 - **AND** `path` SHALL equal the workspace used by the running process
 
@@ -109,13 +108,13 @@ The app SHALL expose the workspace path state through the existing `getWorkspace
 The app SHALL expose a `setWorkspacePath` RPC that validates and persists a new workspace path without changing the running workspace.
 
 #### Scenario: Save a valid path
-- **WHEN** the extension calls `setWorkspacePath` with a path that passes validation
+- **WHEN** the desktop console calls `setWorkspacePath` with a path that passes validation
 - **THEN** the app SHALL atomically persist the path to the launcher configuration
 - **AND** it SHALL return `{ success: true, restartRequired: true, pendingPath }`
 - **AND** the running workspace SHALL remain unchanged
 
 #### Scenario: Reject an invalid path
-- **WHEN** the extension calls `setWorkspacePath` with a path that fails validation
+- **WHEN** the desktop console calls `setWorkspacePath` with a path that fails validation
 - **THEN** the app SHALL return a failure with a specific reason
 - **AND** it SHALL NOT modify the launcher configuration
 

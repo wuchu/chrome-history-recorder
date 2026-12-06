@@ -1,17 +1,12 @@
-# Chrome Media Recorder - Architecture Documentation
+# Capture Browser - Architecture Documentation
 
-本文档说明 Chrome Media Recorder 当前的技术架构、设计决策和主要数据流。
+本文档说明 Capture Browser 当前的技术架构、设计决策和主要数据流。
 
-## 两个产品面
+## 产品面
 
-仓库以一个主入口和一个桥接扩展组成，共用 `vfs` / `ai` / `app`：
+Capture Browser（Electron，macOS）是唯一入口：浏览器壳、捕获宿主、Agent、内置后端与全部 UI 都在一个应用内，共用 `vfs` / `ai` / `app`。
 
-| 入口                                   | 状态       | 说明                                                                                        |
-| -------------------------------------- | ---------- | ------------------------------------------------------------------------------------------- |
-| **Capture Browser（Electron，macOS）** | 当前主入口 | 浏览器壳、捕获宿主、Agent、内置后端与全部 UI；用户安装后无需手动启动服务                    |
-| **Chrome Extension**                   | 仅桥保留   | 一个 service worker + 只读 popup，通过 loopback WebSocket 把 Chrome 标签页 CDP 能力交给桌面 |
-
-### Capture Browser 桌面架构
+### 桌面架构
 
 ```
 ┌──────────────────── Electron BaseWindow ────────────────────┐
@@ -41,7 +36,7 @@
 
 关键决策：
 
-- **UI 独立成包**：所有桌面 UI HTML、React/TypeScript 组件与样式位于 `packages/ui`，由 Vite 多页构建到 `packages/desktop/renderer/ui/`；`packages/desktop` 只保留主进程与 preload。开发期 `pnpm dev` 同时启动 Vite dev server、Electron、扩展 dev 与 Chrome；`pnpm dev:desktop:ui` 只保留桌面侧。Electron 加载本地 Vite dev server 获得 Fast Refresh；打包运行只加载 `file://` 产物。
+- **UI 独立成包**：所有桌面 UI HTML、React/TypeScript 组件与样式位于 `packages/ui`，由 Vite 多页构建到 `packages/desktop/renderer/ui/`；`packages/desktop` 只保留主进程与 preload。开发期 `pnpm dev` 同时启动 Vite dev server 与 Electron；`pnpm dev:desktop:ui` 只保留桌面侧。Electron 加载本地 Vite dev server 获得 Fast Refresh；打包运行只加载 `file://` 产物。
 - **单窗口 + 全局导航**：左侧 rail 是唯一的应用级导航（首页/媒体库/标签/任务/设置）。`BrowserTabModel` 只管理 page tabs；媒体库/标签/任务/设置是 singleton section views，不再创建 BrowserWindow 或 tab-strip app tab；只挂载 active 的 `WebContentsView`。
 - **自定义标题栏**：macOS 窗口使用 `titleBarStyle: 'hiddenInset'` 保留原生交通灯；顶部 44px 全宽 title band 左侧预留 80px 交通灯区，Home 标签条、非 Home 分区标题和 Chat 开关都在 band 内。rail、Chat 列与内容区从 band 下沿开始，全屏时预留区收起。
 - **macOS 毛玻璃**：`window/glass.ts` 选择材质后端——macOS 26+ 使用 `window_order` 原生插件里的 `NSGlassEffectView` 分区玻璃（title band、Home 地址行、rail、dock 的 Chat 列；浮动 Chat 是整窗 16px 圆角区域）；插件缺失或系统较旧时退回 Electron `vibrancy: 'under-window'`。窗口透明、渲染器画布透明，玻璃区域位于 `contentView` 最底层且不参与命中测试。全屏、Reduce Transparency、`BMR_DISABLE_GLASS=1` 与非 macOS 平台退回不透明表面；主题切换通过 `nativeTheme.themeSource` + 原生 tint + CSS `--glass-*` 变量（含 `prefers-reduced-transparency` 兜底）同步。
@@ -54,7 +49,7 @@
 - **Agent 工具**：默认操作 active page tab，支持 tabId；section views 对 AI 不可见，用户标签关闭需确认；仅导航/观察/媒体，不含 click/type/JS。
 - **可观察/可接管**：AgentRunManager 持久化 run/step/event，ChatStore 持久化 thread/message/turn；Dock/Tray 反映进度；登录/验证码或用户输入触发等待接管。
 - **权限/对话框**：App 级全页提示使用 trusted chrome overlay（置于内容 view 之上）；系统文件选择/保存仍用原生对话框。
-- **媒体**：UI 通过 privileged `media://vfs/files/...` 读取文件/缩略图（Range/ETag/HEAD）；本地 HTTP 只服务内部与独立扩展兼容。
+- **媒体**：UI 通过 privileged `media://vfs/files/...` 读取文件/缩略图（Range/ETag/HEAD）；本地 HTTP 只服务内部与独立客户端。
 - **打包**：electron-builder 生成 arm64 dmg/zip；后端通过 `pnpm deploy` 放入 `Resources/backend`，Electron 以 utilityProcess 启动。
 - **更新**：打包版通过 `CAPTURE_BROWSER_UPDATE_URL` 指向的 generic feed 使用 electron-updater；开发态不联网。
 
@@ -64,10 +59,9 @@
 
 | 层         | 隔离手段                                                                                                                                    |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 磁盘       | `<home>/<profile>/{profile.json,launcher.json,user-data/,workspace/}`；development 额外拥有 `archive/` 与 `extension-profile/`              |
+| 磁盘       | `<home>/<profile>/{profile.json,launcher.json,user-data/,workspace/}`；development 额外拥有 `archive/`                                      |
 | 准入       | 工作区 `.workspace-profile.json` + realpath containment；development 必须位于 `<home>/development`，test 必须位于 `$TMPDIR`，违反即启动失败 |
 | 传输       | WS 连接必须带匹配的 `?profile=`（否则 `4403`，且不处理 RPC）；HTTP `POST /upload` 必须带匹配的 `X-BMR-Profile`（否则 `403`，不落临时文件）  |
-| 扩展       | 构建期 `__BMR_PROFILE__` 决定桥端口（production 18768，development/test 18778）；扩展不连接 app 后端，也不持久化工作区数据                  |
 | 桌面       | `app.setPath('userData', <home>/<profile>/user-data)`；per-profile 端口与 keychain service；单实例锁互不干扰                                |
 | 未打包限制 | production 需要 `BMR_PROFILE=production` + `BMR_ALLOW_REAL_DATA=1` 双重显式开启                                                             |
 
@@ -81,20 +75,15 @@
 | desktop development    | 18775 | 18776 |
 | test                   | 0     | 0     |
 
-**开发工具**：`pnpm dev` 是完整开发栈（development profile + app 构建 + UI HMR + Electron + 扩展 dev + Chrome），`pnpm dev:debug` 额外开启 main 9229 / renderer 9444；`pnpm dev:desktop:ui` 只启动桌面，`pnpm dev:extension` 只启动扩展且需要桌面桥已在运行。`pnpm dev:setup` 幂等准备 development 子树；`pnpm dev:seed` 通过真实 `VFSAPI.saveFile` 写入确定性媒体与代表性状态（重复执行不新增行/blob）；`pnpm dev:seed --ai` 只入队分类；`pnpm dev:seed --reset` 复用受保护的 reset；`pnpm dev:doctor` 校验布局/标记/launcher/端口；`pnpm dev:reset` 仅在 realpath、目录名、父目录、标记与嵌套工作区检查全部通过后删除 development。测试统一使用 `BMR_PROFILE=test` 与 `$TMPDIR` 下的一次性工作区。
+**开发工具**：`pnpm dev` 是完整开发栈（development profile + app 构建 + UI HMR + Electron），`pnpm dev:debug` 额外开启 main 9229 / renderer 9444；`pnpm dev:desktop:ui` 只启动桌面。`pnpm dev:setup` 幂等准备 development 子树；`pnpm dev:seed` 通过真实 `VFSAPI.saveFile` 写入确定性媒体与代表性状态（重复执行不新增行/blob）；`pnpm dev:seed --ai` 只入队分类；`pnpm dev:seed --reset` 复用受保护的 reset；`pnpm dev:doctor` 校验布局/标记/launcher/端口；`pnpm dev:reset` 仅在 realpath、目录名、父目录、标记与嵌套工作区检查全部通过后删除 development。测试统一使用 `BMR_PROFILE=test` 与 `$TMPDIR` 下的一次性工作区。
 
 ## 架构概览
 
-系统由桌面宿主、仅桥扩展、长驻 app 编排层、ai 域包与 vfs 存储/传输层组成。扩展只搬运浏览器数据，所有入库与业务逻辑在桌面进程内完成。
+系统由桌面宿主、长驻 app 编排层、ai 域包与 vfs 存储/传输层组成。所有捕获、入库与业务逻辑都在桌面进程内完成。
 
 ```
-┌──────────── Chrome（用户浏览器）────────────┐
-│ 扩展 service worker                         │
-│   └─ 单连接 loopback WebSocket（JSON + 二进制帧）│
-└──────────────────┬──────────────────────────┘
-                   ▼
 ┌──────────────── Capture Browser（Electron main）─────────────────┐
-│  ChromeBridgeHost · CaptureService · Agent · UI（packages/ui）    │
+│  CaptureManager · Agent · UI（packages/ui）                      │
 │                │ utilityProcess                                  │
 │                ▼                                                 │
 │  packages/app（bootstrap · 调度 · 配置真源 · 事件总线）           │
@@ -105,37 +94,25 @@
                     Ollama（http://localhost:11434）
 ```
 
-扩展不连接 app 后端；桥接命令只覆盖标签页、debugger 会话、CDP 与响应体读取。
-
 ## 组件职责
 
 ### 0. UI（`packages/ui`）
 
-- **职责**：桌面渲染层的唯一来源——信任壳、媒体库/标签/任务/设置分区页、捕获面板、Copilot 聊天、静态 start/error 页，以及 typed preload bridge。桌面控制台（含媒体库与 AI 设置）完全由 `ui` 实现，不加载扩展 Options 构建产物。
+- **职责**：桌面渲染层的唯一来源——信任壳、媒体库/标签/任务/设置分区页、捕获面板、Copilot 聊天、静态 start/error 页，以及 typed preload bridge。桌面控制台（含媒体库与 AI 设置）完全由 `ui` 实现。
 - **技术**：React 18、TypeScript、Ant Design、Vite 多页构建；信任页允许 antd 的 CSS-in-JS 内联样式，脚本仍限制为本地来源。
-- **边界**：不 import `electron`；preload 实现（`packages/desktop/src/preload.ts`）仍留在 desktop，所有分区页只消费 `window.desktop`。`ui` 与 `extension` 互不 import，各自维护控制台实现。
+- **边界**：不 import `electron`；preload 实现（`packages/desktop/src/preload.ts`）仍留在 desktop，所有分区页只消费 `window.desktop`。
 - **产物**：`packages/desktop/renderer/ui/pages/*.html` + `assets/*`，由 electron-builder 的 `renderer/**/*` 规则打进应用。
-- **开发**：`pnpm dev` 启动完整开发栈：Vite dev server（127.0.0.1:5173）、Electron（通过 `CAPTURE_UI_DEV_SERVER` 加载并启用 HMR）、扩展 dev 与 Chrome；主进程/preload 改动仍需重启。`pnpm dev:desktop:ui` 只启动桌面侧。
+- **开发**：`pnpm dev` 启动完整开发栈：Vite dev server（127.0.0.1:5173）、Electron（通过 `CAPTURE_UI_DEV_SERVER` 加载并启用 HMR）；主进程/preload 改动仍需重启。`pnpm dev:desktop:ui` 只启动桌面侧。
 
-### 1. Chrome Extension（仅桥）
+### 1. 桌面捕获宿主
 
-Extension 现在只有一个 MV3 service worker 和一个只读 popup，不包含捕获、存储、媒体库、任务或配置 UI。
+桌面 `CaptureManager` 为每个页面标签维护一个 `CaptureRunner`，runner 用 `CaptureTarget` 封装该标签的 `WebContentsView`：
 
-- **连接**：构建期 `__BMR_PROFILE__` 决定桥端口（production 18768，development/test 18778）；自动重连（500ms→10s 退避）、hello/welcome 握手、20s keepalive。
-- **命令**：固定集合 `tabs.list`、`tabs.activate`、`debugger.attach/detach`、`events.subscribe/unsubscribe`、`cdp.send`、`page.eval`、`body.open`；未知方法返回 `unknown-method`。
-- **事件**：只转发订阅会话的 `Network.responseReceived`、`Network.dataReceived`（仅字节数）、`Network.loadingFinished`、`Network.loadingFailed`；tab 关闭、DevTools 接管或断线时发送 `evt detach`。
-- **体传输**：`body.open` 通过 `[4B streamId][1B flags][payload]` 二进制帧回传，带 chunk/window ack 流控；扩展不落盘。
-- **权限**：`debugger`、`scripting`、`<all_urls>`；不连接 app 后端，不写工作区。
-- **只读 popup**：显示连接状态、profile、端口、活动会话数、Chrome 版本与最后错误。
-
-### 1.1 桌面捕获宿主
-
-桌面 `CaptureService` 用 `CaptureTarget` 统一本地 `WebContentsView` 与桥接 Chrome 标签页：
-
-- `DebuggerChannel`：本地包 `webContents.debugger`，远端包桥的 `debugger.*`/`cdp.send`/`events.subscribe`。
-- `PageFetcher`：本地用 `executeJavaScript`/`session.fetch`，远端用 `page.eval`、`body.open` 与 Range 请求。
-- 会话仍然全局单例；开始新会话会先结束旧会话。会话快照记录目标 kind、目标 id、label、页面 URL 与错误原因。
-- 桥断线、标签关闭、DevTools 冲突都会结束远端会话并记录原因；断线重连不会静默恢复旧会话。
+- `DebuggerChannel`：封装 `webContents.debugger`。
+- `PageFetcher`：使用 `executeJavaScript` / `session.fetch`。
+- 每个标签最多一个会话，不同标签可以并发捕获；切换标签不结束会话。
+- 会话快照携带所属 tab id，记录目标 id、label、页面 URL 与错误原因。
+- 目标关闭或 debugger 意外 detach 只结束该标签的会话。
 
 #### 视频捕获模式
 
@@ -146,15 +123,15 @@ re-download（默认）
 
 buffer-only
   responseReceived(video/*, 200/206)
-      → 转发事件只带 dataLength → 桌面区间账本
-      → loadingFinished 后桌面通过 body.open / Range 读取缺失区间
+      → dataReceived 字节计数 → 桌面区间账本
+      → loadingFinished 后桌面通过 streamResourceContent / Range 读取缺失区间
       → 区间并集覆盖 [0,total) → 桌面 muxer / CaptureSink 入库
       → 有洞时按 videoAssemblyFillGaps 对缺失区间发起带页面凭证的 Range 请求
       → 关闭补洞时丢弃并记录 video-skipped
 ```
 
 - 模式优先级：捕获面板显式选择 > `videoCaptureModeByHost` 最长后缀匹配 > 全局 `videoCaptureMode`。
-- 图片与视频体都通过桌面 `CaptureSink` 入库，扩展只负责传输；去重、大小限制、MIME 允许列表与 mux 规则与本地目标一致。
+- 图片与视频体都通过桌面 `CaptureSink` 入库；去重、大小限制、MIME 允许列表与 mux 规则统一。
 - 音视频分离资源由桌面 `TrackPairer` 配对并用 `FfmpegMuxer` 合并；mux 失败会保留单轨。
 
 ### 2. App（`packages/app`）
@@ -163,8 +140,8 @@ buffer-only
 
 - `bootstrap`: 构造 `VFSAPI`、`ai` 客户端、配置存储、调度器，启动 WS/HTTP transport
 - `Scheduler`: claim → handler → 写回、全局并发、退避、stale recovery、paused/running 意图
-- `ConfigStore`: 配置真源（`workspace/config.json`），保留旧扩展配置的一次性导入入口（历史兼容），推送镜像
-- `EventBus`: 聚合 vfs/scheduler/ai 事件，经 transport 推送给 extension；`queue:updated`、`*:scheduler`、`media-archive:status`、`tags:updated` 按 250ms 窗口合并为最新快照
+- `ConfigStore`: 配置真源（`workspace/config.json`），保留旧配置的一次性导入入口（历史兼容）
+- `EventBus`: 聚合 vfs/scheduler/ai 事件，经 transport 推送给已连接客户端；`queue:updated`、`*:scheduler`、`media-archive:status`、`tags:updated` 按 250ms 窗口合并为最新快照
 - 入库钩子: `POST /upload`（兼容 `saveFile`）成功后自动 enqueue `classify` + `rename`
 
 ### 3. AI（`packages/ai`）
@@ -181,7 +158,7 @@ buffer-only
 
 本地存储与传输库（由 `vfs-service` 演进而来）：
 
-- `VFSAPI`: 稳定的文件/任务/标签契约，供 app 进程内调用，也经 WS 暴露给 extension
+- `VFSAPI`: 稳定的文件/任务/标签契约，供 app 进程内调用，也经 WS 暴露给本地客户端
 - SQLite 元数据、content-addressable blob、ffmpeg/sharp 缩略图
 - WebSocket Server（RPC + 事件）与 HTTP Server（文件/缩略图/流式上传）
 - `setIngestHook` 让 app 在入库后执行自动 enqueue 与 `file:captured` 广播
@@ -317,20 +294,19 @@ POST http://localhost:11434/api/chat
 
 ### Decision 1: WebSocket + HTTP 双通道
 
-**选择**: VFS 后端仍以 WebSocket 提供 API 调用和实时事件、HTTP 提供文件和缩略图传输；Chrome 扩展不再使用这套 transport，而是通过独立的 loopback 桥与桌面 main 通信。
+**选择**: VFS 后端以 WebSocket 提供 API 调用和实时事件、HTTP 提供文件和缩略图传输；桌面 UI 与 app 同机，媒体文件通过 `media://` 读取。
 
 **理由**:
 
 - WebSocket 支持双向通信和事件推送，适合连接状态、队列状态和捕获事件。
 - HTTP 更适合大文件、缩略图、浏览器缓存和直接 URL 加载。
-- VFS Service 可以独立启动、调试和测试，不依赖 Chrome 生命周期。
-- 桌面 UI 与 app 同机，文件读取可走 `media://`；桥只承载 Chrome 专属能力，不复用后端协议。
+- VFS Service 可以独立启动、调试和测试，不依赖桌面应用生命周期。
+- 桌面 UI 与 app 同机，文件读取可走 `media://`。
 
 **替代方案**:
 
 - 单纯 WebSocket: 可以统一协议，但文件/缩略图传输无法利用浏览器原生缓存和 URL 加载。
 - 单纯 HTTP REST: 请求响应简单，但实时事件需要轮询或额外 SSE/WebSocket。
-- Chrome Native Messaging: 无端口绑定问题，但安装复杂、调试困难、连接状态不透明，且无法自然支持多客户端实时事件。
 
 ### Decision 2: SQLite Schema Design
 
@@ -366,8 +342,7 @@ POST http://localhost:11434/api/chat
     ├── launcher.json
     ├── user-data/
     ├── workspace/
-    ├── archive/
-    └── extension-profile/
+    └── archive/
 ```
 
 **launcher 配置**（每个 profile 独立，不能放 `workspace/config.json`）:
@@ -457,23 +432,15 @@ packages/app（长驻 Node 进程）:
 └── VFSAPI（packages/vfs）+ OllamaClient（packages/ai）
 
 Capture Browser（Electron main）:
-├── ChromeBridgeHost           # loopback WS、Origin 白名单、请求相关、体流
-├── CaptureService             # 本地/Chrome 目标的单会话捕获、mux、入库
+├── CaptureManager             # 每标签一个 runner：捕获、mux、入库
 ├── Agent（Pi utilityProcess） # 工具网关、审批、run/step 持久化
 └── UI（packages/ui）          # 媒体库/标签/任务/设置/捕获面板/Copilot
-
-Chrome Extension（仅桥）:
-├── BridgeClient               # 单连接、握手、重连、固定命令分发
-├── CDP 事件转发               # 仅订阅的元数据事件
-├── 二进制体流                 # body.open + ack 窗口
-└── 只读 popup                 # 连接状态
 ```
 
 **理由**:
 
-- 调度器、Ollama 客户端和配置在长驻进程内运行，不受 MV3 service worker 空闲挂起影响。
-- 捕获、mux、去重和入库全部在桌面进程内完成，扩展不再重复实现捕获管线。
-- extension 只保留浏览器专属能力与薄传输，bundle 与冷启动时间显著下降。
+- 调度器、Ollama 客户端和配置在长驻进程内运行，不受渲染层生命周期影响。
+- 捕获、mux、去重和入库全部在桌面进程内完成，只有一个工作区写入者。
 - 配置以 app 为真源，桌面在启动与后端就绪时同步捕获设置。
 
 ### Decision 6: 媒体归档采用"本地工作区 + 单向复制"
@@ -513,17 +480,17 @@ blobs/<hash>.<ext>  ──copy──▶  .<hash>.<ext>.part ──rename──�
 ### 捕获流程
 
 ```
-1. 用户在捕获面板选择目标（桌面页面或已连接的 Chrome 标签页）并点击「开始捕获」
+1. 用户在捕获面板点击「开始捕获」（作用于当前标签）
    ↓
-2. CaptureService 结束已有会话，创建带有目标身份的 CaptureSessionStore 会话
+2. CaptureManager 为该标签创建独立 runner 与 CaptureSessionStore 会话
    ↓
-3. CaptureTarget.attach()：本地 attach webContents，Chrome 目标经桥 attach debugger 会话
+3. CaptureTarget.attach()：attach 该标签 webContents 的 debugger 会话
    ↓
 4. 发送 Network.enable，订阅响应与字节计数事件
    ↓
 5. Network.responseReceived 过滤 MIME type / 大小 / 视频模式
    ↓
-6. Network.loadingFinished 后读取图片响应体（本地 getResponseBody，Chrome 走桥体流）
+6. Network.loadingFinished 后读取图片响应体
    ↓
 7. 视频：re-download 读取完整 URL；buffer-only 校验区间覆盖并补齐缺口
    ↓
@@ -536,7 +503,7 @@ blobs/<hash>.<ext>  ──copy──▶  .<hash>.<ext>.part ──rename──�
 11. 会话记录 saved/duplicate/skipped/failed/video/error 事件；捕获面板实时展示
 ```
 
-会话快照由桌面 `CaptureSessionStore` 持久化，用于捕获面板关闭或渲染层重载后的恢复。会话只属于当前目标并跨页面导航保留；切目标或应用重启后清除。
+每个标签的会话快照由该标签的 `CaptureSessionStore` 保留，用于面板切换或渲染层重载后的恢复。会话跨页面导航保留；关闭标签或应用重启后清除。捕获面板是全局唯一 dock，内容跟随当前标签实时切换。
 
 ### 一次性捕获流程
 
@@ -614,15 +581,14 @@ blobs/<hash>.<ext>  ──copy──▶  .<hash>.<ext>.part ──rename──�
 
 ## 风险和缓解
 
-### Risk 1: 本地后端或桥未就绪
+### Risk 1: 本地后端未就绪
 
-**风险**: 桌面应用的后端 utilityProcess 未启动或崩溃时无法保存文件；Chrome 桥未连接时无法捕获外部标签页。
+**风险**: 桌面应用的后端 utilityProcess 未启动或崩溃时无法保存文件。
 
 **缓解**:
 
-- 桌面设置与捕获面板显示后端和桥的连接状态。
-- 桥客户端自动重连（500ms→10s 退避），桌面桥在断开后拒绝远程捕获并记录原因。
-- README 明确开发顺序：先起 app 后端，再加载桥扩展。
+- 桌面设置与捕获面板显示后端连接状态。
+- README 说明启动顺序。
 - 后端可独立运行和调试，启动失败更容易观察。
 
 ### Risk 2: 端口冲突或本地防火墙限制
@@ -695,7 +661,6 @@ const PROMPTS = {
 ## 相关文档
 
 - [README.md](README.md) - 项目概述和快速开始
-- [Extension README](packages/extension/README.md) - Chrome 扩展说明
 - `packages/ui/` — 桌面 UI 包（React + TS + antd，Vite 多页构建）
 - `packages/vfs/` — 存储与传输库（VFSAPI、WS/HTTP）
 - `packages/ai/` — Ollama 集成

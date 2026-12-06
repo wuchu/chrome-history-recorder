@@ -234,7 +234,7 @@ export async function downloadMedia(
 }
 
 /**
- * Compatibility shim for ported components that still speak the extension's
+ * Compatibility shim for ported components that still use the legacy
  * `{ type, ...params }` message shape. Prefer the typed functions above in new
  * code.
  */
@@ -264,4 +264,4 @@ export async function sendMessage<T = unknown>(message: Record<string, unknown>)
   }
 }
 
-/** Compatibility alias for callers ported from the extension runtime. */
+/** Compatibility alias for callers using the legacy runtime shape. */

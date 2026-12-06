@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Rasterizes the brand master SVG into every icon surface:
+ * Rasterizes the brand master SVG into the desktop application icon:
  * - packages/desktop/build/icon.png (1024, electron-builder app icon)
- * - packages/extension/public/icon/<size>.png (Chrome extension icon set)
  *
  * The master SVG is the single source of truth; never hand-edit the PNGs.
  */
@@ -13,8 +12,6 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const masterSvg = path.join(repoRoot, 'packages/desktop/build/icon.svg');
 const desktopPng = path.join(repoRoot, 'packages/desktop/build/icon.png');
-const extensionIconDir = path.join(repoRoot, 'packages/extension/public/icon');
-const extensionSizes = [16, 32, 48, 96, 128];
 
 async function loadSharp() {
   try {
@@ -44,9 +41,6 @@ async function main() {
   const sharp = await loadSharp();
 
   await render(sharp, svg, 1024, desktopPng);
-  for (const size of extensionSizes) {
-    await render(sharp, svg, size, path.join(extensionIconDir, `${size}.png`));
-  }
 
   console.log('[icons] done.');
 }

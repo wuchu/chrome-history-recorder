@@ -49,7 +49,6 @@ export function runDevSetup(options: DevPathsOptions = {}): DevSetupResult {
     paths.launcherPath,
     paths.manifestPath,
     paths.archivePath,
-    paths.extensionProfilePath,
     path.join(paths.workspacePath, 'config.json'),
     path.join(paths.workspacePath, '.config-authoritative'),
     path.join(paths.workspacePath, 'media-archive-state.json'),
@@ -74,10 +73,8 @@ export function runDevSetup(options: DevPathsOptions = {}): DevSetupResult {
 
   const created: string[] = [];
   if (!paths.archivePath) throw new Error('Development profile has no archive path');
-  if (!paths.extensionProfilePath) throw new Error('Development profile has no extension profile');
 
   fs.mkdirSync(paths.archivePath, { recursive: true, mode: 0o700 });
-  fs.mkdirSync(paths.extensionProfilePath, { recursive: true, mode: 0o700 });
 
   writeJsonIfMissing(
     paths.launcherPath,

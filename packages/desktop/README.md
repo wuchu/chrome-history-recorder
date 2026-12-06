@@ -86,8 +86,7 @@ The app does not spoof a Chrome version or patch `navigator`.
 
 Some sites (for example Cloudflare-protected media sites) still present a managed
 verification challenge to Electron. The app does not attempt to bypass it; the existing
-sign-in/verification takeover pauses the run for the user. If a challenge cannot be
-completed in this browser, use the Chrome extension or a real Chrome window. Run
+sign-in/verification takeover pauses the run for the user. Run
 `pnpm --filter desktop check:identity` to verify the native identity.
 
 ## Backend
@@ -114,9 +113,7 @@ true` and `nodeIntegration: false`.
   `onBackendEvent`, `captureGetState`, `download`) and persists local
   preferences in `localStorage`.
 - The desktop host no longer registers an `options://` scheme or installs a
-  `chrome.*` shim, and it does not load the extension build output for UI.
-- The Chrome extension keeps its own Options implementation; `ui` and
-  `extension` do not import each other.
+  `chrome.*` shim.
 
 Native ABI check:
 
@@ -271,7 +268,7 @@ returns a 1280×996 screenshot.
   It returns candidate IDs, URLs, dimensions, and up to four thumbnail images so
   the model can make vision-based decisions.
 - `save_candidates` accepts only IDs from the latest `list_candidates` call. It
-  saves through `CaptureService.saveSelected` (VFS `VfsCaptureSink` or the file
+  saves through `CaptureManager.saveSelected` (VFS `VfsCaptureSink` or the file
   fallback), returns hashes/paths, and updates the run's saved/skipped/failed
   counters.
 - `search_library` calls VFS `listFiles` with text, MIME type, tag, source domain,
@@ -608,10 +605,9 @@ See `CAPTURE-CHECKLIST.md` for the verified local and real-Douyin scenarios.
 - `electron-builder.yml` packages arm64 dmg/zip; `scripts/prepare-package.mjs`
   deploys the backend under `Resources/backend` (shims for `vfs`/`ai`).
 - App icon: `build/icon.svg` is the single source of truth. `pnpm icons:generate`
-  rasterizes it to `build/icon.png` (electron-builder derives the `.icns`) and to
-  `packages/extension/public/icon/{16,32,48,96,128}.png`. The root `build` script
-  regenerates icons first; `pnpm icons:check` validates dimensions and the built
-  extension manifest.
+  rasterizes it to `build/icon.png` (electron-builder derives the `.icns`). The
+  root `build` script regenerates icons first; `pnpm icons:check` validates
+  dimensions.
 - `pnpm --filter desktop dist:mac` builds unsigned; signing uses the standard
   `CSC_*` identity, and `dist:mac:notarize` uses electron-builder's notarization
   with `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`.
@@ -712,5 +708,5 @@ The fixed Agent tab has been removed. The right sidebar is now a global chat:
       crash recovery, session restore, and overlays
 - [x] P9.1–P9.8 media protocol, HTTP restriction, packaging, updates, login/tray,
       and Ollama guided setup
-- [x] P10 architecture/README/desktop docs, coverage, manual checklist, extension
-      retirement criteria, full checks, packaged smoke, and OpenSpec archive
+- [x] P10 architecture/README/desktop docs, coverage, manual checklist,
+      full checks, packaged smoke, and OpenSpec archive

@@ -6,7 +6,7 @@
  * `WebContents`; Chrome targets wrap bridge requests.
  */
 
-export type CaptureTargetKind = 'local' | 'chrome';
+export type CaptureTargetKind = 'local';
 
 export interface FetchResponseLike {
   ok: boolean;

@@ -117,7 +117,7 @@ The 媒体库 section SHALL render the UI-owned masonry media library surface wi
 - **WHEN** the media library section opens and the backend is unavailable
 - **THEN** the section SHALL show an in-app disconnected state with a retry action
 - **AND** it SHALL NOT spawn a second BrowserWindow
-- **AND** it SHALL NOT fall back to an extension-built Options bundle
+- **AND** it SHALL NOT fall back to a legacy Options bundle
 
 ### Requirement: Section restoration
 

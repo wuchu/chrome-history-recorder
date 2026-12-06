@@ -31,6 +31,7 @@ function emptyCounters(): CaptureCounters {
 }
 
 export class CaptureSessionStore {
+  private readonly tabId: string;
   private status: CaptureStatus = 'idle';
   private startedAt: string | null = null;
   private stoppedAt: string | null = null;
@@ -48,7 +49,8 @@ export class CaptureSessionStore {
   private savedHashes = new Set<string>();
   private readonly onChange?: (snapshot: CaptureSessionSnapshot) => void;
 
-  constructor(onChange?: (snapshot: CaptureSessionSnapshot) => void) {
+  constructor(tabId: string, onChange?: (snapshot: CaptureSessionSnapshot) => void) {
+    this.tabId = tabId;
     this.onChange = onChange;
   }
 
@@ -84,6 +86,7 @@ export class CaptureSessionStore {
     this.savedHashes = new Set();
     this.record({
       kind: 'session-started',
+      tabId: this.tabId,
       pageUrl: input.pageUrl,
       view: input.view,
       target: input.target,
@@ -113,6 +116,7 @@ export class CaptureSessionStore {
 
   snapshot(): CaptureSessionSnapshot {
     return {
+      tabId: this.tabId,
       status: this.status,
       startedAt: this.startedAt,
       stoppedAt: this.stoppedAt,

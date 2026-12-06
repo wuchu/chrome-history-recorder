@@ -4,7 +4,7 @@ import { CaptureSessionStore } from '../src/capture/session-store';
 describe('CaptureSessionStore', () => {
   it('starts, records saves, and stops', () => {
     const snapshots: unknown[] = [];
-    const store = new CaptureSessionStore((snapshot) => snapshots.push(snapshot));
+    const store = new CaptureSessionStore('tab-a', (snapshot) => snapshots.push(snapshot));
 
     store.start({ pageUrl: 'https://example.com/', view: 'page' });
     store.setVideoMode('buffer-only');
@@ -41,32 +41,32 @@ describe('CaptureSessionStore', () => {
   });
 
   it('records target identity and the error reason for failed sessions', () => {
-    const store = new CaptureSessionStore();
+    const store = new CaptureSessionStore('tab-a');
     store.start({
       pageUrl: 'https://example.com/watch',
       view: 'page',
-      target: 'chrome',
-      targetId: 'c3:t7',
-      targetLabel: 'Chrome · Example',
+      target: 'local',
+      targetId: 'view-7',
+      targetLabel: 'Example',
     });
     const active = store.snapshot();
     expect(active).toMatchObject({
       status: 'active',
-      target: 'chrome',
-      targetId: 'c3:t7',
-      targetLabel: 'Chrome · Example',
+      target: 'local',
+      targetId: 'view-7',
+      targetLabel: 'Example',
       errorReason: null,
     });
 
-    store.stop('bridge-disconnected', 'error');
+    store.stop('view-closed', 'error');
     const failed = store.snapshot();
     expect(failed.status).toBe('error');
-    expect(failed.errorReason).toBe('bridge-disconnected');
+    expect(failed.errorReason).toBe('view-closed');
     expect(failed.events.some((event) => event.kind === 'session-error')).toBe(true);
   });
 
   it('does not count unpaired tracks as complete videos', () => {
-    const store = new CaptureSessionStore();
+    const store = new CaptureSessionStore('tab-a');
     store.start({ pageUrl: 'https://example.com/', view: 'page' });
     store.record({
       kind: 'video-saved',
@@ -83,7 +83,7 @@ describe('CaptureSessionStore', () => {
   });
 
   it('redacts signed source URLs in the event feed and recent items', () => {
-    const store = new CaptureSessionStore();
+    const store = new CaptureSessionStore('tab-a');
     store.start({ pageUrl: 'https://example.com/', view: 'page' });
     store.record({
       kind: 'image-saved',

@@ -5,7 +5,6 @@ import type {
   PageScanResult,
   VideoMode,
 } from '../capture/types';
-import type { BridgeHostState, ChromeTabInfo } from '../chrome-bridge/host';
 import type { AgentProfile } from '../session/profiles';
 import type { AgentRun, AgentRunEvent, AgentRunEventRecord, AgentStep } from '../agent/types';
 import type { ChatDock, SectionId } from '../window/layout';
@@ -16,26 +15,10 @@ import type { WorkspaceSkillDiagnostic, WorkspaceSkillSource } from '../agent/sk
 
 export type { CaptureSessionSnapshot, MediaCandidate, PageScanResult, VideoMode };
 export type { CaptureTargetKind };
-export type { BridgeHostState, ChromeTabInfo };
 
-export interface CaptureStateSnapshot extends CaptureSessionSnapshot {
-  tabId: string | null;
-}
+export type CaptureStateSnapshot = CaptureSessionSnapshot;
 
-export type CaptureTargetDescriptor = { kind: 'local' } | { kind: 'chrome'; tabId: number };
-
-export interface CaptureTargetList {
-  local: { tabId: string; title: string; url: string } | null;
-  chrome: {
-    state: BridgeHostState;
-    tabs: ChromeTabInfo[];
-  };
-}
 export type { ToolCategoryId };
-
-export interface CaptureStateSnapshot extends CaptureSessionSnapshot {
-  tabId: string | null;
-}
 export type { SectionId };
 export type { ChatDock };
 export type { AgentProfile };
@@ -83,8 +66,6 @@ export const IPC = {
   captureGetState: 'desktop:capture-get-state',
   captureScan: 'desktop:capture-scan',
   captureSaveCandidates: 'desktop:capture-save-candidates',
-  captureListTargets: 'desktop:capture-list-targets',
-  bridgeGetState: 'desktop:bridge-get-state',
   backendGetState: 'desktop:backend-get-state',
   backendGetInfo: 'desktop:backend-get-info',
   backendRequest: 'desktop:backend-request',
@@ -178,7 +159,6 @@ export const EVENTS = {
   state: 'desktop:state',
   focusAddressBar: 'desktop:focus-address-bar',
   captureState: 'desktop:capture-state',
-  bridgeState: 'desktop:bridge-state',
   backendState: 'desktop:backend-state',
   backendEvent: 'desktop:backend-event',
   agentEvent: 'desktop:agent-event',
@@ -236,6 +216,7 @@ export interface BrowserTabState {
   active: boolean;
   closable: boolean;
   owner: 'user' | 'agent';
+  capturing: boolean;
 }
 
 export interface TabsState {

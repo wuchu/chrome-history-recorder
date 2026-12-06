@@ -295,7 +295,7 @@ describe('assembly HTTP endpoints', () => {
     expect(payload.missingBytes).toBe(99);
   });
 
-  it('does not grant CORS to web origins but echoes extension origins', async () => {
+  it('does not grant CORS to web or browser-extension origins', async () => {
     const web = await fetch(`${baseUrl}/assemblies`, {
       method: 'OPTIONS',
       headers: { Origin: 'https://evil.example' },
@@ -306,6 +306,6 @@ describe('assembly HTTP endpoints', () => {
       method: 'OPTIONS',
       headers: { Origin: 'chrome-extension://abcdef' },
     });
-    expect(extension.headers.get('access-control-allow-origin')).toBe('chrome-extension://abcdef');
+    expect(extension.headers.get('access-control-allow-origin')).toBeNull();
   });
 });

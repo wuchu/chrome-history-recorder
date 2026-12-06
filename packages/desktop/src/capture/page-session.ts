@@ -15,7 +15,6 @@ import type { CaptureConfig, CaptureEventInput, CompletedTrack, TrackKind } from
 
 const COMPLETION_IDLE_MS = 1500;
 const MAX_GAP_COUNT = 20;
-const REMOTE_COVERAGE_SLACK_BYTES = 64 * 1024;
 
 export interface PageSessionCallbacks {
   onEvent: (event: CaptureEventInput) => void;
@@ -357,13 +356,6 @@ export class PageSession {
     };
     this.streams.set(record.requestId, stream);
 
-    if (this.target.kind === 'chrome') {
-      // Metadata-only bridge events cannot stream payloads; coverage is tracked
-      // from dataReceived lengths and the body is fetched once on finish.
-      stream.ready = true;
-      return;
-    }
-
     stream.command = this.target.channel
       .sendCommand('Network.streamResourceContent', { requestId: record.requestId })
       .then((result) => {
@@ -388,12 +380,6 @@ export class PageSession {
   private onDataReceived(params: any): void {
     const stream = this.streams.get(String(params.requestId));
     if (!stream) return;
-
-    if (this.target.kind === 'chrome') {
-      const dataLength = Number(params.dataLength ?? 0);
-      if (Number.isFinite(dataLength) && dataLength > 0) stream.received += dataLength;
-      return;
-    }
 
     const data = params.data;
     if (typeof data !== 'string' || data.length === 0) return;
@@ -499,11 +485,6 @@ export class PageSession {
   }
 
   private async finishStream(record: RequestRecord): Promise<void> {
-    if (this.target.kind === 'chrome') {
-      await this.finishRemoteStream(record);
-      return;
-    }
-
     const stream = this.streams.get(record.requestId);
     const ledger = this.ledgers.get(record.url);
     if (!ledger) return;
@@ -539,97 +520,6 @@ export class PageSession {
       ledger.setTotal(record.total);
     }
     this.scheduleCompletionCheck(record.url);
-  }
-
-  /**
-   * Remote buffer-only path: bridge events carry no payload, so the body is
-   * re-fetched through the bridge once the response finishes. Coverage from
-   * dataReceived gates the fetch unless gap fill is enabled.
-   */
-  private async finishRemoteStream(record: RequestRecord): Promise<void> {
-    const stream = this.streams.get(record.requestId);
-    this.streams.delete(record.requestId);
-
-    const length = stream?.length ?? record.total ?? record.contentLength;
-    const observed = stream?.received ?? 0;
-    if (!this.config.gapFill && length > 0 && observed + REMOTE_COVERAGE_SLACK_BYTES < length) {
-      this.emit({
-        kind: 'video-skipped',
-        url: record.url,
-        reason: 'incomplete-coverage',
-        coverage: length > 0 ? observed / length : 0,
-        total: length,
-        gapFill: false,
-      });
-      this.emit({
-        kind: 'video-incomplete',
-        url: record.url,
-        coverage: length > 0 ? observed / length : 0,
-      });
-      this.finishedUrls.add(record.url);
-      return;
-    }
-
-    let bytes: Buffer;
-    try {
-      bytes = await this.target.fetcher.fetchBytes(record.url, {
-        headers: refererHeaders(record.pageUrl),
-        maxBytes: this.config.maxVideoBytes,
-      });
-    } catch (error) {
-      this.emit({
-        kind: 'video-skipped',
-        url: record.url,
-        reason: 'redownload-error',
-        error: String(error),
-        trackKind: record.trackKind,
-      });
-      this.finishedUrls.add(record.url);
-      return;
-    }
-
-    if (bytes.length < this.config.minVideoBytes) {
-      this.emit({
-        kind: 'video-skipped',
-        url: record.url,
-        reason: 'video-too-small',
-        size: bytes.length,
-        trackKind: record.trackKind,
-      });
-      this.finishedUrls.add(record.url);
-      return;
-    }
-    if (bytes.length > this.config.maxVideoBytes) {
-      this.emit({
-        kind: 'video-skipped',
-        url: record.url,
-        reason: 'video-too-large',
-        size: bytes.length,
-        trackKind: record.trackKind,
-      });
-      this.finishedUrls.add(record.url);
-      return;
-    }
-
-    const meta = this.videoMeta.get(record.url);
-    this.finishedUrls.add(record.url);
-    this.ledgers.delete(record.url);
-    this.emit({
-      kind: 'video-assembled',
-      url: record.url,
-      size: bytes.length,
-      trackKind: record.trackKind,
-      via: 'buffer-only',
-    });
-    this.callbacks.onTrack({
-      bytes,
-      mimeType: record.mimeType,
-      sourceUrl: record.url,
-      pageUrl: record.pageUrl,
-      trackKind: record.trackKind,
-      startedAt: meta?.startedAt ?? record.startedAt,
-      via: 'buffer-only',
-    });
   }
 
   private scheduleCompletionCheck(url: string): void {

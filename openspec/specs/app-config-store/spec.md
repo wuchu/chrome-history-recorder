@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Own runtime configuration in the app process and expose it to the extension through RPC and mirrored capture settings.
+Own runtime configuration in the app process and expose it to the desktop console through RPC.
 ## Requirements
 ### Requirement: App owns configuration
 
@@ -16,42 +16,17 @@ The app SHALL be the source of truth for runtime configuration, persisted in the
 - **WHEN** the app starts
 - **THEN** the app SHALL load persisted configuration or fall back to defaults when none exists
 
-### Requirement: One-time migration from chrome.storage
+### Requirement: Settings read and write through the app
 
-The app SHALL accept a one-time configuration hand-off from the extension's `chrome.storage.local`.
-
-#### Scenario: Successful migration
-- **WHEN** the extension presents a stored `vfsConfig`
-- **THEN** the app SHALL persist the migrated values and stop relying on `chrome.storage.local`
-
-#### Scenario: Migration failure
-- **WHEN** the migration request is malformed or fails
-- **THEN** the app SHALL keep its existing or default configuration
-- **AND** the failure SHALL be reported to the extension
-
-### Requirement: Extension config mirror
-
-The app SHALL push capture-relevant configuration to the extension and refresh it on connect and on change.
-
-#### Scenario: Mirror on connect
-- **WHEN** the extension connects
-- **THEN** the app SHALL send the current capture settings so the extension can capture without a separate source of truth
-
-#### Scenario: Mirror on change
-- **WHEN** capture settings change in the app
-- **THEN** the app SHALL push the updated settings to the connected extension
-
-### Requirement: Options reads and writes through the app
-
-The options page SHALL read and write configuration through app RPC rather than `chrome.storage.local`.
+The desktop settings surface SHALL read and write configuration through app RPC.
 
 #### Scenario: Read configuration
-- **WHEN** the options page loads
+- **WHEN** the settings surface loads
 - **THEN** it SHALL request the current configuration from the app
 
 #### Scenario: Write configuration
 - **WHEN** the user changes a setting
-- **THEN** the options page SHALL persist the change through app RPC and display a failure if the app rejects it
+- **THEN** the settings surface SHALL persist the change through app RPC and display a failure if the app rejects it
 
 ### Requirement: Ollama chat concurrency configuration
 
@@ -92,10 +67,9 @@ The pause fields SHALL be `classifyPaused` and `renamePaused`, each defaulting t
 - **THEN** the app SHALL persist only that type's pause field
 - **AND** the pause fields of other task types SHALL remain unchanged
 
-#### Scenario: Expose per-task settings to the extension
-- **WHEN** the extension calls `getConfig`
+#### Scenario: Expose per-task settings to the console
+- **WHEN** the desktop console calls `getConfig`
 - **THEN** the response SHALL include all per-task concurrency and pause fields
-- **AND** the extension mirror SHALL use the same field names and defaults
 
 ### Requirement: Legacy scheduling configuration migration
 
@@ -145,8 +119,8 @@ The app SHALL migrate a non-empty legacy `mediaArchiveTargetPath` into `mediaSto
 - **WHEN** a path is saved with surrounding whitespace
 - **THEN** the app SHALL persist the trimmed value
 
-#### Scenario: Expose the setting to the extension
-- **WHEN** the extension calls `getConfig`
+#### Scenario: Expose the setting to the console
+- **WHEN** the desktop console calls `getConfig`
 - **THEN** the response SHALL include `mediaStoragePath`
 - **AND** it SHALL NOT include media archive fields
 

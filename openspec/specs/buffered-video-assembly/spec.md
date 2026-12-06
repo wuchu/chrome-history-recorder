@@ -100,22 +100,22 @@ The system SHALL manage each buffered video as an assembly job owned by the loca
 
 #### Scenario: Job creation
 - **WHEN** the first eligible response for a resource is observed
-- **THEN** the extension requests an assembly job with the total size, MIME type, source URL, page URL, and capture time
+- **THEN** the capture host requests an assembly job with the total size, MIME type, source URL, page URL, and capture time
 - **AND** the service returns a job identifier and a one-time token
 
 #### Scenario: Offset-bounded writes
-- **WHEN** the extension sends bytes for a job
+- **WHEN** the capture host sends bytes for a job
 - **THEN** the service writes them at the requested offset
 - **AND** the service rejects writes whose offset plus length exceeds the total size
 - **AND** the service records the written interval
 
 #### Scenario: Finalize validates coverage
-- **WHEN** the extension requests finalization
+- **WHEN** the capture host requests finalization
 - **THEN** the service verifies the recorded intervals cover `[0, total)` without gaps
 - **AND** the service rejects finalization when coverage is incomplete
 
 #### Scenario: Server is authoritative
-- **WHEN** the extension's local accounting and the service's recorded intervals disagree
+- **WHEN** the capture host's local accounting and the service's recorded intervals disagree
 - **THEN** the service's coverage result determines whether the resource is saved
 
 #### Scenario: Abort deletes temporary data
@@ -130,13 +130,13 @@ The system SHALL manage each buffered video as an assembly job owned by the loca
 #### Scenario: Concurrent job limit
 - **WHEN** the number of active assembly jobs reaches the configured limit
 - **THEN** the service rejects new jobs with a resource-limit error
-- **AND** the extension defers the media instead of recording a terminal skip
+- **AND** the capture host defers the media instead of recording a terminal skip
 - **AND** later responses for that resource may retry after capacity becomes available
 
 #### Scenario: Page focus evicts background jobs
 - **WHEN** the page URL gains or exposes a stable media identifier
 - **AND** an active assembly job belongs to a different media identifier
-- **THEN** the extension aborts that background job to free capacity for the focused media
+- **THEN** the capture host aborts that background job to free capacity for the focused media
 - **AND** the background job's temporary data is deleted
 
 ### Requirement: Byte transfer
@@ -145,22 +145,22 @@ The system SHALL read buffered video bytes from the debugger session and transfe
 
 #### Scenario: Body read after completion
 - **WHEN** a response completes and its declared range length is within the inline body limit
-- **THEN** the extension reads the body through the debugger protocol
-- **AND** the extension transfers the bytes to the job
+- **THEN** the capture host reads the body through the debugger protocol
+- **AND** the capture host transfers the bytes to the job
 
 #### Scenario: Large range streamed
 - **WHEN** a response declares a range length above the inline body limit
-- **THEN** the extension enables streaming for that response before its body is consumed
-- **AND** the extension transfers chunks as they arrive
+- **THEN** the capture host enables streaming for that response before its body is consumed
+- **AND** the capture host transfers chunks as they arrive
 
 #### Scenario: Serialized body reads
 - **WHEN** multiple video responses complete in the same tab
-- **THEN** the extension reads at most one response body at a time for that tab
+- **THEN** the capture host reads at most one response body at a time for that tab
 
 #### Scenario: No in-worker assembly
-- **WHEN** buffered bytes are received by the extension
-- **THEN** the extension MUST NOT accumulate the complete video in service worker memory
-- **AND** the extension forwards bytes to the assembly job promptly
+- **WHEN** buffered bytes are received by the capture host
+- **THEN** the capture host MUST NOT accumulate the complete video in service worker memory
+- **AND** the capture host forwards bytes to the assembly job promptly
 
 ### Requirement: Source eligibility
 

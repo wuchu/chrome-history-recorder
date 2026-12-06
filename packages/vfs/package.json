@@ -41,7 +41,6 @@
     "vfs",
     "websocket",
     "http-api",
-    "chrome-extension",
     "file-storage"
   ],
   "license": "MIT"

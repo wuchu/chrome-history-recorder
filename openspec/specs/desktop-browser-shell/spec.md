@@ -200,7 +200,7 @@ The application SHALL support hiding and revealing page and section views withou
 
 ### Requirement: Collapsible side panels
 
-The application SHALL provide a global Chat surface whose visibility is controlled by a Chat toggle rendered at the trailing edge of the title band, and a right Capture panel that exists only within Home and is controlled from Home's toolbar. The Chat surface SHALL float as a sidecar window in windowed mode, except when it is docked because the window is fullscreen or there is insufficient space to its right. In floating mode the Chat surface SHALL NOT resize the content view. In docked mode the Chat surface SHALL occupy a 400px right column and SHALL resize the content view by 400px. The Capture panel SHALL start below the Home toolbar, SHALL be 320 pixels wide, SHALL resize the Home content view by the same width, and SHALL sit immediately left of the docked Chat column when docked or extend to the window's right edge when the Chat surface is floating. The Chat, Capture, and rail state SHALL persist across restarts.
+The application SHALL provide a global Chat surface whose visibility is controlled by a Chat toggle rendered at the trailing edge of the title band, and a right Capture panel that exists only within Home and is controlled from Home's toolbar. The Capture panel SHALL be a single global dock whose content is the active page tab's capture state; it SHALL re-target when the active page tab changes. The Chat surface SHALL float as a sidecar window in windowed mode, except when it is docked because the window is fullscreen or there is insufficient space to its right. In floating mode the Chat surface SHALL NOT resize the content view. In docked mode the Chat surface SHALL occupy a 400px right column and SHALL resize the content view by 400px. The Capture panel SHALL start below the Home toolbar, SHALL be 320 pixels wide, SHALL resize the Home content view by the same width, and SHALL sit immediately left of the docked Chat column when docked or extend to the window's right edge when the Chat surface is floating. The Chat, Capture, and rail state SHALL persist across restarts.
 
 #### Scenario: Default layout
 
@@ -245,6 +245,13 @@ The application SHALL provide a global Chat surface whose visibility is controll
 - **WHEN** the capture panel is open and the active page tab changes or a permission/confirm modal is raised
 - **THEN** the panel SHALL remain above the active page view during normal browsing
 - **AND** the panel SHALL render below a permission/confirm modal while the modal is visible
+
+#### Scenario: Active tab change re-targets the panel
+
+- **WHEN** the active page tab changes while the Capture panel is open
+- **THEN** the panel SHALL render the newly active tab's capture state, candidates, and summary
+- **AND** it SHALL NOT render the previous tab's counters, events, or candidates
+- **AND** every tab's session SHALL continue independently
 
 #### Scenario: Persist panel and rail state
 
@@ -313,7 +320,7 @@ The Home toolbar SHALL place the Capture activity indicator immediately before t
 
 ### Requirement: Capture activity indicator
 
-The Home Capture toggle SHALL render as a red status dot instead of an icon. The dot SHALL blink while the active page tab is the tab being captured and SHALL remain static otherwise. Clicking the dot SHALL continue to toggle the Capture panel exactly as the previous Capture toggle did.
+The Home Capture toggle SHALL render as a red status dot instead of an icon. The dot SHALL blink while the active page tab has an active capture session and SHALL remain static otherwise, including when only other tabs are capturing. Clicking the dot SHALL continue to toggle the Capture panel exactly as the previous Capture toggle did.
 
 #### Scenario: The active tab is being captured
 
@@ -323,13 +330,14 @@ The Home Capture toggle SHALL render as a red status dot instead of an icon. The
 
 #### Scenario: Capture is idle or stopped
 
-- **WHEN** no capture session is active, or the session has stopped
+- **WHEN** no capture session is active for the active page tab, or its session has stopped
 - **THEN** the dot SHALL render as a static red dot
 
 #### Scenario: Capture belongs to another tab
 
-- **WHEN** a capture session is active but the active page tab is not the captured tab
+- **WHEN** capture sessions are active only on other tabs
 - **THEN** the dot SHALL render as a static red dot
+- **AND** the tab strip and rail badge SHALL identify the capturing tabs
 
 #### Scenario: Toggle the Capture panel from the dot
 
@@ -420,4 +428,31 @@ The window SHALL NOT expose the desktop through the content rectangle during lau
 - **WHEN** glass is inactive (non-macOS, fullscreen, Reduce Transparency, or the disable switch)
 - **THEN** the same gap-free presentation SHALL apply
 - **AND** the backdrop color SHALL match the opaque window background
+
+### Requirement: Per-tab capture indicators
+
+The shell SHALL indicate capture activity per tab and across destinations.
+
+#### Scenario: Tab strip indicator
+
+- **WHEN** a page tab has an active capture session
+- **THEN** that tab's entry in the Home tab strip SHALL show a capture indicator
+- **AND** tabs without an active session SHALL NOT show it
+
+#### Scenario: Global background-capture badge
+
+- **WHEN** one or more tabs are capturing and the active destination is not Home
+- **THEN** the navigation rail's Home destination SHALL show a badge with the number of capturing tabs
+
+#### Scenario: Badge activation
+
+- **WHEN** the user activates the background-capture badge
+- **THEN** the application SHALL switch to Home
+- **AND** the Capture panel SHALL open
+- **AND** no capture session SHALL be stopped
+
+#### Scenario: Badge disappears at zero
+
+- **WHEN** the last capturing tab stops or closes
+- **THEN** the rail badge SHALL disappear
 

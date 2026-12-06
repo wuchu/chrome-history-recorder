@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Enable automatic theme detection and manual theme switching across extension UI surfaces, including the Options page, providing proper styling for both dark and light modes.
+Enable automatic theme detection and manual theme switching across desktop UI surfaces, providing proper styling for both dark and light modes.
 
 ## Requirements
 
 ### Requirement: Theme detection
-The system SHALL detect the active extension UI surface theme automatically, including the Options page.
+The system SHALL detect the active desktop UI surface theme automatically, including the settings surface.
 
 #### Scenario: Detect dark theme
 - **WHEN** the browser or system is using dark theme

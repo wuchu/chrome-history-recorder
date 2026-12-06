@@ -2,7 +2,6 @@
 node_modules/
 
 # Build outputs
-packages/extension/.wxt/
 packages/desktop/dist/
 packages/desktop/out/
 packages/desktop/fixtures/*.mp4

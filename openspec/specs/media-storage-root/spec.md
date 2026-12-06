@@ -32,7 +32,7 @@ The app SHALL persist a `mediaStoragePath` runtime setting that selects where me
 
 #### Scenario: Extension visibility
 
-- **WHEN** the extension calls `getConfig`
+- **WHEN** the desktop console calls `getConfig`
 - **THEN** the response SHALL include `mediaStoragePath`
 
 ### Requirement: Storage root validation and availability

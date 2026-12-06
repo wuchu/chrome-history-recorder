@@ -29,7 +29,7 @@ The system SHALL persist typed task state in the VFS Service storage layer so ta
 #### Scenario: Persist tasks through VFS
 - **WHEN** a task is enqueued or changes status
 - **THEN** the system SHALL persist the task state through VFS Service storage
-- **AND** it SHALL NOT write standalone queue files in the extension
+- **AND** it SHALL NOT write standalone queue files outside the workspace
 
 #### Scenario: Load tasks on startup
 - **WHEN** the app starts

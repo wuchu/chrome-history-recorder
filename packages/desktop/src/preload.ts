@@ -51,9 +51,6 @@ import {
   type ThemeStateInput,
   type ZoomState,
   type CaptureStateSnapshot,
-  type CaptureTargetDescriptor,
-  type CaptureTargetList,
-  type BridgeHostState,
   type MediaCandidate,
   type NavigationState,
   type OmniboxAcceptInput,
@@ -85,18 +82,17 @@ export const api = {
   stop: () => ipcRenderer.invoke(IPC.stop),
   getState: () => ipcRenderer.invoke(IPC.getState) as Promise<NavigationState>,
   openDevTools: () => ipcRenderer.invoke(IPC.openDevTools),
-  captureStart: (target?: CaptureTargetDescriptor) => ipcRenderer.invoke(IPC.captureStart, target),
-  captureStop: () => ipcRenderer.invoke(IPC.captureStop),
-  captureSetVideoMode: (mode: string) => ipcRenderer.invoke(IPC.captureSetVideoMode, mode),
-  captureSetGapFill: (enabled: boolean) => ipcRenderer.invoke(IPC.captureSetGapFill, enabled),
-  captureGetState: () =>
-    ipcRenderer.invoke(IPC.captureGetState) as Promise<CaptureStateSnapshot | null>,
-  captureListTargets: () =>
-    ipcRenderer.invoke(IPC.captureListTargets) as Promise<CaptureTargetList | null>,
-  captureScan: (target?: CaptureTargetDescriptor) => ipcRenderer.invoke(IPC.captureScan, target),
-  captureSaveCandidates: (candidates: MediaCandidate[], target?: CaptureTargetDescriptor) =>
-    ipcRenderer.invoke(IPC.captureSaveCandidates, candidates, target),
-  bridgeGetState: () => ipcRenderer.invoke(IPC.bridgeGetState) as Promise<BridgeHostState | null>,
+  captureStart: (tabId?: string) => ipcRenderer.invoke(IPC.captureStart, tabId),
+  captureStop: (tabId?: string) => ipcRenderer.invoke(IPC.captureStop, tabId),
+  captureSetVideoMode: (mode: string, tabId?: string) =>
+    ipcRenderer.invoke(IPC.captureSetVideoMode, mode, tabId),
+  captureSetGapFill: (enabled: boolean, tabId?: string) =>
+    ipcRenderer.invoke(IPC.captureSetGapFill, enabled, tabId),
+  captureGetState: (tabId?: string) =>
+    ipcRenderer.invoke(IPC.captureGetState, tabId) as Promise<CaptureStateSnapshot | null>,
+  captureScan: (tabId?: string) => ipcRenderer.invoke(IPC.captureScan, tabId),
+  captureSaveCandidates: (candidates: MediaCandidate[], tabId?: string) =>
+    ipcRenderer.invoke(IPC.captureSaveCandidates, candidates, tabId),
   backendGetState: () => ipcRenderer.invoke(IPC.backendGetState) as Promise<BackendState | null>,
   backendGetInfo: () => ipcRenderer.invoke(IPC.backendGetInfo) as Promise<BackendInfo | null>,
   backendRequest: (method: string, params?: Record<string, unknown>) =>
@@ -314,11 +310,6 @@ export const api = {
     const listener = (_event: unknown, state: BackendState) => callback(state);
     ipcRenderer.on(EVENTS.backendState, listener);
     return () => ipcRenderer.removeListener(EVENTS.backendState, listener);
-  },
-  onBridgeState: (callback: (state: BridgeHostState) => void) => {
-    const listener = (_event: unknown, state: BridgeHostState) => callback(state);
-    ipcRenderer.on(EVENTS.bridgeState, listener);
-    return () => ipcRenderer.removeListener(EVENTS.bridgeState, listener);
   },
   onBackendEvent: (callback: (event: BackendEvent) => void) => {
     const listener = (_event: unknown, event: BackendEvent) => callback(event);

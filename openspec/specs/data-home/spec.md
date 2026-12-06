@@ -47,24 +47,23 @@ The data home SHALL contain one subtree per data profile. Each profile subtree S
     ├── launcher.json
     ├── user-data/
     ├── workspace/
-    ├── archive/
-    └── extension-profile/
+    └── archive/
 ```
 
 `profile.json` SHALL record the profile kind and creation metadata. `launcher.json` SHALL hold the workspace pointer for that profile. `user-data/` SHALL be the Electron `userData` directory. `workspace/` SHALL be the default workspace.
 
-The development subtree additionally owns `archive/` (the only allowed development archive target) and `extension-profile/` (the dedicated Chromium profile for the development extension).
+The development subtree additionally owns `archive/` (the only allowed development archive target).
 
 #### Scenario: Production subtree contents
 
 - **WHEN** the production profile is initialized
 - **THEN** `<data-home>/production/` SHALL contain `profile.json`, `launcher.json`, `user-data/`, and `workspace/`
-- **AND** it SHALL NOT create `archive/` or `extension-profile/`
+- **AND** it SHALL NOT create `archive/`
 
 #### Scenario: Development subtree contents
 
 - **WHEN** the development profile is initialized
-- **THEN** `<data-home>/development/` SHALL contain `profile.json`, `launcher.json`, `user-data/`, `workspace/`, `archive/`, and `extension-profile/`
+- **THEN** `<data-home>/development/` SHALL contain `profile.json`, `launcher.json`, `user-data/`, `workspace/`, and `archive/`
 
 #### Scenario: Profile data is not shared
 
@@ -124,7 +123,6 @@ Every data path SHALL be derived from the resolved profile. The system SHALL NOT
 | Default workspace | `<data-home>/<profile>/workspace` |
 | Electron `userData` | `<data-home>/<profile>/user-data` |
 | Development archive target | `<data-home>/development/archive` |
-| Development extension browser profile | `<data-home>/development/extension-profile` |
 
 The production profile SHALL be allowed to point its workspace at an external or mounted location through `launcher.json`; all other production data SHALL stay in its subtree. The development profile SHALL NOT point its workspace outside `<data-home>/development`.
 

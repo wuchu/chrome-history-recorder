@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Select } from 'antd';
-import type {
-  CaptureSessionSnapshot,
-  CaptureTargetDescriptor,
-  CaptureTargetList,
-  MediaCandidate,
-  TabsState,
-} from '../bridge/types';
+import type { CaptureSessionSnapshot, MediaCandidate, TabsState } from '../bridge/types';
 import { useDesktopEvent } from '../bridge/hooks';
 
 const api = window.desktop;
@@ -21,6 +15,17 @@ interface CaptureEvent {
   kind?: string;
   at?: unknown;
   [key: string]: unknown;
+}
+
+interface TabPanelState {
+  capture: CaptureSessionSnapshot | null;
+  candidates: MediaCandidate[];
+  selected: Set<number>;
+  log: LocalLogEntry[];
+}
+
+function emptyTabState(): TabPanelState {
+  return { capture: null, candidates: [], selected: new Set(), log: [] };
 }
 
 function formatEvent(event: CaptureEvent): string {
@@ -39,125 +44,122 @@ function hasAppTab(state: TabsState | null): boolean {
 }
 
 export function CapturePanel() {
-  const [capture, setCapture] = useState<CaptureSessionSnapshot | null>(null);
-  const [candidates, setCandidates] = useState<MediaCandidate[]>([]);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [records, setRecords] = useState<Record<string, TabPanelState>>({});
   const [activeTabIsApp, setActiveTabIsApp] = useState(false);
-  const [localLog, setLocalLog] = useState<LocalLogEntry[]>([]);
-  const [targets, setTargets] = useState<CaptureTargetList | null>(null);
-  const [targetValue, setTargetValue] = useState('local');
   const logId = useRef(0);
 
-  useDesktopEvent(api.onCaptureState, setCapture);
-  useDesktopEvent(api.onBridgeState, () => {
-    void refreshTargets();
-  });
-  useDesktopEvent(api.onTabs, (state: TabsState) => {
-    if (!state || !Array.isArray(state.tabs)) return;
-    setActiveTabIsApp(hasAppTab(state));
-  });
+  const current = activeTabId ? records[activeTabId] : undefined;
+  const capture = current?.capture ?? null;
+  const candidates = current?.candidates ?? [];
+  const selected = current?.selected ?? new Set<number>();
+  const localLog = current?.log ?? [];
 
-  async function refreshTargets() {
-    try {
-      const list = await api.captureListTargets();
-      setTargets(list);
-    } catch {
-      setTargets(null);
-    }
+  function updateTab(tabId: string, updater: (current: TabPanelState) => TabPanelState) {
+    setRecords((existing) => ({
+      ...existing,
+      [tabId]: updater(existing[tabId] ?? emptyTabState()),
+    }));
   }
 
+  useDesktopEvent(api.onTabs, (state: TabsState) => {
+    if (!state || !Array.isArray(state.tabs)) return;
+    setActiveTabId(state.activeTabId);
+    setActiveTabIsApp(hasAppTab(state));
+    setRecords((existing) => {
+      const ids = new Set(state.tabs.map((tab) => tab.id));
+      const next: Record<string, TabPanelState> = {};
+      for (const [tabId, entry] of Object.entries(existing)) {
+        if (ids.has(tabId)) next[tabId] = entry;
+      }
+      return next;
+    });
+  });
+
+  useDesktopEvent(api.onCaptureState, (state: CaptureSessionSnapshot) => {
+    if (!state?.tabId) return;
+    updateTab(state.tabId, (entry) => ({ ...entry, capture: state }));
+  });
+
   useEffect(() => {
-    let active = true;
-    api
-      .captureGetState()
-      .then((state) => {
-        if (active) setCapture(state);
-      })
-      .catch(() => undefined);
+    let cancelled = false;
     api
       .tabsGetState()
       .then((state) => {
-        if (!active || !state || !Array.isArray(state.tabs)) return;
+        if (cancelled || !state || !Array.isArray(state.tabs)) return;
+        setActiveTabId(state.activeTabId);
         setActiveTabIsApp(hasAppTab(state));
       })
       .catch(() => undefined);
-    void refreshTargets();
     return () => {
-      active = false;
+      cancelled = true;
     };
   }, []);
 
   useEffect(() => {
-    if (!targetValue.startsWith('chrome:') || !targets) return;
-    const tabId = Number.parseInt(targetValue.slice('chrome:'.length), 10);
-    if (!targets.chrome.tabs.some((tab) => tab.id === tabId)) setTargetValue('local');
-  }, [targets, targetValue]);
-
-  function currentTarget(): CaptureTargetDescriptor {
-    if (targetValue.startsWith('chrome:')) {
-      const tabId = Number.parseInt(targetValue.slice('chrome:'.length), 10);
-      if (Number.isInteger(tabId)) return { kind: 'chrome', tabId };
-    }
-    return { kind: 'local' };
-  }
+    if (!activeTabId) return;
+    let cancelled = false;
+    api
+      .captureGetState(activeTabId)
+      .then((state) => {
+        if (cancelled) return;
+        updateTab(activeTabId, (entry) => ({ ...entry, capture: state }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTabId]);
 
   function appendLocal(kind: string, detail: unknown) {
+    if (!activeTabId) return;
     logId.current += 1;
-    setLocalLog((current) => [
-      { id: logId.current, kind, detail: String(detail ?? '') },
-      ...current,
-    ]);
+    const entry: LocalLogEntry = {
+      id: logId.current,
+      kind,
+      detail: String(detail ?? ''),
+    };
+    updateTab(activeTabId, (current) => ({ ...current, log: [entry, ...current.log] }));
   }
 
   async function scanPage() {
-    const result = await api.captureScan(currentTarget());
+    if (!activeTabId) return;
+    const tabId = activeTabId;
+    const result = await api.captureScan(tabId);
     if (!result || result.ok === false) {
       appendLocal('ui-error', result?.error || '扫描失败');
       return;
     }
     const found = result.result?.candidates || [];
-    setCandidates(found);
-    setSelected(new Set());
+    updateTab(tabId, (current) => ({ ...current, candidates: found, selected: new Set() }));
     appendLocal('scan', `${found.length}/${result.result?.totalFound ?? 0} candidates`);
   }
 
   async function saveSelectedCandidates() {
+    if (!activeTabId) return;
     const picked = [...selected]
       .sort((a, b) => a - b)
       .map((index) => candidates[index])
       .filter((candidate): candidate is MediaCandidate => Boolean(candidate));
     if (picked.length === 0) return;
 
-    const result = await api.captureSaveCandidates(picked, currentTarget());
+    const tabId = activeTabId;
+    const result = await api.captureSaveCandidates(picked, tabId);
     if (!result || result.ok === false) {
       appendLocal('ui-error', result?.error || '保存失败');
       return;
     }
     appendLocal('one-shot', JSON.stringify(result.result));
-    setCandidates([]);
-    setSelected(new Set());
+    updateTab(tabId, (current) => ({
+      ...current,
+      candidates: [],
+      selected: new Set(),
+    }));
   }
 
-  const localSelected = currentTarget().kind === 'local';
-  const disabledByTab = localSelected && activeTabIsApp;
-  const active = capture?.status === 'active';
+  const disabledByTab = activeTabIsApp || !activeTabId;
+  const sessionActive = capture?.status === 'active';
   const counters = capture?.counters;
-  const targetOptions: Array<{ value: string; label: string; disabled?: boolean }> = [
-    {
-      value: 'local',
-      label: targets?.local ? `桌面页面 · ${targets.local.title || targets.local.url}` : '桌面页面',
-    },
-  ];
-  if (targets?.chrome.state.connected) {
-    for (const tab of targets.chrome.tabs) {
-      targetOptions.push({
-        value: `chrome:${tab.id}`,
-        label: `Chrome · ${tab.title || tab.url}`,
-      });
-    }
-  } else {
-    targetOptions.push({ value: 'chrome:none', label: 'Chrome · 未连接桥接', disabled: true });
-  }
   const counterEntries: Array<[string, number]> = [
     ['保存', counters?.saved ?? 0],
     ['重复', counters?.duplicate ?? 0],
@@ -172,7 +174,7 @@ export function CapturePanel() {
     ? '当前标签不是网页'
     : !capture
       ? '未开始'
-      : active
+      : sessionActive
         ? `捕获中 · ${capture.targetLabel || capture.pageUrl || ''}`
         : capture.status === 'error'
           ? `已中断 · ${capture.errorReason || '未知原因'}`
@@ -183,22 +185,12 @@ export function CapturePanel() {
   return (
     <section id="capture">
       <h2>捕获</h2>
-      <label className="field">
-        <span>目标</span>
-        <Select
-          size="small"
-          value={targetValue}
-          disabled={active}
-          onChange={(value) => setTargetValue(value)}
-          options={targetOptions}
-        />
-      </label>
       <div className="capture-controls">
         <Button
           type="primary"
-          disabled={disabledByTab || active}
+          disabled={disabledByTab || sessionActive}
           onClick={() => {
-            void api.captureStart(currentTarget()).then((result) => {
+            void api.captureStart(activeTabId ?? undefined).then((result) => {
               if (result && result.ok === false) appendLocal('ui-error', result.error);
             });
           }}
@@ -206,9 +198,9 @@ export function CapturePanel() {
           开始捕获
         </Button>
         <Button
-          disabled={disabledByTab || !active}
+          disabled={disabledByTab || !sessionActive}
           onClick={() => {
-            void api.captureStop().then((result) => {
+            void api.captureStop(activeTabId ?? undefined).then((result) => {
               if (result && result.ok === false) appendLocal('ui-error', result.error);
             });
           }}
@@ -222,7 +214,7 @@ export function CapturePanel() {
           size="small"
           value={capture?.videoMode || 'off'}
           disabled={disabledByTab}
-          onChange={(value) => void api.captureSetVideoMode(value)}
+          onChange={(value) => void api.captureSetVideoMode(value, activeTabId ?? undefined)}
           options={[
             { value: 'off', label: '关闭' },
             { value: 're-download', label: 're-download' },
@@ -234,7 +226,9 @@ export function CapturePanel() {
         <Checkbox
           checked={Boolean(capture?.gapFill)}
           disabled={disabledByTab}
-          onChange={(event) => void api.captureSetGapFill(event.target.checked)}
+          onChange={(event) =>
+            void api.captureSetGapFill(event.target.checked, activeTabId ?? undefined)
+          }
         />
         <span>补齐缺失区间</span>
       </label>
@@ -269,11 +263,13 @@ export function CapturePanel() {
                   type="checkbox"
                   checked={selected.has(index)}
                   onChange={(event) => {
-                    setSelected((current) => {
-                      const next = new Set(current);
-                      if (event.target.checked) next.add(index);
+                    if (!activeTabId) return;
+                    const checked = event.target.checked;
+                    updateTab(activeTabId, (current) => {
+                      const next = new Set(current.selected);
+                      if (checked) next.add(index);
                       else next.delete(index);
-                      return next;
+                      return { ...current, selected: next };
                     });
                   }}
                 />

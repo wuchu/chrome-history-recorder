@@ -1,9 +1,8 @@
 /**
  * Desktop console data contracts.
  *
- * These types intentionally mirror the extension's runtime contracts so the
- * ported console components keep their behavior, but they are owned by the
- * `ui` package and must never be imported from `packages/extension`.
+ * These types are owned by the `ui` package and describe the data exchanged
+ * with the desktop host.
  */
 
 export interface PromptTemplates {

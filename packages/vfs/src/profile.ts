@@ -133,7 +133,6 @@ export interface ProfilePaths {
   userDataPath: string;
   workspacePath: string;
   archivePath?: string;
-  extensionProfilePath?: string;
 }
 
 /**
@@ -153,7 +152,6 @@ export function profilePaths(home: string, profile: DataProfile): ProfilePaths {
 
   if (profile === 'development') {
     paths.archivePath = path.join(root, 'archive');
-    paths.extensionProfilePath = path.join(root, 'extension-profile');
   }
 
   return paths;
@@ -162,18 +160,16 @@ export function profilePaths(home: string, profile: DataProfile): ProfilePaths {
 export interface DefaultPorts {
   ws: number;
   http: number;
-  /** Loopback Chrome bridge port; desktop face only. */
-  bridge?: number;
 }
 
 export function defaultPorts(profile: DataProfile, face: ProductFace): DefaultPorts {
   if (profile === 'test') {
-    return face === 'desktop' ? { ws: 0, http: 0, bridge: 0 } : { ws: 0, http: 0 };
+    return { ws: 0, http: 0 };
   }
 
   if (face === 'desktop') {
-    if (profile === 'production') return { ws: 18765, http: 18766, bridge: 18768 };
-    return { ws: 18775, http: 18776, bridge: 18778 };
+    if (profile === 'production') return { ws: 18765, http: 18766 };
+    return { ws: 18775, http: 18776 };
   }
 
   return profile === 'production' ? { ws: 8765, http: 8766 } : { ws: 9765, http: 9766 };
@@ -316,7 +312,6 @@ export function ensureProfileData(
   }
 
   if (paths.archivePath) ensureDir(paths.archivePath);
-  if (paths.extensionProfilePath) ensureDir(paths.extensionProfilePath);
 
   return paths;
 }

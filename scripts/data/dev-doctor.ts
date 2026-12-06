@@ -41,7 +41,6 @@ export function runDevDoctor(options: DoctorOptions = {}): DoctorResult {
   lines.push(`  workspace    ${paths.workspacePath}`);
   lines.push(`  launcher     ${paths.launcherPath}`);
   lines.push(`  archive      ${paths.archivePath ?? '(none)'}`);
-  lines.push(`  ext profile  ${paths.extensionProfilePath ?? '(none)'}`);
   lines.push(`  ports        ws ${ports.ws} / http ${ports.http}`);
 
   if (!fs.existsSync(home)) {

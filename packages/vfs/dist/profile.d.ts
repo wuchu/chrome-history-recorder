@@ -60,7 +60,6 @@ export interface ProfilePaths {
     userDataPath: string;
     workspacePath: string;
     archivePath?: string;
-    extensionProfilePath?: string;
 }
 /**
  * Derive every profile-scoped path from the data home and profile kind.
@@ -69,8 +68,6 @@ export declare function profilePaths(home: string, profile: DataProfile): Profil
 export interface DefaultPorts {
     ws: number;
     http: number;
-    /** Loopback Chrome bridge port; desktop face only. */
-    bridge?: number;
 }
 export declare function defaultPorts(profile: DataProfile, face: ProductFace): DefaultPorts;
 export declare function readDataHomeLayout(home: string): DataHomeLayout | null;

@@ -38,8 +38,6 @@ export const READ_ONLY_AGENT_TOOL_NAMES = new Set([
   'tabs_open',
   'tabs_activate',
   'tabs_close',
-  'chrome_tabs_list',
-  'chrome_tab_activate',
   'list_candidates',
   'save_candidates',
   'search_library',

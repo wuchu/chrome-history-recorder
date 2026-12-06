@@ -69,9 +69,6 @@ import {
   type AutomationEventPayload,
   type AutomationTask,
   type BrowserTabState,
-  type CaptureStateSnapshot,
-  type CaptureTargetDescriptor,
-  type CaptureTargetList,
   type ChatPermissionMode,
   type ChatSelection,
   type ConfirmRequestState,
@@ -129,13 +126,11 @@ import {
   SHARED_PARTITION,
   type AgentProfile,
 } from './session/profiles';
-import { CaptureService } from './capture/capture-service';
+import { CaptureManager } from './capture/capture-manager';
 import { FileCaptureSink, VfsCaptureSink } from './capture/sink';
 import { FfmpegMuxer } from './capture/mux';
 import { createLocalCaptureTarget } from './capture/local-target';
-import { createChromeCaptureTarget } from './capture/remote-target';
 import type { CaptureTarget } from './capture/target';
-import { ChromeBridgeHost, type ChromeTabInfo } from './chrome-bridge/host';
 import { BackendManager } from './backend';
 import { AgentRunStore } from './agent/run-store';
 import { AgentRunManager } from './agent/run-manager';
@@ -201,7 +196,6 @@ import { isTransientNavigationError } from './agent/errors';
 import { PageFailureTracker, retryWithBackoff } from './agent/retry';
 import { AgentPolicy, AgentPolicyStore, DEFAULT_AGENT_POLICY_SETTINGS } from './agent/policy';
 import { createBrowserTools } from './agent/tools/browser-tools';
-import { createChromeTools } from './agent/tools/chrome-tools';
 import { createTabTools, type TabToolInfo } from './agent/tools/tab-tools';
 import { createWebContentsBrowserPage } from './agent/tools/web-contents-page';
 import { createMediaTools, PROCESS_MEDIA_TOOL_MANIFEST } from './agent/tools/media-tools';
@@ -243,7 +237,6 @@ const START_PAGE = 'static/start.html';
 const ERROR_PAGE = 'static/error.html';
 const BACKEND_WS_PORT = backendPort('CAPTURE_BACKEND_WS_PORT', DESKTOP_PROFILE.ports.ws);
 const BACKEND_HTTP_PORT = backendPort('CAPTURE_BACKEND_HTTP_PORT', DESKTOP_PROFILE.ports.http);
-const BRIDGE_PORT = backendPort('CAPTURE_BRIDGE_PORT', DESKTOP_PROFILE.ports.bridge ?? 0);
 const CUSTOM_TITLEBAR = process.platform === 'darwin';
 
 /**
@@ -369,108 +362,36 @@ let historyStore: HistoryStore | null = null;
 let lastPageTabId: string | null = null;
 let agentRunTargetTabId: string | null = null;
 let ipcRegistered = false;
-let captureService: CaptureService | null = null;
-let captureTabId: string | null = null;
-let captureTargetSelection: CaptureTargetDescriptor = { kind: 'local' };
-let chromeBridge: ChromeBridgeHost | null = null;
+let captureManager: CaptureManager | null = null;
+const capturingTabs = new Set<string>();
 let chromePopoverOpen = false;
 
-function captureSnapshotForUi(): CaptureStateSnapshot | null {
-  const snapshot = captureService?.getSnapshot();
-  return snapshot ? { ...snapshot, tabId: captureTabId } : null;
+function captureTabIdFrom(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return activeTab()?.id ?? null;
+  if (typeof raw !== 'string' || !tabById(raw)) return null;
+  return raw;
 }
 
-function parseCaptureTargetDescriptor(raw: unknown): CaptureTargetDescriptor | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const record = raw as Record<string, unknown>;
-  if (record.kind === 'local') return { kind: 'local' };
-  if (
-    record.kind === 'chrome' &&
-    typeof record.tabId === 'number' &&
-    Number.isInteger(record.tabId)
-  ) {
-    return { kind: 'chrome', tabId: record.tabId };
-  }
-  return null;
-}
-
-function resolveCaptureTarget(descriptor: CaptureTargetDescriptor): CaptureTarget | null {
-  if (descriptor.kind === 'local') {
-    const tab = activeTab();
-    if (!tab) return null;
-    return createLocalCaptureTarget(tab.view.webContents, 'page');
-  }
-  if (!chromeBridge) return null;
-  const tab = chromeBridge.getState().tabs.find((item) => item.id === descriptor.tabId);
+function captureTargetForTab(tabId: string): CaptureTarget | null {
+  const tab = tabById(tabId);
   if (!tab) return null;
-  return createChromeCaptureTarget({
-    host: chromeBridge,
-    tabId: tab.id,
-    title: tab.title,
-    url: tab.url,
-  });
-}
-
-function captureTabIdFor(descriptor: CaptureTargetDescriptor): string | null {
-  if (descriptor.kind === 'chrome') return `chrome:${descriptor.tabId}`;
-  return activeTab()?.id ?? null;
-}
-
-function bridgeStateForUi(): ReturnType<ChromeBridgeHost['getState']> | null {
-  return chromeBridge?.getState() ?? null;
-}
-
-async function listCaptureTargets(): Promise<CaptureTargetList> {
-  const tab = activeTab();
-  let state = bridgeStateForUi();
-  let tabs: ChromeTabInfo[] = [];
-  if (chromeBridge?.hasConnection()) {
-    try {
-      tabs = await chromeBridge.listTabs(true);
-      state = chromeBridge.getState();
-    } catch {
-      tabs = chromeBridge.getState().tabs;
-    }
-  }
-  return {
-    local: tab
-      ? {
-          tabId: tab.id,
-          title: tab.view.webContents.getTitle() || tab.view.webContents.getURL(),
-          url: tab.view.webContents.getURL(),
-        }
-      : null,
-    chrome: {
-      state: state ?? {
-        listening: false,
-        port: BRIDGE_PORT,
-        profile: DESKTOP_PROFILE.profile,
-        connected: false,
-        extensionId: null,
-        chromeVersion: null,
-        connectedAt: null,
-        lastError: null,
-        tabs: [],
-      },
-      tabs,
-    },
-  };
+  return createLocalCaptureTarget(tab.view.webContents, 'page');
 }
 
 async function syncCaptureConfigFromApp(): Promise<void> {
   const client = backendManager?.client;
-  if (!client || !captureService) return;
+  if (!client || !captureManager) return;
   try {
     const response = await client.request<Record<string, unknown>>('getConfig');
     const config = response.success ? response.data : null;
     if (!config) return;
-    captureService.setCaptureVideos(config.captureVideos !== false);
+    captureManager.setCaptureVideos(config.captureVideos !== false);
     const types = Array.isArray(config.enabledVideoTypes)
       ? config.enabledVideoTypes.filter((item): item is string => typeof item === 'string')
       : [];
-    if (types.length > 0) captureService.setEnabledVideoTypes(types);
+    if (types.length > 0) captureManager.setEnabledVideoTypes(types);
     if (typeof config.videoAssemblyFillGaps === 'boolean') {
-      captureService.setGapFill(config.videoAssemblyFillGaps);
+      captureManager.setGapFillDefault(config.videoAssemblyFillGaps);
     }
     if (isVideoMode(config.videoCaptureMode)) {
       const byHost: Record<string, VideoMode> = {};
@@ -480,9 +401,9 @@ async function syncCaptureConfigFromApp(): Promise<void> {
           if (typeof mode === 'string' && isVideoMode(mode)) byHost[host] = mode;
         }
       }
-      captureService.setVideoModeDefaults(config.videoCaptureMode, byHost);
+      captureManager.setVideoModeDefaults(config.videoCaptureMode, byHost);
     }
-    captureService.setSizeLimits({
+    captureManager.setSizeLimits({
       maxImageBytes: typeof config.maxFileSize === 'number' ? config.maxFileSize : undefined,
       maxVideoBytes: typeof config.maxVideoSize === 'number' ? config.maxVideoSize : undefined,
     });
@@ -491,44 +412,6 @@ async function syncCaptureConfigFromApp(): Promise<void> {
   }
 }
 
-function bridgeAllowedExtensionIds(): string[] | undefined {
-  if (app.isPackaged) return undefined;
-  const raw = process.env.CAPTURE_BRIDGE_EXTENSION_IDS?.trim();
-  if (!raw) return undefined;
-  const ids = raw
-    .split(',')
-    .map((item) => item.trim().toLowerCase())
-    .filter((item) => /^[a-p]{32}$/.test(item));
-  return ids.length > 0 ? ids : undefined;
-}
-
-function startChromeBridge(): void {
-  if (chromeBridge) return;
-  const host = new ChromeBridgeHost({
-    port: BRIDGE_PORT,
-    profile: DESKTOP_PROFILE.profile,
-    tempDir: path.join(DESKTOP_PROFILE.paths.userDataPath, 'chrome-bridge-temp'),
-    allowedExtensionIds: bridgeAllowedExtensionIds(),
-    log: (message) => console.log(message),
-  });
-  host.onState((state) => {
-    broadcastToUi(EVENTS.bridgeState, state);
-    if (state.connected) {
-      void host.listTabs(true).catch(() => undefined);
-      void syncCaptureConfigFromApp();
-    }
-  });
-  host.onSessionDetach((sessionId, reason) => {
-    const snapshot = captureService?.getSnapshot();
-    if (snapshot?.status === 'active' && snapshot.targetId === sessionId) {
-      void captureService?.stop(reason, 'error');
-    }
-  });
-  chromeBridge = host;
-  void host.start().catch((error: unknown) => {
-    console.warn(`[chrome-bridge] failed to listen: ${redactText(String(error))}`);
-  });
-}
 let backendManager: BackendManager | null = null;
 let agentProfile: AgentProfile = 'shared';
 let agentPartition = SHARED_PARTITION;
@@ -710,6 +593,7 @@ function tabState(): TabsState {
       active: record.id === activeId,
       closable: tabClosable(runtime),
       owner: runtime.owner,
+      capturing: captureManager?.isCapturing(record.id) ?? false,
     });
   }
   return { tabs, activeTabId: activeId };
@@ -2165,9 +2049,6 @@ function activateTab(id: string, focus = true): boolean {
   if (!tab || !tabModel.activate(id)) return false;
   hideOmniboxOverlay();
   if (tab.owner === 'user') lastPageTabId = id;
-  if (captureService?.isActive() && captureTabId !== null && captureTabId !== tab.id) {
-    void captureService.stop();
-  }
   if (activeSection !== 'home') {
     activeSection = 'home';
     appPreferences = { ...appPreferences, activeSection };
@@ -2729,8 +2610,8 @@ function getSessionInfo(): SessionInfo {
 }
 
 async function setAgentProfile(profile: AgentProfile): Promise<void> {
-  if (captureService?.isActive()) {
-    await captureService.stop();
+  if (captureManager) {
+    await captureManager.stopAll();
   }
 
   const previousPartition = agentPartition;
@@ -2929,10 +2810,7 @@ async function closeTab(
   }
 
   const wasActive = isActiveTab(tab);
-  if (captureService?.isActive() && (wasActive || captureTabId === tabId)) {
-    await captureService.stop();
-    captureTabId = null;
-  }
+  await captureManager?.dispose(tabId);
 
   if (tabModel.pageCount() === 1) {
     const replacement = await createPageTab(null, 'user');
@@ -3174,117 +3052,89 @@ function registerIpc(): void {
     return { ok: true };
   });
 
-  ipcMain.handle(IPC.captureStart, async (event, rawTarget: unknown) => {
+  ipcMain.handle(IPC.captureStart, async (event, rawTabId: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    if (activeSection !== 'home' || !captureService) {
+    if (activeSection !== 'home' || !captureManager) {
       return { ok: false, error: 'no-active-page' };
     }
-    const descriptor =
-      rawTarget === undefined ? captureTargetSelection : parseCaptureTargetDescriptor(rawTarget);
-    if (!descriptor) return { ok: false, error: 'invalid-target' };
-    const target = resolveCaptureTarget(descriptor);
-    if (!target) {
-      return {
-        ok: false,
-        error: descriptor.kind === 'chrome' ? 'bridge-tab-unavailable' : 'no-active-page',
-      };
-    }
+    const tabId = captureTabIdFrom(rawTabId);
+    if (!tabId) return { ok: false, error: 'no-active-page' };
+    const target = captureTargetForTab(tabId);
+    if (!target) return { ok: false, error: 'no-active-page' };
     try {
-      await captureService.start(target, 'page');
-      captureTargetSelection = descriptor;
-      captureTabId = captureTabIdFor(descriptor);
-      const state = captureSnapshotForUi();
-      if (state) broadcastToUi(EVENTS.captureState, state);
-      return { ok: true, state };
+      await captureManager.start(tabId, target, 'page');
+      return { ok: true, state: captureManager.getSnapshot(tabId) };
     } catch (error) {
       return { ok: false, error: String(error) };
     }
   });
 
-  ipcMain.handle(IPC.captureStop, async (event) => {
+  ipcMain.handle(IPC.captureStop, async (event, rawTabId: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    await captureService?.stop();
-    captureTabId = null;
-    return { ok: true, state: captureSnapshotForUi() };
+    const tabId = captureTabIdFrom(rawTabId);
+    if (!tabId) return { ok: false, error: 'no-active-page' };
+    await captureManager?.stop(tabId);
+    return { ok: true, state: captureManager?.getSnapshot(tabId) ?? null };
   });
 
-  ipcMain.handle(IPC.captureSetVideoMode, (event, raw: unknown) => {
+  ipcMain.handle(IPC.captureSetVideoMode, (event, raw: unknown, rawTabId: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     if (!isVideoMode(raw)) return { ok: false, error: 'invalid-mode' };
-    captureService?.setVideoMode(raw);
+    const tabId = captureTabIdFrom(rawTabId);
+    if (!tabId) return { ok: false, error: 'no-active-page' };
+    captureManager?.setVideoMode(tabId, raw);
     return { ok: true, mode: raw };
   });
 
-  ipcMain.handle(IPC.captureSetGapFill, (event, enabled: unknown) => {
+  ipcMain.handle(IPC.captureSetGapFill, (event, enabled: unknown, rawTabId: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     if (typeof enabled !== 'boolean') return { ok: false, error: 'invalid-value' };
-    captureService?.setGapFill(enabled);
+    const tabId = captureTabIdFrom(rawTabId);
+    if (!tabId) return { ok: false, error: 'no-active-page' };
+    captureManager?.setGapFill(tabId, enabled);
     return { ok: true, enabled };
   });
 
-  ipcMain.handle(IPC.captureGetState, (event) => {
+  ipcMain.handle(IPC.captureGetState, (event, rawTabId: unknown) => {
     if (!isTrusted(event)) return null;
-    return captureSnapshotForUi();
+    const tabId = captureTabIdFrom(rawTabId);
+    if (!tabId) return null;
+    return captureManager?.getSnapshot(tabId) ?? null;
   });
 
-  ipcMain.handle(IPC.captureListTargets, async (event) => {
-    if (!isTrusted(event)) return null;
-    if (activeSection !== 'home') return null;
-    return listCaptureTargets();
-  });
-
-  ipcMain.handle(IPC.captureScan, async (event, rawTarget: unknown) => {
+  ipcMain.handle(IPC.captureScan, async (event, rawTabId: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
-    if (activeSection !== 'home' || !captureService) {
+    if (activeSection !== 'home' || !captureManager) {
       return { ok: false, error: 'no-active-page' };
     }
-    const descriptor =
-      rawTarget === undefined ? captureTargetSelection : parseCaptureTargetDescriptor(rawTarget);
-    if (!descriptor) return { ok: false, error: 'invalid-target' };
-    const target = resolveCaptureTarget(descriptor);
-    if (!target) {
-      return {
-        ok: false,
-        error: descriptor.kind === 'chrome' ? 'bridge-tab-unavailable' : 'no-active-page',
-      };
-    }
+    const tabId = captureTabIdFrom(rawTabId);
+    if (!tabId) return { ok: false, error: 'no-active-page' };
+    const target = captureTargetForTab(tabId);
+    if (!target) return { ok: false, error: 'no-active-page' };
     try {
-      captureTargetSelection = descriptor;
-      return { ok: true, result: await captureService.scan(target) };
+      return { ok: true, result: await captureManager.scan(target) };
     } catch (error) {
       return { ok: false, error: String(error) };
     }
   });
 
-  ipcMain.handle(IPC.captureSaveCandidates, async (event, raw: unknown, rawTarget: unknown) => {
+  ipcMain.handle(IPC.captureSaveCandidates, async (event, raw: unknown, rawTabId: unknown) => {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     const candidates = sanitizeCandidates(raw);
     if (!candidates) return { ok: false, error: 'invalid-candidates' };
-    if (activeSection !== 'home' || !captureService) {
+    if (activeSection !== 'home' || !captureManager) {
       return { ok: false, error: 'no-active-page' };
     }
-    const descriptor =
-      rawTarget === undefined ? captureTargetSelection : parseCaptureTargetDescriptor(rawTarget);
-    if (!descriptor) return { ok: false, error: 'invalid-target' };
-    const target = resolveCaptureTarget(descriptor);
-    if (!target) {
-      return {
-        ok: false,
-        error: descriptor.kind === 'chrome' ? 'bridge-tab-unavailable' : 'no-active-page',
-      };
-    }
+    const tabId = captureTabIdFrom(rawTabId);
+    if (!tabId) return { ok: false, error: 'no-active-page' };
+    const target = captureTargetForTab(tabId);
+    if (!target) return { ok: false, error: 'no-active-page' };
     try {
-      captureTargetSelection = descriptor;
-      const result = await captureService.saveSelected(target, candidates);
+      const result = await captureManager.saveSelected(tabId, target, candidates);
       return { ok: true, result };
     } catch (error) {
       return { ok: false, error: String(error) };
     }
-  });
-
-  ipcMain.handle(IPC.bridgeGetState, (event) => {
-    if (!isTrusted(event)) return null;
-    return bridgeStateForUi();
   });
 
   ipcMain.handle(IPC.backendGetState, (event) => {
@@ -4470,12 +4320,18 @@ async function createWindow(): Promise<void> {
   const sink = backendManager
     ? new VfsCaptureSink(backendManager.client)
     : new FileCaptureSink(path.join(userData, 'captures'));
-  captureService = new CaptureService({
+  captureManager = new CaptureManager({
     sink,
     muxer: new FfmpegMuxer(path.join(userData, 'capture-temp')),
     onState: (snapshot) => {
-      if (snapshot.status !== 'active') captureTabId = null;
-      broadcastToUi(EVENTS.captureState, { ...snapshot, tabId: captureTabId });
+      const isCapturing = snapshot.status === 'active';
+      const wasCapturing = capturingTabs.has(snapshot.tabId);
+      if (isCapturing !== wasCapturing) {
+        if (isCapturing) capturingTabs.add(snapshot.tabId);
+        else capturingTabs.delete(snapshot.tabId);
+        publishTabs();
+      }
+      broadcastToUi(EVENTS.captureState, snapshot);
     },
   });
 
@@ -4526,8 +4382,8 @@ async function createWindow(): Promise<void> {
     saveWindowStateNow();
   });
   win.on('closed', () => {
-    void captureService?.stop();
-    captureService = null;
+    void captureManager?.stopAll();
+    captureManager = null;
     mainGlass?.dispose();
     mainGlass = null;
     for (const pending of pendingPermissions.values()) {
@@ -4584,7 +4440,7 @@ async function createWindow(): Promise<void> {
   sessionReady = true;
   publishTabs();
   publishSection();
-  evaluateChatPresentation({ animate: false, focus: false });
+  evaluateChatPresentation({ animate: true, focus: false });
 
   void chromeFirstFrame.then(() => {
     if (!win || win.isDestroyed()) return;
@@ -4704,8 +4560,9 @@ if (!app.requestSingleInstanceLock()) {
       const saveAgentCandidates = async (candidates: MediaCandidate[], tabId?: string | null) => {
         const tab = resolveToolTab(tabId);
         if (!tab) throw new Error('No matching page tab is available');
-        if (!captureService) throw new Error('Capture service is unavailable');
-        return captureService.saveSelected(
+        if (!captureManager) throw new Error('Capture service is unavailable');
+        return captureManager.saveSelected(
+          tab.id,
           createLocalCaptureTarget(tab.view.webContents, 'agent'),
           candidates
         );
@@ -4803,33 +4660,15 @@ if (!app.requestSingleInstanceLock()) {
             : { closed: false, reason: result.error ?? 'tab-close-failed' };
         },
       });
-      const chromeTools = createChromeTools({
-        getHost: () => chromeBridge,
-        createTarget: (tabId) => resolveCaptureTarget({ kind: 'chrome', tabId }),
-        capture: () => captureService,
-        onCaptureStarted: (tabId) => {
-          captureTargetSelection = { kind: 'chrome', tabId };
-          captureTabId = `chrome:${tabId}`;
-          const state = captureSnapshotForUi();
-          if (state) broadcastToUi(EVENTS.captureState, state);
-        },
-        onCaptureStopped: () => {
-          captureTabId = null;
-          const state = captureSnapshotForUi();
-          if (state) broadcastToUi(EVENTS.captureState, state);
-        },
-      });
       const toolManifests = [
         ...DEFAULT_PI_TOOLS,
         ...browserTools.manifests,
         ...tabTools.manifests,
-        ...chromeTools.manifests,
         ...mediaTools.manifests.filter((tool) => tool.name !== 'process_media'),
       ];
       const toolHandlers = {
         ...browserTools.handlers,
         ...tabTools.handlers,
-        ...chromeTools.handlers,
         ...mediaTools.handlers,
       };
 
@@ -5138,8 +4977,6 @@ if (!app.requestSingleInstanceLock()) {
     backendManager.start();
     automationScheduler?.start();
 
-    startChromeBridge();
-
     const mediaWorkspace = () => backendManager?.getInfo().workspacePath;
     registerMediaProtocol(session.fromPartition('persist:ui').protocol, mediaWorkspace);
     registerMediaProtocol(session.fromPartition(SHARED_PARTITION).protocol, mediaWorkspace);
@@ -5177,8 +5014,6 @@ app.on('will-quit', () => {
   historyStore?.close();
   historyStore = null;
   stopAutoUpdates();
-  void chromeBridge?.stop();
-  chromeBridge = null;
   tray?.destroy();
   tray = null;
   dockIndicator?.dispose();
@@ -5209,8 +5044,8 @@ app.on('before-quit', (event) => {
   backendManager = null;
 
   void (async () => {
-    if (captureService) {
-      await captureService.stop().catch(() => undefined);
+    if (captureManager) {
+      await captureManager.stopAll().catch(() => undefined);
     }
     await manager.stop();
     app.quit();

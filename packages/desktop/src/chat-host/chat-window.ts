@@ -11,6 +11,7 @@ export const CHAT_WINDOW_WIDTH = 400;
 export const CHAT_WINDOW_OVERLAP = 28;
 export const CHAT_SLIDE_DURATION_MS = 380;
 const CHAT_HIDE_DELAY_MS = CHAT_SLIDE_DURATION_MS + 40;
+const CHAT_REVEAL_SETTLE_MS = 50;
 
 export type ChatPresentation = 'off' | 'floating' | 'docked';
 
@@ -219,9 +220,16 @@ export class ChatWindowHost {
     await this.loadPromise;
     if (this.destroyed || this.presentation !== 'floating' || !this.chatWindow) return;
 
+    if (!main.isVisible()) {
+      await this.whenMainVisible(main);
+      if (this.destroyed || this.presentation !== 'floating' || !this.chatWindow) return;
+      if (main.isDestroyed()) return;
+    }
+
     const geometry = computeChatFloatingGeometry(main.getBounds());
     this.clearHideTimer();
-    if (!this.visible) {
+    const revealed = !this.visible;
+    if (revealed) {
       this.terminateAnimation(geometry.closed);
       if (options.focus === false) this.chatWindow.showInactive();
       else this.chatWindow.show();
@@ -232,10 +240,19 @@ export class ChatWindowHost {
     if (previous === 'docked') {
       // Keep the docked size until the window is visible, then open instantly.
       this.terminateAnimation(geometry.open);
-    } else if (animate) {
-      this.startAnimation(geometry.open, CHAT_SLIDE_DURATION_MS);
+      return;
+    }
+    if (revealed) {
+      // The window is fully covered by the main window here, so the settle
+      // cannot expose an unpainted canvas.
+      await this.settleBeforeReveal();
+      if (this.destroyed || this.presentation !== 'floating' || !this.chatWindow) return;
+    }
+    const open = computeChatFloatingGeometry(main.getBounds()).open;
+    if (animate) {
+      this.startAnimation(open, CHAT_SLIDE_DURATION_MS);
     } else {
-      this.terminateAnimation(geometry.open);
+      this.terminateAnimation(open);
     }
   }
 
@@ -349,10 +366,14 @@ export class ChatWindowHost {
     this.backend.animateFrame(this.chatWindow, target, durationMs);
     this.animation = { from, to: target, durationMs, startedAt: Date.now() };
     // The AppKit animator has no completion callback; expire the state so
-    // geometry synchronization re-enables once the slide is over.
+    // geometry synchronization re-enables once the slide is over, and pin the
+    // final frame because the animator can be skipped (inactive app, reduced
+    // motion, fully occluded window).
     this.animationTimer = setTimeout(() => {
       this.animationTimer = null;
       this.animation = null;
+      if (!this.chatWindow || this.chatWindow.isDestroyed()) return;
+      this.backend.setFrame(this.chatWindow, target);
     }, durationMs + 20);
   }
 
@@ -374,6 +395,35 @@ export class ChatWindowHost {
     this.clearAnimationTimer();
     this.backend.setFrame(this.chatWindow, frame);
     this.animation = null;
+  }
+
+  /**
+   * One short tick so a window that was just shown can commit its first frame
+   * before the slide starts exposing it past the main window's edge.
+   */
+  private settleBeforeReveal(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, CHAT_REVEAL_SETTLE_MS));
+  }
+
+  /** Wait for the main window so the sidecar is never visible on its own. */
+  private whenMainVisible(main: BaseWindow): Promise<void> {
+    if (main.isDestroyed() || main.isVisible()) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        clearInterval(timer);
+        main.removeListener('closed', onClosed);
+        resolve();
+      };
+      const onClosed = (): void => finish();
+      // BaseWindow does not emit 'show', so poll visibility instead.
+      const timer = setInterval(() => {
+        if (this.destroyed || main.isDestroyed() || main.isVisible()) finish();
+      }, 16);
+      main.once('closed', onClosed);
+    });
   }
 
   private ensureWindow(): void {

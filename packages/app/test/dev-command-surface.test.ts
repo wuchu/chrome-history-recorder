@@ -8,18 +8,17 @@ function readJson(url: URL): {
 }
 
 const root = readJson(new URL('../../../package.json', import.meta.url));
-const extension = readJson(new URL('../../extension/package.json', import.meta.url));
 const rootScripts = root.scripts ?? {};
-const extensionScripts = extension.scripts ?? {};
 
 describe('development command surface', () => {
-  it('runs the full desktop plus extension stack from pnpm dev', () => {
+  it('runs the desktop stack from pnpm dev', () => {
     const dev = rootScripts.dev ?? '';
     expect(dev).toContain('dev:setup');
     expect(dev).toContain('build:app');
-    expect(dev).toContain('pnpm --filter extension dev');
+    expect(dev).toContain('pnpm --filter ui dev');
     expect(dev).toContain('pnpm --filter desktop dev:electron');
     expect(dev).toContain('BMR_PROFILE=development');
+    expect(dev).not.toContain('extension');
   });
 
   it('keeps debug instrumentation behind an opt-in command', () => {
@@ -30,22 +29,19 @@ describe('development command surface', () => {
   });
 
   it('forces the development profile for focused dev commands', () => {
-    expect(rootScripts['dev:extension']).toContain('BMR_PROFILE=development');
     expect(rootScripts['dev:desktop:ui']).toContain('BMR_PROFILE=development');
   });
 
-  it('no longer exposes the standalone app plus extension or no-browser modes', () => {
+  it('no longer exposes extension or no-browser commands', () => {
     expect(rootScripts['dev:extension-app']).toBeUndefined();
     expect(rootScripts['dev:no-browser']).toBeUndefined();
-    expect(extensionScripts['dev:no-browser']).toBeUndefined();
+    expect(rootScripts['dev:extension']).toBeUndefined();
+    expect(rootScripts['build:extension']).toBeUndefined();
+    expect(rootScripts.zip).toBeUndefined();
   });
 
-  it('removes the NO_BROWSER branch and the retired capability spec', () => {
-    const wxtConfig = fs.readFileSync(
-      new URL('../../extension/wxt.config.ts', import.meta.url),
-      'utf8'
-    );
-    expect(wxtConfig).not.toContain('NO_BROWSER');
+  it('removes the extension package and the retired capability spec', () => {
+    expect(fs.existsSync(new URL('../../extension/package.json', import.meta.url))).toBe(false);
     expect(
       fs.existsSync(new URL('../../../openspec/specs/dev-no-browser-mode', import.meta.url))
     ).toBe(false);

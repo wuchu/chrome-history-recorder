@@ -98,36 +98,32 @@ describe('data home and profile paths', () => {
     );
   });
 
-  it('derives production paths without archive or extension profile', () => {
+  it('derives production paths without archive', () => {
     const paths = profilePaths('/data', 'production');
     expect(paths.workspacePath).toBe('/data/production/workspace');
     expect(paths.userDataPath).toBe('/data/production/user-data');
     expect(paths.launcherPath).toBe('/data/production/launcher.json');
     expect(paths.archivePath).toBeUndefined();
-    expect(paths.extensionProfilePath).toBeUndefined();
   });
 
   it('derives development-only paths', () => {
     const paths = profilePaths('/data', 'development');
     expect(paths.archivePath).toBe('/data/development/archive');
-    expect(paths.extensionProfilePath).toBe('/data/development/extension-profile');
   });
 
   it('assigns distinct default ports per profile and face', () => {
     expect(defaultPorts('production', 'desktop')).toEqual({
       ws: 18765,
       http: 18766,
-      bridge: 18768,
     });
     expect(defaultPorts('development', 'desktop')).toEqual({
       ws: 18775,
       http: 18776,
-      bridge: 18778,
     });
     expect(defaultPorts('production', 'standalone')).toEqual({ ws: 8765, http: 8766 });
     expect(defaultPorts('development', 'standalone')).toEqual({ ws: 9765, http: 9766 });
     expect(defaultPorts('test', 'standalone')).toEqual({ ws: 0, http: 0 });
-    expect(defaultPorts('test', 'desktop')).toEqual({ ws: 0, http: 0, bridge: 0 });
+    expect(defaultPorts('test', 'desktop')).toEqual({ ws: 0, http: 0 });
   });
 });
 
@@ -180,18 +176,14 @@ describe('data home initialization', () => {
       expect(fs.existsSync(target)).toBe(true);
     }
     expect(fs.existsSync(paths.archivePath ?? path.join(paths.root, 'archive'))).toBe(false);
-    expect(
-      fs.existsSync(paths.extensionProfilePath ?? path.join(paths.root, 'extension-profile'))
-    ).toBe(false);
     expect(readProfileManifest(home, 'production')?.appVersion).toBe('1.2.3');
     expect(readWorkspaceMarker(paths.workspacePath)?.profile).toBe('production');
   });
 
-  it('initializes the development subtree with archive and extension profile', () => {
+  it('initializes the development subtree with archive', () => {
     const home = makeTemp();
     const paths = ensureProfileData(home, 'development');
     expect(fs.existsSync(paths.archivePath!)).toBe(true);
-    expect(fs.existsSync(paths.extensionProfilePath!)).toBe(true);
     expect(readWorkspaceMarker(paths.workspacePath)?.profile).toBe('development');
   });
 

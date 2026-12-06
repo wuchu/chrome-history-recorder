@@ -20,12 +20,7 @@ import {
   message,
 } from 'antd';
 import { useDesktopEvent } from '../../bridge/hooks';
-import type {
-  BackendState,
-  BridgeHostState,
-  SearchEngineId,
-  SessionInfo,
-} from '../../bridge/types';
+import type { BackendState, SearchEngineId, SessionInfo } from '../../bridge/types';
 import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
 import { useDesktopTheme, type ThemeMode } from '../../theme';
@@ -119,22 +114,6 @@ function SettingsSurface() {
   const [videoModeHostDraft, setVideoModeHostDraft] = useState('');
   const [workspaceDraft, setWorkspaceDraft] = useState('');
   const [backendState, setBackendState] = useState<BackendState | null>(null);
-  const [bridgeState, setBridgeState] = useState<BridgeHostState | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void api
-      .bridgeGetState()
-      .then((state) => {
-        if (!cancelled) setBridgeState(state);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useDesktopEvent(api.onBridgeState, setBridgeState);
 
   useEffect(() => {
     let cancelled = false;
@@ -465,34 +444,6 @@ function SettingsSurface() {
                     />
                   </Form.Item>
                 </Form>
-              </Card>
-              <Card className="options-card" title="Chrome 桥接">
-                <Paragraph type="secondary" style={{ marginBottom: 12 }}>
-                  扩展只作为本机 CDP 桥：在 Chrome 中启用扩展后，桌面端会把标签页、媒体捕获和 CDP
-                  能力作为工具使用。捕获目标的切换在「捕获」面板完成。
-                </Paragraph>
-                <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                  <Space>
-                    <Badge
-                      status={bridgeState?.connected ? 'success' : 'default'}
-                      text={bridgeState?.connected ? '已连接' : '未连接'}
-                    />
-                    <Text type="secondary">{`端口 ${bridgeState?.port ?? '-'}`}</Text>
-                    <Text type="secondary">{`Profile ${bridgeState?.profile ?? '-'}`}</Text>
-                  </Space>
-                  <Text type="secondary">
-                    {`扩展 ID：${bridgeState?.extensionId ?? '等待连接'} · Chrome ${
-                      bridgeState?.chromeVersion ?? '-'
-                    }`}
-                  </Text>
-                  {bridgeState?.lastError ? (
-                    <Text type="danger">{bridgeState.lastError}</Text>
-                  ) : null}
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    若长时间未连接：确认 Chrome 已加载开发版扩展，并保持桌面端运行。桥接只监听
-                    127.0.0.1，不接受远程连接。
-                  </Text>
-                </Space>
               </Card>
             </>
           }

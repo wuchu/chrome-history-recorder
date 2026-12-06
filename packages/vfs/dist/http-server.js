@@ -173,15 +173,6 @@ class VFSHTTPServer {
      * Handle HTTP request
      */
     async handleRequest(req, res) {
-        // Echo the request origin for extension pages so Private Network Access
-        // preflights succeed. Other web origins get no CORS grant: the local
-        // service is only meant for the extension and local clients.
-        const requestOrigin = req.headers.origin;
-        const isExtensionOrigin = typeof requestOrigin === 'string' && requestOrigin.startsWith('chrome-extension://');
-        if (isExtensionOrigin) {
-            res.setHeader('Access-Control-Allow-Origin', requestOrigin);
-            res.setHeader('Vary', 'Origin');
-        }
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Source-Url, X-Captured-At, X-Assembly-Token, X-BMR-Profile');
         res.setHeader('Access-Control-Allow-Private-Network', 'true');

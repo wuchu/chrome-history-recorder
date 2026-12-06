@@ -2,7 +2,7 @@
 
 ## Purpose
 
-VFS HTTP Server 提供文件下载、缩略图、元数据、统计、健康检查和流式上传端点，供 extension 与本地客户端直接访问工作区媒体。
+VFS HTTP Server 提供文件下载、缩略图、元数据、统计、健康检查和流式上传端点，供本地客户端与开发工具直接访问工作区媒体。
 ## Requirements
 
 ### Requirement: HTTP Server 端点
@@ -12,11 +12,6 @@ VFS Service 必须 (SHALL) 提供 HTTP Server 用于文件下载和缩略图获�
 - **WHEN** VFS Service 启动
 - **THEN** 系统必须 (SHALL) 在端口 8766 启动 HTTP Server
 - **AND** 系统必须 (SHALL) 允许配置自定义端口
-
-#### Scenario: CORS 配置
-- **WHEN** Extension 请求 HTTP Server
-- **THEN** 系统必须 (SHALL) 返回 CORS 头
-- **AND** `Access-Control-Allow-Origin` 必须 (SHALL) 包含 `chrome-extension://*`
 
 ### Requirement: 文件下载端点
 VFS Service 必须 (SHALL) 提供文件下载 HTTP 端点。

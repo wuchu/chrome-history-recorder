@@ -5,37 +5,50 @@ TBD - created by archiving change add-capture-browser. Update Purpose after arch
 ## Requirements
 ### Requirement: Per-view debugger session
 
-The desktop capture host SHALL attach at most one debugger session to a given web content view, and SHALL share that session between capture and agent automation.
+The desktop capture host SHALL attach at most one debugger session to a given web content view, SHALL share that session between capture and agent automation, and SHALL allow different views to run capture sessions concurrently.
 
 #### Scenario: Start capture for a view
+
 - **WHEN** capture is started for a content view
 - **THEN** the host SHALL attach one debugger session to that view
 - **AND** it SHALL enable the CDP Network domain
 
 #### Scenario: Agent uses the same view
+
 - **WHEN** an agent run observes or automates a view that already has a capture session
 - **THEN** the host SHALL reuse the existing debugger session
 - **AND** it SHALL NOT attempt a second attach
 
+#### Scenario: Concurrent views capture independently
+
+- **WHEN** two different content views each start capture
+- **THEN** each view SHALL own its own debugger session and capture session
+- **AND** stopping or detaching one view's session SHALL NOT affect the other
+
 #### Scenario: Stop capture
+
 - **WHEN** capture is stopped or the view is closed
-- **THEN** the host SHALL detach the debugger session
+- **THEN** the host SHALL detach that view's debugger session
+- **AND** it SHALL NOT detach another view's session
 
 ### Requirement: Image capture parity
 
-The desktop host SHALL detect image responses, read their bodies, and ingest them into the VFS with the same deduplication and eligibility rules as the extension.
+The desktop host SHALL detect image responses, read their bodies, and ingest them into the VFS with content-hash deduplication and the configured eligibility rules.
 
 #### Scenario: Image response detected
+
 - **WHEN** a captured response has an image MIME type
 - **AND** the response is within the configured size limit
 - **THEN** the host SHALL read the response body
 - **AND** it SHALL ingest the bytes into the VFS
 
 #### Scenario: Duplicate image
+
 - **WHEN** an ingested image has the same content hash as an existing file
 - **THEN** the host SHALL report the result as a duplicate without creating a second file
 
 #### Scenario: Oversized or unsupported response
+
 - **WHEN** a response exceeds the configured size limit or has an unsupported type
 - **THEN** the host SHALL skip it and record the reason
 
@@ -114,104 +127,39 @@ The desktop host SHALL support user-initiated page scanning and one-shot saving 
 
 ### Requirement: Capture gating and session events
 
-The desktop host SHALL capture only for views that the user or an agent run has explicitly opted in, and SHALL report capture events to the application UI.
+The desktop capture host SHALL capture only for views that the user or an agent run has explicitly opted in, and SHALL report capture events to the application UI with the owning tab id.
 
 #### Scenario: View without opt-in
+
 - **WHEN** a content view has not been opted in by the user or an agent run
 - **THEN** the host SHALL NOT attach a capture session to it
 
 #### Scenario: Capture produces an event
+
 - **WHEN** a candidate is saved, skipped, duplicated, or fails
-- **THEN** the host SHALL emit a capture event
-- **AND** an active capture session SHALL record it in its bounded event log
+- **THEN** the host SHALL emit a capture event carrying the owning tab id
+- **AND** the owning session SHALL record it in its bounded event log
 
 #### Scenario: Capture session ownership
+
 - **WHEN** a content view owns an active capture session
-- **THEN** another view SHALL NOT report the same active session
+- **THEN** only that view's tab SHALL report that session
+- **AND** another view SHALL NOT report it as its own
 
+#### Scenario: Concurrent session events
 
-### Requirement: Remote Chrome capture target
-
-The desktop capture host SHALL accept a bridged Chrome tab as a capture target with the same detection, eligibility, size-limit, deduplication, mux, and ingest rules as a local view. Remote bytes SHALL be returned to the desktop and ingested through the desktop capture sink; the extension SHALL NOT upload media.
-
-#### Scenario: Start capture on a Chrome tab
-
-- **WHEN** the user starts capture with a connected Chrome tab selected
-- **THEN** the host SHALL attach a bridge debugger session to that tab
-- **AND** it SHALL create the single active capture session with a Chrome target identity
-
-#### Scenario: Image parity
-
-- **WHEN** a Chrome target receives a supported image response within the size limit
-- **THEN** the host SHALL request the body over the bridge
-- **AND** it SHALL ingest the bytes with the same duplicate and eligibility rules as a local view
-
-#### Scenario: Buffered video parity
-
-- **WHEN** a Chrome target uses `buffer-only` mode
-- **THEN** the host SHALL track byte ranges from forwarded byte-count events
-- **AND** it SHALL resolve missing ranges through bridge range fetches before assembling and ingesting
-- **AND** it SHALL only ingest a video whose coverage is complete or whose configured gap fill succeeded
-
-#### Scenario: Separate-track mux parity
-
-- **WHEN** a Chrome target yields separate audio-only and video-only resources for the same page and video session
-- **THEN** the host SHALL mux them with the desktop muxer before ingest
-- **AND** mux failure SHALL retain the individual tracks
-
-#### Scenario: Target identity in the session
-
-- **WHEN** a session captures a Chrome target
-- **THEN** the session snapshot SHALL report target kind `chrome`, the connection-scoped tab id, a display label, and the page URL
-- **AND** the capture panel SHALL show that label
-
-#### Scenario: Target unavailable
-
-- **WHEN** no bridge client is connected and the user selects a Chrome target
-- **THEN** the host SHALL reject the start with a disconnected error
-- **AND** it SHALL NOT create a session
-
-### Requirement: Remote target lifecycle
-
-A remote capture session SHALL end when the bridge disconnects, the target tab closes, the user attaches DevTools to the target tab, or the user stops capture. Ending SHALL record a reason and SHALL NEVER leave a half-active remote session.
-
-#### Scenario: Bridge disconnect ends the session
-
-- **WHEN** the bridge connection closes while a remote session is active
-- **THEN** the session SHALL end with status `error` and a `bridge-disconnected` reason
-- **AND** already ingested media SHALL be preserved
-
-#### Scenario: Tab close ends the session
-
-- **WHEN** the captured Chrome tab is closed
-- **THEN** the session SHALL end with a `target-closed` reason
-- **AND** the host SHALL detach the bridge session
-
-#### Scenario: DevTools conflict ends the session
-
-- **WHEN** the user attaches DevTools to the captured Chrome tab
-- **THEN** the session SHALL end with a `debugger-unavailable` reason
-- **AND** the capture panel SHALL show an actionable message
-
-#### Scenario: Manual stop detaches
-
-- **WHEN** the user stops capture for a remote target
-- **THEN** the host SHALL detach the bridge session
-- **AND** the session SHALL retain its summary
-
-#### Scenario: App quit stops remote capture
-
-- **WHEN** the desktop application quits while a remote session is active
-- **THEN** the host SHALL detach the bridge session before shutdown
+- **WHEN** two tabs capture at the same time
+- **THEN** each event SHALL be attributed to its owning tab
+- **AND** a consumer filtering by tab SHALL see only that tab's events
 
 ### Requirement: Host-driven capture configuration
 
-The desktop capture host SHALL derive capture behavior from the persisted capture settings for both local and remote targets: per-host video mode, global default video mode, enabled video types, capture-videos switch, and size limits. An explicit session-level mode chosen in the capture panel SHALL override the host-derived default for that session.
+The desktop capture host SHALL derive capture behavior from the persisted capture settings for every per-tab session: per-host video mode, global default video mode, enabled video types, capture-videos switch, gap-fill default, and size limits. A per-tab video-mode or gap-fill choice SHALL override the default only for that tab's session.
 
 #### Scenario: Per-host default
 
 - **WHEN** capture starts for a page whose host has a configured video mode
-- **THEN** the session SHALL use that mode unless the user chose a session override
+- **THEN** that session SHALL use the mode unless the tab has a session override
 - **AND** the session snapshot SHALL report the effective mode
 
 #### Scenario: Global default
@@ -219,13 +167,21 @@ The desktop capture host SHALL derive capture behavior from the persisted captur
 - **WHEN** capture starts for a host without a configured mode
 - **THEN** the session SHALL use the global default video mode
 
-#### Scenario: Session override
+#### Scenario: Per-tab override
 
-- **WHEN** the user selects a video mode in the capture panel
-- **THEN** that mode SHALL apply to the current session for either target kind
+- **WHEN** the user selects a video mode or gap-fill value in the capture panel for a tab
+- **THEN** that value SHALL apply only to that tab's session
+- **AND** other active sessions SHALL keep their own effective values
+
+#### Scenario: Concurrent sessions share defaults
+
+- **WHEN** settings change while multiple sessions are active
+- **THEN** unchanged defaults SHALL apply to every session that has no per-tab override
+- **AND** an overridden value SHALL remain in effect only for its tab
 
 #### Scenario: Enabled types and limits
 
 - **WHEN** a video response's MIME type is not in the enabled list, capture videos is off, or a size limit is exceeded
 - **THEN** the host SHALL skip the response
-- **AND** it SHALL record the skip reason in the session
+- **AND** it SHALL record the skip reason in the owning tab's session
+
