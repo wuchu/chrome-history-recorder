@@ -6,7 +6,7 @@ import {
   type ViewLayout,
 } from './layout';
 
-export type GlassRegionId = 'titlebar' | 'nav' | 'toolbar' | 'chat' | 'chat-floating';
+type GlassRegionId = 'titlebar' | 'nav' | 'toolbar' | 'chat' | 'chat-floating';
 
 export interface GlassRegion {
   id: GlassRegionId;
@@ -17,7 +17,7 @@ export interface GlassRegion {
   cornerRadius: number;
 }
 
-export interface GlassRegionOptions {
+interface GlassRegionOptions {
   section?: SectionId;
   chatDock?: ChatDock;
 }

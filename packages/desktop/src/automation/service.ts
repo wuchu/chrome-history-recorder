@@ -11,7 +11,7 @@ import type {
   CapturedTriggerContext,
 } from './types';
 
-export interface AutomationServiceOptions {
+interface AutomationServiceOptions {
   store: AutomationTaskStore;
   chat: ChatStore;
   manager: AgentRunManager;
@@ -22,7 +22,7 @@ export interface AutomationServiceOptions {
   now?: () => number;
 }
 
-export function formatAutomationGoal(
+function formatAutomationGoal(
   task: AutomationTask,
   trigger: AutomationTriggerKind,
   context?: CapturedTriggerContext | null

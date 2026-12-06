@@ -11,14 +11,14 @@ export interface TabToolInfo {
   closable: boolean;
 }
 
-export interface TabToolOptions {
+interface TabToolOptions {
   listTabs: () => TabToolInfo[];
   openTab: (url: string) => Promise<TabToolInfo>;
   activateTab: (tabId: string) => Promise<TabToolInfo>;
   closeTab: (tabId: string) => Promise<{ closed: boolean; reason?: string }>;
 }
 
-export interface TabToolSet {
+interface TabToolSet {
   manifests: PiToolManifest[];
   handlers: Record<string, PiToolHandler>;
 }

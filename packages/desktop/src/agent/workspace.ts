@@ -4,8 +4,8 @@ import type { PiToolHandler, PiToolManifest, PiToolResult } from './pi/protocol'
 
 export const WORKSPACE_DIR_NAME = 'ai-workspace';
 export const WORKSPACE_LIST_LIMIT = 200;
-export const WORKSPACE_READ_LIMIT = 256 * 1024;
-export const WORKSPACE_WRITE_LIMIT = 256 * 1024;
+const WORKSPACE_READ_LIMIT = 256 * 1024;
+const WORKSPACE_WRITE_LIMIT = 256 * 1024;
 export const WORKSPACE_AGENTS_LIMIT = 8 * 1024;
 
 export class WorkspaceError extends Error {
@@ -15,26 +15,26 @@ export class WorkspaceError extends Error {
   }
 }
 
-export interface WorkspaceEntry {
+interface WorkspaceEntry {
   name: string;
   type: 'file' | 'directory' | 'symlink' | 'other';
   size: number | null;
 }
 
-export interface WorkspaceListing {
+interface WorkspaceListing {
   path: string;
   entries: WorkspaceEntry[];
   truncated: boolean;
 }
 
-export interface WorkspaceFile {
+interface WorkspaceFile {
   path: string;
   size: number;
   truncated: boolean;
   content: string;
 }
 
-export interface WorkspaceContext {
+interface WorkspaceContext {
   path: string;
   content: string;
 }
@@ -143,12 +143,12 @@ export function readWorkspaceFile(
   };
 }
 
-export interface WorkspaceWriteResult {
+interface WorkspaceWriteResult {
   path: string;
   bytes: number;
 }
 
-export interface WorkspaceDirectoryResult {
+interface WorkspaceDirectoryResult {
   path: string;
   created: true;
 }
@@ -286,7 +286,7 @@ function textResult(payload: unknown): PiToolResult {
   };
 }
 
-export const WORKSPACE_LIST_TOOL: PiToolManifest = {
+const WORKSPACE_LIST_TOOL: PiToolManifest = {
   name: 'list_dir',
   label: 'List workspace files',
   description:
@@ -309,7 +309,7 @@ export const WORKSPACE_LIST_TOOL: PiToolManifest = {
   },
 };
 
-export const WORKSPACE_READ_TOOL: PiToolManifest = {
+const WORKSPACE_READ_TOOL: PiToolManifest = {
   name: 'read_file',
   label: 'Read workspace file',
   description:
@@ -334,7 +334,7 @@ export const WORKSPACE_READ_TOOL: PiToolManifest = {
   },
 };
 
-export const WORKSPACE_WRITE_TOOL: PiToolManifest = {
+const WORKSPACE_WRITE_TOOL: PiToolManifest = {
   name: 'write_file',
   label: 'Write workspace file',
   description:
@@ -360,7 +360,7 @@ export const WORKSPACE_WRITE_TOOL: PiToolManifest = {
   },
 };
 
-export const WORKSPACE_MKDIR_TOOL: PiToolManifest = {
+const WORKSPACE_MKDIR_TOOL: PiToolManifest = {
   name: 'make_dir',
   label: 'Create workspace directory',
   description:
@@ -390,7 +390,7 @@ export const WORKSPACE_TOOL_MANIFESTS: PiToolManifest[] = [
   WORKSPACE_MKDIR_TOOL,
 ];
 
-export interface WorkspaceTools {
+interface WorkspaceTools {
   manifests: PiToolManifest[];
   handlers: Record<string, PiToolHandler>;
 }

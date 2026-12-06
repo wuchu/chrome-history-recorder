@@ -13,14 +13,14 @@ import {
   type ParsedMediaQuery,
 } from './media-search-query';
 
-export interface TagSuggestionSource {
+interface TagSuggestionSource {
   name: string;
   label?: string | null;
   usage_count?: number;
   is_pinned?: number;
 }
 
-export interface DomainSuggestionSource {
+interface DomainSuggestionSource {
   domain: string;
   count: number;
 }
@@ -51,7 +51,7 @@ export interface MediaSearchSuggestion {
   score: number;
 }
 
-export interface NoResultAction {
+interface NoResultAction {
   id: string;
   label: string;
   nextQuery: string;

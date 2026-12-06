@@ -13,7 +13,7 @@ import {
   sanitizeDisabledSkillNames,
 } from './manager';
 
-export interface SkillsIpcDeps {
+interface SkillsIpcDeps {
   getRoot: () => string | null;
   getDisabled: () => readonly string[];
   setDisabled: (names: string[]) => void;

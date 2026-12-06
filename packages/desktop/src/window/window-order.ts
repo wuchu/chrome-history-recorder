@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const requireNative = createRequire(__filename);
 
-export type WindowOrderMode = 'native' | 'js';
+type WindowOrderMode = 'native' | 'js';
 
 export interface WindowOrderBackend {
   readonly mode: WindowOrderMode;
@@ -45,7 +45,7 @@ export function resolveWindowOrderAddonPath(): string | null {
   return null;
 }
 
-export interface LoadWindowOrderOptions {
+interface LoadWindowOrderOptions {
   platform?: NodeJS.Platform;
   resolvePath?: () => string | null;
 }

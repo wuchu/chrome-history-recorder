@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isInsideWorkspace } from './workspace';
 
 export const SKILLS_DIR_NAME = 'skills';
-export const SKILL_NAME_LIMIT = 64;
+const SKILL_NAME_LIMIT = 64;
 export const SKILL_DESCRIPTION_LIMIT = 1024;
 export const SKILL_BODY_LIMIT = 32 * 1024;
 export const SKILL_COUNT_LIMIT = 50;
@@ -19,7 +19,7 @@ export interface WorkspaceSkill {
   bodyBytes: number;
 }
 
-export type WorkspaceSkillDiagnosticCode =
+type WorkspaceSkillDiagnosticCode =
   | 'missing-frontmatter'
   | 'missing-name'
   | 'invalid-name'
@@ -39,12 +39,12 @@ export interface WorkspaceSkillDiagnostic {
   message: string;
 }
 
-export interface WorkspaceSkills {
+interface WorkspaceSkills {
   skills: WorkspaceSkill[];
   diagnostics: WorkspaceSkillDiagnostic[];
 }
 
-export interface SkillFrontmatter {
+interface SkillFrontmatter {
   name: string | null;
   description: string | null;
   body: string;
@@ -64,7 +64,7 @@ export function isValidSkillName(name: string): boolean {
   return name.length > 0 && name.length <= SKILL_NAME_LIMIT && SKILL_NAME_PATTERN.test(name);
 }
 
-export function escapeSkillXml(value: string): string {
+function escapeSkillXml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => XML_ESCAPES[character] ?? character);
 }
 

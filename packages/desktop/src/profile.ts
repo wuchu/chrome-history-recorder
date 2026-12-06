@@ -17,13 +17,13 @@ import {
   type ProfilePaths,
 } from 'vfs';
 
-export interface DesktopProfileOptions {
+interface DesktopProfileOptions {
   env?: NodeJS.ProcessEnv;
   isPackaged?: boolean;
   homedir?: string;
 }
 
-export interface DesktopProfileContext {
+interface DesktopProfileContext {
   profile: DataProfile;
   dataHomePath: string;
   paths: ProfilePaths;

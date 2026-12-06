@@ -13,7 +13,7 @@ export interface HistoryEntry {
   lastVisit: number;
 }
 
-export interface HistoryStoreOptions {
+interface HistoryStoreOptions {
   databasePath: string;
   Database: DatabaseConstructor;
   now?: () => number;

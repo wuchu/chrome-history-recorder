@@ -29,7 +29,7 @@ const THUMBNAIL_DIMENSIONS: Record<string, number> = {
 
 const HASH_PATTERN = /^[a-f0-9]{16}$/i;
 
-export interface MediaResolution {
+interface MediaResolution {
   filePath: string;
   mimeType: string;
   downloadName: string;

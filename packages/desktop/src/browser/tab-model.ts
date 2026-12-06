@@ -1,9 +1,9 @@
-export interface TabRecord {
+interface TabRecord {
   id: string;
   closable: boolean;
 }
 
-export interface TabRemoval {
+interface TabRemoval {
   removed: TabRecord;
   activeId: string | null;
 }

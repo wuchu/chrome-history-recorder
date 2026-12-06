@@ -1,4 +1,4 @@
-export type AgentTerminalErrorCode =
+type AgentTerminalErrorCode =
   | 'page-failure-limit'
   | 'navigation-failed'
   | 'runtime-error'

@@ -10,7 +10,7 @@ import { saveCandidates, scanPage, type OneShotSaveResult } from './one-shot';
 import type { CaptureTarget } from './target';
 import { CaptureRunner } from './capture-runner';
 
-export interface CaptureManagerOptions {
+interface CaptureManagerOptions {
   sink: CaptureSink;
   muxer: Muxer;
   onState?: (snapshot: CaptureSessionSnapshot) => void;

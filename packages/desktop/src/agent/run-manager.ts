@@ -23,7 +23,7 @@ import {
 
 export type { AgentRunEvent } from './types';
 
-export type AgentRunDriverOperation = 'start' | 'pause' | 'resume' | 'stop' | 'takeover';
+type AgentRunDriverOperation = 'start' | 'pause' | 'resume' | 'stop' | 'takeover';
 
 /**
  * The driver starts or observes the actual agent. `start` must return once the
@@ -42,7 +42,7 @@ export interface AgentRunScheduler {
   clearTimeout(handle: unknown): void;
 }
 
-export interface StartAgentRunInput {
+interface StartAgentRunInput {
   goal: string;
   targetUrl?: string | null;
   profile?: AgentProfile;
@@ -50,7 +50,7 @@ export interface StartAgentRunInput {
   metadata?: Record<string, unknown> | null;
 }
 
-export interface AgentRunManagerOptions {
+interface AgentRunManagerOptions {
   store: AgentRunStore;
   driver?: AgentRunDriver;
   onEvent?: (event: AgentRunEvent) => void;
@@ -69,7 +69,7 @@ export class AgentRunConflictError extends Error {
   }
 }
 
-export class AgentRunNoActiveError extends Error {
+class AgentRunNoActiveError extends Error {
   constructor() {
     super('No active agent run');
     this.name = 'AgentRunNoActiveError';

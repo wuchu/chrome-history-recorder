@@ -9,7 +9,7 @@ export function shouldKeepAddressDraft(draft: string, url: string): boolean {
   return Boolean(draft) && draft !== url && draft !== elideUrl(url);
 }
 
-export interface InlineCompletionState {
+interface InlineCompletionState {
   inline: string | null;
   value: string;
   base: string;

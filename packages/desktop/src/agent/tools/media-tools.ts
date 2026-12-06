@@ -36,7 +36,7 @@ export interface LibraryBackend {
   fileUrl(hash: string, download?: boolean): string;
 }
 
-export interface MediaToolOptions {
+interface MediaToolOptions {
   getPage: (tabId?: string | null) => MediaPage | null;
   saveCandidates: (
     candidates: MediaCandidate[],
@@ -49,7 +49,7 @@ export interface MediaToolOptions {
   resolveVisionTarget?: (runId: string) => MediaVisionTarget;
 }
 
-export interface MediaToolSet {
+interface MediaToolSet {
   manifests: PiToolManifest[];
   handlers: Record<string, PiToolHandler>;
 }

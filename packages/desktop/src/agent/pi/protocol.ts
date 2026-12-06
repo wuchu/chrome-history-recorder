@@ -2,7 +2,7 @@ import type { AgentStepKind } from '../types';
 
 export type PiRunMode = 'start' | 'resume';
 
-export interface PiProviderModel {
+interface PiProviderModel {
   id: string;
   name?: string;
   input?: Array<'text' | 'image'>;
@@ -53,7 +53,7 @@ export type PiToolHandler = (
   context: PiToolContext
 ) => PiToolResult | Promise<PiToolResult>;
 
-export interface PiAgentInitConfig {
+interface PiAgentInitConfig {
   runId: string;
   mode: PiRunMode;
   goal: string;

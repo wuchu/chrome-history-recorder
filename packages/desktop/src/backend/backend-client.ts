@@ -10,7 +10,7 @@ import type {
   UploadResult,
 } from './types';
 
-export interface BackendClientOptions {
+interface BackendClientOptions {
   wsUrl: string;
   httpBaseUrl: string;
   profile?: DataProfile;

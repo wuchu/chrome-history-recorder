@@ -4,7 +4,7 @@ import path from 'node:path';
 import { mimeToExtension } from './filters';
 import type { CaptureSink, SaveMediaInput, SavedMedia } from './types';
 
-export interface BackendUploadClient {
+interface BackendUploadClient {
   upload(input: {
     bytes: Buffer;
     mimeType: string;

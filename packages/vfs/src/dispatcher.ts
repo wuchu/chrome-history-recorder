@@ -28,7 +28,7 @@ export interface VFSResponse {
 /**
  * Create success response
  */
-export function createSuccessResponse(data: unknown, id?: number): VFSResponse {
+function createSuccessResponse(data: unknown, id?: number): VFSResponse {
   return {
     id,
     success: true,
@@ -39,7 +39,7 @@ export function createSuccessResponse(data: unknown, id?: number): VFSResponse {
 /**
  * Create error response
  */
-export function createErrorResponse(error: string, id?: number): VFSResponse {
+function createErrorResponse(error: string, id?: number): VFSResponse {
   return {
     id,
     success: false,

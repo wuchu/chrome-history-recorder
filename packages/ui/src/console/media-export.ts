@@ -12,7 +12,7 @@ import { buildVfsFileUrl } from './media/utils/media';
 import type { CombinedMediaItem } from './media/hooks/useCombinedMedia';
 
 export const MAX_EXPORT_FILES = 500;
-export const MAX_EXPORT_BYTES = 1024 * 1024 * 1024;
+const MAX_EXPORT_BYTES = 1024 * 1024 * 1024;
 
 const WINDOWS_RESERVED_NAMES = new Set([
   'con',
@@ -62,12 +62,12 @@ export interface ExportProgress {
   currentName: string;
 }
 
-export interface ExportFailure {
+interface ExportFailure {
   hash: string;
   reason: string;
 }
 
-export interface ExportResult {
+interface ExportResult {
   fileName: string;
   exported: number;
   failures: ExportFailure[];
@@ -76,7 +76,7 @@ export interface ExportResult {
 export class ExportLimitError extends Error {}
 export class ExportCancelledError extends Error {}
 
-export interface ExportOptions {
+interface ExportOptions {
   signal?: AbortSignal;
   onProgress?: (progress: ExportProgress) => void;
 }

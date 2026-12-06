@@ -13,7 +13,7 @@ import { TrackPairer, type Muxer, type TrackPair } from './mux';
 import type { CaptureTarget } from './target';
 import { resolveVideoCaptureMode } from './video-mode';
 
-export interface CaptureRunnerOptions {
+interface CaptureRunnerOptions {
   tabId: string;
   sink: CaptureSink;
   muxer: Muxer;

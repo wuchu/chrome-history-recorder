@@ -1,12 +1,12 @@
 import { isSearchEngineId, type SearchEngineId } from '../ipc/contract';
 
-export interface SearchEngineDefinition {
+interface SearchEngineDefinition {
   id: SearchEngineId;
   label: string;
   template: string;
 }
 
-export const SEARCH_ENGINES: Record<SearchEngineId, SearchEngineDefinition> = {
+const SEARCH_ENGINES: Record<SearchEngineId, SearchEngineDefinition> = {
   google: {
     id: 'google',
     label: 'Google',

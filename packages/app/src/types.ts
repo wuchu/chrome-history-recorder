@@ -84,13 +84,13 @@ export interface LegacySchedulingConfig {
   mediaArchiveConcurrency?: number;
 }
 
-export function normalizeConcurrency(value: unknown): number {
+function normalizeConcurrency(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.min(MAX_TASK_CONCURRENCY, Math.max(MIN_TASK_CONCURRENCY, Math.floor(value)))
     : DEFAULT_TASK_CONCURRENCY;
 }
 
-export function normalizeVideoCaptureMode(
+function normalizeVideoCaptureMode(
   value: unknown,
   fallback: VideoCaptureMode = DEFAULT_VIDEO_CAPTURE_MODE
 ): VideoCaptureMode {

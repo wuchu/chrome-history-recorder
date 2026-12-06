@@ -10,7 +10,7 @@ export interface OmniboxTabCandidate {
   active: boolean;
 }
 
-export interface RankOmniboxInput {
+interface RankOmniboxInput {
   query: string;
   target: OmniboxTarget;
   engine: SearchEngineId;
@@ -19,7 +19,7 @@ export interface RankOmniboxInput {
   now?: number;
 }
 
-export interface RankedOmniboxResults {
+interface RankedOmniboxResults {
   suggestions: OmniboxSuggestion[];
   inline: string | null;
 }

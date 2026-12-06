@@ -21,7 +21,7 @@ export const ACTIVE_AGENT_RUN_STATUSES = [
   'interrupted',
 ] as const;
 
-export type ActiveAgentRunStatus = (typeof ACTIVE_AGENT_RUN_STATUSES)[number];
+type ActiveAgentRunStatus = (typeof ACTIVE_AGENT_RUN_STATUSES)[number];
 
 export const BLOCKING_AGENT_RUN_STATUSES = ['queued', 'running', 'waiting_for_user'] as const;
 
@@ -29,9 +29,9 @@ export type BlockingAgentRunStatus = (typeof BLOCKING_AGENT_RUN_STATUSES)[number
 
 export type AgentRunLimit = 'step' | 'duration';
 
-export const TERMINAL_AGENT_RUN_STATUSES = ['completed', 'failed', 'stopped'] as const;
+const TERMINAL_AGENT_RUN_STATUSES = ['completed', 'failed', 'stopped'] as const;
 
-export type TerminalAgentRunStatus = (typeof TERMINAL_AGENT_RUN_STATUSES)[number];
+type TerminalAgentRunStatus = (typeof TERMINAL_AGENT_RUN_STATUSES)[number];
 
 export const AGENT_STEP_KINDS = [
   'plan',

@@ -30,9 +30,9 @@ import {
 
 const LAUNCHER_CONFIG_VERSION = 1;
 
-export type AppWorkspaceSource = WorkspaceSource | 'config';
+type AppWorkspaceSource = WorkspaceSource | 'config';
 
-export interface LauncherConfig {
+interface LauncherConfig {
   version: number;
   workspacePath: string;
   profile: DataProfile;
@@ -60,7 +60,7 @@ export interface WorkspaceInfo {
   pendingPath?: string;
 }
 
-export type WorkspaceErrorCode =
+type WorkspaceErrorCode =
   | 'invalid-path'
   | 'forbidden-path'
   | 'parent-missing'
@@ -83,7 +83,7 @@ export class WorkspaceConfigError extends Error {
   }
 }
 
-export interface WorkspaceOptions {
+interface WorkspaceOptions {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   homedir?: string;
@@ -92,7 +92,7 @@ export interface WorkspaceOptions {
   launcherConfigPath?: string;
 }
 
-export interface ValidateWorkspaceOptions extends WorkspaceOptions {
+interface ValidateWorkspaceOptions extends WorkspaceOptions {
   currentPath?: string;
 }
 
@@ -529,7 +529,7 @@ const SOURCE_LABELS: Record<AppWorkspaceSource, string> = {
   default: '默认值',
 };
 
-export function describeWorkspaceSource(source: AppWorkspaceSource): string {
+function describeWorkspaceSource(source: AppWorkspaceSource): string {
   return SOURCE_LABELS[source];
 }
 

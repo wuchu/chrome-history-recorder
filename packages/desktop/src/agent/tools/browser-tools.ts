@@ -33,7 +33,7 @@ export interface BrowserPage {
   captureScreenshot(): Promise<BrowserScreenshot | null>;
 }
 
-export interface BrowserToolOptions {
+interface BrowserToolOptions {
   getPage: (tabId?: string | null) => BrowserPage | null;
   policy?: BrowserPolicy;
   failureTracker?: PageFailureTracker;
@@ -44,7 +44,7 @@ export interface BrowserToolOptions {
   retryBaseDelayMs?: number;
 }
 
-export interface BrowserToolSet {
+interface BrowserToolSet {
   manifests: PiToolManifest[];
   handlers: Record<string, PiToolHandler>;
 }

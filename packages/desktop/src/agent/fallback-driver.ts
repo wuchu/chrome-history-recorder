@@ -1,7 +1,7 @@
 import type { AgentRunDriver } from './run-manager';
 import type { AgentRun } from './types';
 
-export interface FallbackAgentDriverOptions {
+interface FallbackAgentDriverOptions {
   primary: AgentRunDriver;
   fallback: AgentRunDriver;
   onFallback?: (error: unknown, run: AgentRun) => void;

@@ -4,7 +4,7 @@ import type { MediaStorageInfo, MediaStorageUpdateResult } from '../../console/t
 
 const { Paragraph, Text } = Typography;
 
-export interface MediaStorageCardProps {
+interface MediaStorageCardProps {
   info: MediaStorageInfo | null;
   saving: boolean;
   onRefresh: () => void;

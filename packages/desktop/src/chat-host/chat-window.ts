@@ -6,16 +6,16 @@ import { createGlassController, type GlassRegionController } from '../window/gla
 import { computeFloatingGlassRegion } from '../window/glass-regions';
 import { windowOrderBackend, type WindowOrderBackend } from '../window/window-order';
 
-export const CHAT_WINDOW_WIDTH = 400;
+const CHAT_WINDOW_WIDTH = 400;
 /** The chat window tucks 28px behind the main window's right edge when open. */
-export const CHAT_WINDOW_OVERLAP = 28;
-export const CHAT_SLIDE_DURATION_MS = 380;
+const CHAT_WINDOW_OVERLAP = 28;
+const CHAT_SLIDE_DURATION_MS = 380;
 const CHAT_HIDE_DELAY_MS = CHAT_SLIDE_DURATION_MS + 40;
 const CHAT_REVEAL_SETTLE_MS = 50;
 
 export type ChatPresentation = 'off' | 'floating' | 'docked';
 
-export interface ChatFloatingGeometry {
+interface ChatFloatingGeometry {
   open: Rectangle;
   closed: Rectangle;
 }
@@ -24,7 +24,7 @@ export interface ChatFloatingGeometry {
  * Floating chat geometry in Electron screen coordinates. Open tucks 28px under
  * the main window; closed moves the whole 400px window under it.
  */
-export function computeChatFloatingGeometry(main: Rectangle): ChatFloatingGeometry {
+function computeChatFloatingGeometry(main: Rectangle): ChatFloatingGeometry {
   const right = main.x + main.width;
   const base = { y: main.y, width: CHAT_WINDOW_WIDTH, height: main.height };
   return {
@@ -33,7 +33,7 @@ export function computeChatFloatingGeometry(main: Rectangle): ChatFloatingGeomet
   };
 }
 
-export interface ChatWindowHostOptions {
+interface ChatWindowHostOptions {
   getMainWindow: () => BaseWindow | null;
   loadContent: (contents: WebContents) => Promise<void>;
   backgroundColor?: string;

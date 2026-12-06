@@ -7,7 +7,7 @@ import {
 } from '../types';
 import type { PiToolContent, PiToolHandler, PiToolManifest, PiToolResult } from './protocol';
 
-export const REPORT_STEP_TOOL: PiToolManifest = {
+const REPORT_STEP_TOOL: PiToolManifest = {
   name: 'report_step',
   label: 'Report step',
   description:
@@ -30,7 +30,7 @@ export const REPORT_STEP_TOOL: PiToolManifest = {
 
 export const DEFAULT_PI_TOOLS: PiToolManifest[] = [REPORT_STEP_TOOL];
 
-export const reportStepHandler: PiToolHandler = async (args) => {
+const reportStepHandler: PiToolHandler = async (args) => {
   const title = stringValue(readRecord(args), 'title') ?? 'Reported step';
   return {
     content: [{ type: 'text', text: `Recorded step: ${title}` }],
@@ -143,7 +143,7 @@ function compactValue(value: unknown): unknown {
   }
 }
 
-export interface ToolStepPatchInput {
+interface ToolStepPatchInput {
   toolName: string;
   result: unknown;
   isError: boolean;

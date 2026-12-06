@@ -14,7 +14,7 @@ import {
 import { isInsideWorkspace } from '../agent/workspace';
 import type { SkillCatalog, SkillImportResult, SkillImportSkipReason } from '../ipc/contract';
 
-export const SKILL_IMPORT_FILE_LIMIT = 1024 * 1024;
+const SKILL_IMPORT_FILE_LIMIT = 1024 * 1024;
 export const SKILL_IMPORT_BATCH_LIMIT = 100;
 
 export function sanitizeDisabledSkillNames(raw: unknown): string[] {

@@ -1,7 +1,7 @@
 import { ToolTimeline } from './ToolTimeline';
 import { activityLabel, turnStatusLine, type TurnActivity } from './view-model';
 
-export interface TurnActivityBubbleProps {
+interface TurnActivityBubbleProps {
   activity: TurnActivity | null;
   sending: boolean;
   text: string;

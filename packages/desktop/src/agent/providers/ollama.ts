@@ -1,4 +1,4 @@
-export interface OllamaAvailabilityOptions {
+interface OllamaAvailabilityOptions {
   baseUrl: string;
   modelId: string;
   timeoutMs?: number;
@@ -9,7 +9,7 @@ interface OllamaTagsResponse {
   models?: Array<{ name?: string; model?: string }>;
 }
 
-export interface OllamaListOptions {
+interface OllamaListOptions {
   baseUrl: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;

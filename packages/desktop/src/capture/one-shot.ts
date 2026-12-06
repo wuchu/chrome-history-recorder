@@ -80,7 +80,7 @@ const SCAN_SCRIPT = `(() => {
   };
 })()`;
 
-export interface SavedCandidateItem {
+interface SavedCandidateItem {
   candidateId: string;
   hash: string;
   path: string;
@@ -126,7 +126,7 @@ export async function scanPage(target: CaptureTarget): Promise<PageScanResult> {
   };
 }
 
-export interface LoadedMedia {
+interface LoadedMedia {
   bytes: Buffer;
   mimeType: string;
   sourceUrl: string;
@@ -213,7 +213,7 @@ export async function loadCandidateMedia(
   }
 }
 
-export interface SaveCandidatesOptions {
+interface SaveCandidatesOptions {
   maxBytes: number;
   /** Bounded per-candidate attempts for transient fetch/save failures. */
   attempts?: number;

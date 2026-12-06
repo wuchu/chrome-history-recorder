@@ -65,7 +65,7 @@ const WINDOWS_RESERVED_NAMES = new Set([
 /**
  * Make an AI-generated name safe for a download header and a ZIP entry.
  */
-export function sanitizeDownloadName(raw: string): string {
+function sanitizeDownloadName(raw: string): string {
   let name = raw
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]/g, '')

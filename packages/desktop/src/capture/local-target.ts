@@ -11,7 +11,7 @@ import type {
 
 const DEBUGGER_PROTOCOL_VERSION = '1.3';
 
-export class LocalDebuggerChannel implements DebuggerChannel {
+class LocalDebuggerChannel implements DebuggerChannel {
   private readonly messageListeners = new Set<(method: string, params: unknown) => void>();
   private readonly detachListeners = new Set<(reason: string) => void>();
   private readonly boundMessage = (_event: unknown, method: string, params: unknown): void => {
@@ -93,7 +93,7 @@ function refererHeaders(pageUrl: string): Record<string, string> {
   }
 }
 
-export class LocalPageFetcher implements PageFetcher {
+class LocalPageFetcher implements PageFetcher {
   constructor(private readonly webContents: WebContents) {}
 
   getUrl(): string {

@@ -13,7 +13,7 @@ export function defaultMediaStoragePath(workspacePath: string): string {
   return path.join(workspacePath, 'blobs');
 }
 
-export function resolveMediaStoragePath(workspacePath: string, configured: string): string {
+function resolveMediaStoragePath(workspacePath: string, configured: string): string {
   const trimmed = configured.trim();
   return trimmed ? trimmed : defaultMediaStoragePath(workspacePath);
 }

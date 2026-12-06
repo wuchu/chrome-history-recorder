@@ -4,7 +4,7 @@ import type { AgentRunManager, AgentRunDriver } from './run-manager';
 import type { MediaPage } from './tools/media-tools';
 import type { AgentRun } from './types';
 
-export interface RuleBasedAgentDriverOptions {
+interface RuleBasedAgentDriverOptions {
   manager: AgentRunManager;
   getPage: () => MediaPage | null;
   saveCandidates: (candidates: MediaCandidate[]) => Promise<OneShotSaveResult>;
@@ -14,7 +14,7 @@ export interface RuleBasedAgentDriverOptions {
   maxCandidates?: number;
 }
 
-export interface RankedCandidate {
+interface RankedCandidate {
   candidate: MediaCandidate;
   score: number;
   reason: 'keyword-match' | 'largest-media';
@@ -37,7 +37,7 @@ function isFetchable(candidate: MediaCandidate): boolean {
  * Rank candidates for the no-model fallback. Keyword matches in the label/URL
  * win; otherwise the largest media is preferred.
  */
-export function rankRuleCandidates(candidates: MediaCandidate[], goal: string): RankedCandidate[] {
+function rankRuleCandidates(candidates: MediaCandidate[], goal: string): RankedCandidate[] {
   const tokens = tokenize(goal);
   const scored = candidates.map((candidate) => {
     const text =

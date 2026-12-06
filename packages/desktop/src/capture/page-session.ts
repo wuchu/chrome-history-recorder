@@ -16,7 +16,7 @@ import type { CaptureConfig, CaptureEventInput, CompletedTrack, TrackKind } from
 const COMPLETION_IDLE_MS = 1500;
 const MAX_GAP_COUNT = 20;
 
-export interface PageSessionCallbacks {
+interface PageSessionCallbacks {
   onEvent: (event: CaptureEventInput) => void;
   onImage: (input: {
     bytes: Buffer;

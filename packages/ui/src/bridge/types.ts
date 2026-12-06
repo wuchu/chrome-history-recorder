@@ -187,47 +187,47 @@ export interface IpcResult {
   error?: string;
 }
 
-export interface CaptureScanResult extends IpcResult {
+interface CaptureScanResult extends IpcResult {
   result?: PageScanResult;
 }
 
-export interface CaptureSaveResult extends IpcResult {
+interface CaptureSaveResult extends IpcResult {
   result?: unknown;
 }
 
-export interface SessionSetProfileResult extends IpcResult {
+interface SessionSetProfileResult extends IpcResult {
   info?: SessionInfo;
 }
 
-export interface ClearSiteDataResult extends IpcResult {
+interface ClearSiteDataResult extends IpcResult {
   error?: string;
 }
 
-export interface LaunchAtLoginResult extends IpcResult {
+interface LaunchAtLoginResult extends IpcResult {
   preferences?: AppPreferences;
 }
 
-export interface PanelActionResult extends IpcResult {
+interface PanelActionResult extends IpcResult {
   panels?: PanelState;
   preferences?: AppPreferences;
 }
 
-export interface BackendRestartResult {
+interface BackendRestartResult {
   ok: boolean;
   state?: BackendState | null;
 }
 
-export interface BackendRequestResponse extends IpcResult {
+interface BackendRequestResponse extends IpcResult {
   result?: BackendRequestResult;
 }
 
-export type FindActionResult = IpcResult;
+type FindActionResult = IpcResult;
 
-export interface ZoomActionResult extends IpcResult {
+interface ZoomActionResult extends IpcResult {
   zoom?: ZoomState;
 }
 
-export interface CopilotActionResult extends IpcResult {
+interface CopilotActionResult extends IpcResult {
   state?: CopilotState;
 }
 
@@ -235,16 +235,16 @@ export interface CopilotThreadsResult extends IpcResult {
   threads?: ChatThread[];
 }
 
-export interface AgentProviderCheckResult extends IpcResult {
+interface AgentProviderCheckResult extends IpcResult {
   provider?: AgentProviderStatus;
 }
 
-export interface PermissionResolved {
+interface PermissionResolved {
   id: string;
   allowed: boolean;
 }
 
-export interface ConfirmResolved {
+interface ConfirmResolved {
   id: string;
   allowed: boolean;
 }

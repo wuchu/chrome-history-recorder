@@ -11,12 +11,12 @@ import type { TaskType } from 'vfs';
 
 export const SKIPPED_MEDIA_ERROR = 'Media format is not supported by the AI vision pipeline';
 
-export interface EligibilityMediaRecord {
+interface EligibilityMediaRecord {
   mime_type: string;
   is_deleted?: number;
 }
 
-export interface EligibilityApi {
+interface EligibilityApi {
   getMetadata(hash: string): EligibilityMediaRecord | null;
   getDistinctMimeTypes(): string[];
   getDecodableImageMimeTypes(): string[];
@@ -36,13 +36,13 @@ export interface EligibilityApi {
   }): { success: boolean };
 }
 
-export interface EnqueueOptions {
+interface EnqueueOptions {
   priority?: number;
   maxAttempts?: number;
   requeue?: boolean;
 }
 
-export interface EnqueueWithEligibilityResult {
+interface EnqueueWithEligibilityResult {
   success: boolean;
   skipped: boolean;
   reason?: string;

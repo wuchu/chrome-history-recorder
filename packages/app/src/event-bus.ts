@@ -6,8 +6,8 @@
  * the extension.
  */
 
-export type AppEvent = string;
-export type AppEventListener = (event: AppEvent, data: unknown) => void;
+type AppEvent = string;
+type AppEventListener = (event: AppEvent, data: unknown) => void;
 
 export class EventBus {
   private listeners = new Set<AppEventListener>();

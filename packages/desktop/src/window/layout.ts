@@ -22,7 +22,7 @@ export const TITLEBAR_HEIGHT = 44;
 /** Leading space reserved for the native macOS traffic lights. */
 export const TRAFFIC_LIGHT_RESERVE_WIDTH = 80;
 /** Height of the Home address row under the title band. */
-export const TOOLBAR_ROW_HEIGHT = 52;
+const TOOLBAR_ROW_HEIGHT = 52;
 /** Home content top: title band plus address row. */
 export const TOOLBAR_HEIGHT = TITLEBAR_HEIGHT + TOOLBAR_ROW_HEIGHT;
 /** @deprecated section titles render in the title band; kept as an alias. */
@@ -31,30 +31,26 @@ export const NAV_WIDTH_COLLAPSED = 56;
 export const NAV_WIDTH_EXPANDED = 200;
 /** Docked chat column width; the floating sidecar uses the same 400px width. */
 export const CHAT_DOCK_WIDTH = 400;
-/** @deprecated the in-window chat column is replaced by the sidecar/dock. */
-export const CHAT_WIDTH = 360;
 export const CAPTURE_WIDTH = 320;
-/** @deprecated kept as an alias for the docked chat column width. */
-export const SIDEBAR_WIDTH = CHAT_DOCK_WIDTH;
 export const OMNIBOX_ROW_HEIGHT = 36;
 export const OMNIBOX_PANEL_PADDING = 8;
 export const OMNIBOX_MAX_ROWS = 8;
 /** Space required to the right of the main window before the chat docks. */
-export const CHAT_DOCK_THRESHOLD = 380;
+const CHAT_DOCK_THRESHOLD = 380;
 
-export interface Rect {
+interface Rect {
   x: number;
   y: number;
   width: number;
   height: number;
 }
 
-export interface WindowSize {
+interface WindowSize {
   width: number;
   height: number;
 }
 
-export interface LayoutOptions {
+interface LayoutOptions {
   section?: SectionId;
   navCollapsed?: boolean;
   chatDock?: ChatDock;
@@ -72,7 +68,7 @@ export interface ViewLayout {
   chatRect: Rect | null;
 }
 
-export function resolveNavWidth(options: LayoutOptions = {}): number {
+function resolveNavWidth(options: LayoutOptions = {}): number {
   return options.navCollapsed === false ? NAV_WIDTH_EXPANDED : NAV_WIDTH_COLLAPSED;
 }
 

@@ -7,7 +7,7 @@
 import path from 'node:path';
 import type { DataProfile } from 'vfs';
 
-export interface BackendSpawnEnvOptions {
+interface BackendSpawnEnvOptions {
   profile: DataProfile;
   dataHomePath: string;
   wsPort: number;

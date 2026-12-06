@@ -1,6 +1,6 @@
 import { isAbortError } from './errors';
 
-export interface RetryOptions {
+interface RetryOptions {
   attempts: number;
   baseDelayMs?: number;
   maxDelayMs?: number;
@@ -52,7 +52,7 @@ export async function retryWithBackoff<T>(
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-export interface PageFailureTrackerOptions {
+interface PageFailureTrackerOptions {
   maxFailures?: number;
 }
 

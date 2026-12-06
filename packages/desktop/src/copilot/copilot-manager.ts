@@ -4,12 +4,12 @@ import { isTerminalRunStatus, type AgentRun } from '../agent/types';
 import type { ChatMessage, ChatSnapshot, ChatTurn } from './types';
 import type { ChatStore } from './chat-store';
 
-export interface CopilotPrepareRun {
+interface CopilotPrepareRun {
   targetUrl: string | null;
   profile: AgentProfile;
 }
 
-export interface CopilotManagerOptions {
+interface CopilotManagerOptions {
   chat: ChatStore;
   manager: AgentRunManager;
   prepareRun: () => Promise<CopilotPrepareRun | { error: string }>;

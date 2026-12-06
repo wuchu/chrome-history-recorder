@@ -8,7 +8,7 @@ const ALWAYS_SILENT_AGENT_TOOL_NAMES = new Set(['report_step']);
 
 const MAX_ARGUMENT_CHARS = 4000;
 
-export type ParsedApprovalResolution =
+type ParsedApprovalResolution =
   | { ok: true; id: string; decision: ChatApprovalDecision }
   | { ok: false; error: 'invalid-input' | 'invalid-id' | 'invalid-decision' };
 
@@ -24,7 +24,7 @@ export function parseApprovalResolution(raw: unknown): ParsedApprovalResolution 
   return { ok: true, id: record.id, decision: record.decision };
 }
 
-export interface CopilotApprovalBrokerOptions {
+interface CopilotApprovalBrokerOptions {
   getMode: () => ChatPermissionMode;
   resolveThreadForRun: (runId: string) => string | null;
   onChange?: () => void;

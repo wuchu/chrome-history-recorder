@@ -124,7 +124,7 @@ export function setMediaStoragePath(path: string): Promise<MediaStorageUpdateRes
   return request<MediaStorageUpdateResult>('setMediaStoragePath', { path });
 }
 
-export async function isVFSConnected(): Promise<boolean> {
+async function isVFSConnected(): Promise<boolean> {
   const state = await api().backendGetState();
   return state?.status === 'running';
 }

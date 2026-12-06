@@ -51,7 +51,7 @@ const PERSONALITY_GUIDANCE: Record<ChatPersonalityPreset, string> = {
   custom: 'Follow the user instructions below for tone and style.',
 };
 
-export interface CopilotPromptOptions {
+interface CopilotPromptOptions {
   personality?: ChatPersonality | null;
   skills?: WorkspaceSkill[] | null;
   workspaceContext?: { path: string; content: string } | null;

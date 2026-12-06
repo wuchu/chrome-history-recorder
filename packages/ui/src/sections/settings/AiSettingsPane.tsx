@@ -4,11 +4,11 @@ import { AiAssistantSettingsCard, AiProviderSettingsCard } from './AiChatSetting
 import { SkillsSettingsCard } from './SkillsSettingsCard';
 import { ToolsSettingsCard } from './ToolsSettingsCard';
 
-export const AI_SETTINGS_TAB_KEYS = ['providers', 'assistant', 'tools', 'skills'] as const;
+const AI_SETTINGS_TAB_KEYS = ['providers', 'assistant', 'tools', 'skills'] as const;
 
-export type AiSettingsTabKey = (typeof AI_SETTINGS_TAB_KEYS)[number];
+type AiSettingsTabKey = (typeof AI_SETTINGS_TAB_KEYS)[number];
 
-export const AI_SETTINGS_TAB_LABELS: Record<AiSettingsTabKey, string> = {
+const AI_SETTINGS_TAB_LABELS: Record<AiSettingsTabKey, string> = {
   providers: '提供商',
   assistant: '助手',
   tools: '工具',

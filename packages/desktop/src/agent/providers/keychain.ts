@@ -5,7 +5,7 @@ const SECURITY = '/usr/bin/security';
 const ITEM_NOT_FOUND = 44;
 const DEFAULT_SERVICE = 'com.capturebrowser.pi.provider';
 
-export class ProviderKeychainError extends Error {
+class ProviderKeychainError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'ProviderKeychainError';

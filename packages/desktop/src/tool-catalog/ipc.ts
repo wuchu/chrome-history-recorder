@@ -2,7 +2,7 @@ import type { IpcMainInvokeEvent } from 'electron';
 import { PRESET_TOOL_GROUPS, PRESET_TOOL_NAMES, toolAccess } from '../agent/tools/catalog';
 import type { ToolCatalogEntry, ToolCatalogResult, ToolCatalogSnapshot } from '../ipc/contract';
 
-export interface ToolCatalogIpcDeps {
+interface ToolCatalogIpcDeps {
   getDisabled: () => readonly string[];
   setDisabled: (disabled: string[]) => void;
   isTrusted: (event: IpcMainInvokeEvent) => boolean;

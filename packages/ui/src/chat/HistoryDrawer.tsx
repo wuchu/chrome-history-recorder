@@ -14,7 +14,7 @@ function PinIcon({ pinned }: { pinned: boolean }) {
   );
 }
 
-export interface HistoryDrawerProps {
+interface HistoryDrawerProps {
   open: boolean;
   threads: ChatThread[];
   activeThreadId: string;

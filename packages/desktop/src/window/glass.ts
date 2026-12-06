@@ -8,7 +8,7 @@ export { resolveGlassState, type ResolveGlassInput } from './glass-state';
 const requireNative = createRequire(__filename);
 
 /** Material tints handed to the native regions; CSS repeats them as tokens. */
-export const GLASS_TINTS: Record<'light' | 'dark', string> = {
+const GLASS_TINTS: Record<'light' | 'dark', string> = {
   light: '#EFEFEE',
   dark: '#1F1F1F',
 };
@@ -42,7 +42,7 @@ interface NativeGlassAddon {
   removeAllRegions(window: Buffer): void;
 }
 
-export interface GlassSupport {
+interface GlassSupport {
   /** `NSGlassEffectView` (macOS 26+) is available at runtime. */
   liquid: boolean;
   reduceTransparency: boolean;

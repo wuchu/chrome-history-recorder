@@ -7,7 +7,7 @@ export type OmniboxTarget =
   | { kind: 'start'; disposition: 'current' | 'newTab' }
   | { kind: 'invalid'; reason: 'empty' | 'blocked-scheme' };
 
-export interface ResolveOmniboxOptions {
+interface ResolveOmniboxOptions {
   searchEngine?: SearchEngineId;
   searchTemplate?: string;
   forceUrl?: boolean;

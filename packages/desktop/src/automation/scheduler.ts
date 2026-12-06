@@ -6,7 +6,7 @@ import {
 import type { AutomationService } from './service';
 import type { AutomationTaskStore } from './task-store';
 
-export interface CapturedEventBatch {
+interface CapturedEventBatch {
   taskId: string;
   files: CapturedFileTrigger[];
   /** Every unique hash in the window, including files beyond the batch cap. */
@@ -15,14 +15,14 @@ export interface CapturedEventBatch {
   timer: unknown;
 }
 
-export interface AutomationPendingBatch {
+interface AutomationPendingBatch {
   taskId: string;
   trigger: 'schedule' | 'event';
   createdAt: number;
   context: CapturedTriggerContext | null;
 }
 
-export interface AutomationSchedulerOptions {
+interface AutomationSchedulerOptions {
   store: AutomationTaskStore;
   service: AutomationService;
   now?: () => number;
@@ -34,7 +34,7 @@ export interface AutomationSchedulerOptions {
   clearTimer?: (handle: unknown) => void;
 }
 
-export function parseCapturedFile(data: unknown): CapturedFileTrigger | null {
+function parseCapturedFile(data: unknown): CapturedFileTrigger | null {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const record = data as Record<string, unknown>;
   if (typeof record.hash !== 'string' || record.hash.length === 0) return null;
@@ -48,7 +48,7 @@ export function parseCapturedFile(data: unknown): CapturedFileTrigger | null {
   return { hash: record.hash, mimeType, size, sourceDomain, capturedAt };
 }
 
-export function buildTriggerContext(batch: CapturedEventBatch): CapturedTriggerContext {
+function buildTriggerContext(batch: CapturedEventBatch): CapturedTriggerContext {
   return {
     event: AUTOMATION_EVENT_NAME,
     total: batch.seen.size,

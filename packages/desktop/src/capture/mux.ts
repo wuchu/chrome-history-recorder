@@ -9,7 +9,7 @@ export interface TrackPair {
   audio: CompletedTrack;
 }
 
-export interface TrackPairerOptions {
+interface TrackPairerOptions {
   onPair: (pair: TrackPair) => void;
   onUnpaired: (track: CompletedTrack) => void;
   pairingWindowMs?: number;

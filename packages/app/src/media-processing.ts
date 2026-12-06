@@ -5,7 +5,7 @@ import type { EventBus } from './event-bus';
 
 export const PROCESS_MEDIA_BATCH_LIMIT = 50;
 
-export type ProcessMediaAction = 'classify' | 'rename';
+type ProcessMediaAction = 'classify' | 'rename';
 
 export interface ProcessMediaParams {
   hashes?: unknown;
@@ -13,7 +13,7 @@ export interface ProcessMediaParams {
   vision?: unknown;
 }
 
-export interface ProcessMediaResult {
+interface ProcessMediaResult {
   hash: string;
   status: 'processed' | 'skipped' | 'failed';
   actions: ProcessMediaAction[];
@@ -31,7 +31,7 @@ export interface ProcessMediaSummary {
   results: ProcessMediaResult[];
 }
 
-export interface ProcessMediaDependencies {
+interface ProcessMediaDependencies {
   api: VFSAPI;
   ai: OllamaClient;
   events: EventBus;

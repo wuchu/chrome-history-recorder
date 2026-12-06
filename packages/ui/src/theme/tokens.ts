@@ -33,7 +33,7 @@ export interface ThemePalette {
   fontFamily: string;
 }
 
-export const SYSTEM_FONT_STACK =
+const SYSTEM_FONT_STACK =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Helvetica Neue', sans-serif";
 
 export const lightTheme: ThemePalette = {
@@ -92,7 +92,7 @@ export const darkTheme: ThemePalette = {
   fontFamily: SYSTEM_FONT_STACK,
 };
 
-export type PaletteColorKey = Exclude<
+type PaletteColorKey = Exclude<
   keyof ThemePalette,
   'fontSize' | 'controlHeight' | 'borderRadius' | 'fontFamily'
 >;

@@ -1,6 +1,6 @@
 import type { ChatThread, ChatToolCard, ChatTurnView, CopilotState } from 'desktop/ipc/contract';
 
-export const TURN_LABELS: Record<string, string> = {
+const TURN_LABELS: Record<string, string> = {
   queued: '排队中',
   running: '运行中',
   paused: '已暂停',
@@ -24,9 +24,9 @@ export const STARTERS = [
   { key: 'tabs', label: '列出所有页面标签' },
 ];
 
-export type ThreadGroupKey = 'pinned' | 'today' | 'yesterday' | 'week' | 'earlier';
+type ThreadGroupKey = 'pinned' | 'today' | 'yesterday' | 'week' | 'earlier';
 
-export interface ThreadGroup {
+interface ThreadGroup {
   key: ThreadGroupKey;
   label: string;
   threads: ChatThread[];

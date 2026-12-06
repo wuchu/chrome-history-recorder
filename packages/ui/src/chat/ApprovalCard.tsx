@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ChatApprovalDecision, ChatApprovalState } from 'desktop/ipc/contract';
 
-export interface ApprovalCardProps {
+interface ApprovalCardProps {
   approval: ChatApprovalState | null;
   onResolve: (id: string, decision: ChatApprovalDecision) => Promise<unknown> | void;
 }

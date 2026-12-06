@@ -6,7 +6,7 @@ export interface DockAdapter {
   cancelBounce(id: number): void;
 }
 
-export interface DockPresentation {
+interface DockPresentation {
   badge: string;
   attention: boolean;
   label: string;

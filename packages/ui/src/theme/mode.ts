@@ -3,9 +3,6 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 /** Shared across every desktop renderer window (same `persist:ui` partition). */
 export const THEME_STORAGE_KEY = 'desktop-console-theme';
 
-/** Legacy export kept so older console imports keep resolving. */
-export const CONSOLE_THEME_KEY = THEME_STORAGE_KEY;
-
 /**
  * Normalizes a stored value. `auto` was the pre-unification name for
  * "follow the system theme"; unknown values are ignored.

@@ -123,7 +123,7 @@ function normalizeInterval(raw: unknown): number {
   return raw as number;
 }
 
-export function normalizeAgentPolicySettings(raw: unknown): AgentPolicySettings {
+function normalizeAgentPolicySettings(raw: unknown): AgentPolicySettings {
   if (raw === undefined || raw === null) return { ...DEFAULT_AGENT_POLICY_SETTINGS };
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     throw new AgentPolicyConfigError('agent policy must be an object');
@@ -164,7 +164,7 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export interface AgentPolicyOptions {
+interface AgentPolicyOptions {
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
@@ -308,7 +308,7 @@ export class AgentPolicy implements BrowserPolicy {
   }
 }
 
-export interface AgentPolicyStoreOptions {
+interface AgentPolicyStoreOptions {
   policyPath: string;
 }
 

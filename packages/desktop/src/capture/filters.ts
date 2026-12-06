@@ -13,7 +13,7 @@ const SUPPORTED_IMAGE_TYPES = new Set([
 ]);
 const SVG_MIME_TYPE = 'image/svg+xml';
 
-export function stripMimeParameters(mimeType: string | undefined): string {
+function stripMimeParameters(mimeType: string | undefined): string {
   return (mimeType ?? '').split(';', 1)[0].trim().toLowerCase();
 }
 
@@ -87,7 +87,7 @@ export function isAudioMime(mimeType: string): boolean {
   return stripMimeParameters(mimeType).startsWith('audio/');
 }
 
-export function isPlaylistMime(mimeType: string): boolean {
+function isPlaylistMime(mimeType: string): boolean {
   const mime = stripMimeParameters(mimeType);
   return (
     mime === 'application/vnd.apple.mpegurl' ||
@@ -96,7 +96,7 @@ export function isPlaylistMime(mimeType: string): boolean {
   );
 }
 
-export function isStreamingSegmentUrl(url: string): boolean {
+function isStreamingSegmentUrl(url: string): boolean {
   const pathname = (() => {
     try {
       return new URL(url).pathname.toLowerCase();
@@ -116,7 +116,7 @@ export function isHttpUrl(url: string): boolean {
   }
 }
 
-export interface ResourceRange {
+interface ResourceRange {
   start: number;
   end: number;
   total: number;
@@ -136,7 +136,7 @@ export function parseContentRange(headers: Record<string, string>): ResourceRang
   };
 }
 
-export function analyzeResource(
+function analyzeResource(
   headers: Record<string, string>,
   contentLength: number
 ): { ranged: boolean; totalSize: number } {
@@ -145,7 +145,7 @@ export function analyzeResource(
   return { ranged: false, totalSize: contentLength };
 }
 
-export interface VideoEvaluationInput {
+interface VideoEvaluationInput {
   url: string;
   mimeType: string;
   status?: number;
@@ -155,7 +155,7 @@ export interface VideoEvaluationInput {
   seenUrls: Set<string>;
 }
 
-export interface VideoEvaluation {
+interface VideoEvaluation {
   eligible: boolean;
   silent?: boolean;
   reason?: string;
@@ -248,7 +248,7 @@ export function detectTrackKind(url: string, mimeType: string): TrackKind {
   return 'av';
 }
 
-export interface DecodedDataUrl {
+interface DecodedDataUrl {
   mimeType: string;
   bytes: Buffer;
 }

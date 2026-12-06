@@ -1,6 +1,6 @@
 import type { SectionId } from '../window/layout';
 
-export interface SectionDefinition {
+interface SectionDefinition {
   id: SectionId;
   title: string;
   /** Navigation order in the rail. */

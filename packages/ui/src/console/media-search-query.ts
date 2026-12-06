@@ -8,7 +8,7 @@
 
 import type { TaskStatus } from './types';
 
-export type MediaSearchChipKind =
+type MediaSearchChipKind =
   | 'term'
   | 'exclude'
   | 'tag'
@@ -43,7 +43,7 @@ export interface ParsedMediaQuery {
   incompleteQualifier?: string;
 }
 
-export interface MediaQueryToken {
+interface MediaQueryToken {
   text: string;
   raw: string;
   start: number;
@@ -52,7 +52,7 @@ export interface MediaQueryToken {
   negated: boolean;
 }
 
-export interface ActiveMediaQueryToken {
+interface ActiveMediaQueryToken {
   text: string;
   start: number;
   end: number;
@@ -257,7 +257,7 @@ function addChip(
   chips.push({ id: `${kind}:${start}:${end}`, kind, label, start, end });
 }
 
-export interface ParseMediaQueryOptions {
+interface ParseMediaQueryOptions {
   /** Injectable clock for deterministic relative-date parsing. */
   now?: Date;
 }
@@ -492,8 +492,8 @@ export function applyMediaSearchSuggestion(
   return `${left}${leftSeparator}${insertText}${rightSeparator}${right}`.trim();
 }
 
-export const RECENT_SEARCHES_KEY = 'media-search-recent-v1';
-export const MAX_RECENT_SEARCHES = 8;
+const RECENT_SEARCHES_KEY = 'media-search-recent-v1';
+const MAX_RECENT_SEARCHES = 8;
 
 export interface RecentSearchStorage {
   get(key: string): Promise<Record<string, unknown>>;

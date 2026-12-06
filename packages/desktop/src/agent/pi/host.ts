@@ -32,7 +32,7 @@ type ToolStartMessage = Extract<PiWorkerToMain, { type: 'tool-start' }>;
 type ToolEndMessage = Extract<PiWorkerToMain, { type: 'tool-end' }>;
 type ToolInvokeMessage = Extract<PiWorkerToMain, { type: 'tool-invoke' }>;
 
-export interface PiRunConfigOverride {
+interface PiRunConfigOverride {
   systemPrompt?: string;
   modelId?: string;
   agentDirSuffix?: string;

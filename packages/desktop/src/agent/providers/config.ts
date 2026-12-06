@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PiProviderConfig } from '../pi/protocol';
 
-export const AGENT_PROVIDER_API_KINDS = [
+const AGENT_PROVIDER_API_KINDS = [
   'openai-completions',
   'openai-responses',
   'anthropic-messages',
@@ -11,13 +11,7 @@ export const AGENT_PROVIDER_API_KINDS = [
 
 export type AgentProviderApiKind = (typeof AGENT_PROVIDER_API_KINDS)[number];
 
-export const CHAT_PERSONALITY_PRESETS = [
-  'assistant',
-  'concise',
-  'analyst',
-  'friendly',
-  'custom',
-] as const;
+const CHAT_PERSONALITY_PRESETS = ['assistant', 'concise', 'analyst', 'friendly', 'custom'] as const;
 
 export type ChatPersonalityPreset = (typeof CHAT_PERSONALITY_PRESETS)[number];
 
@@ -26,14 +20,14 @@ export interface ChatPersonality {
   instructions: string | null;
 }
 
-export interface AgentProviderModel {
+interface AgentProviderModel {
   id: string;
   name?: string;
   contextWindow?: number;
   maxTokens?: number;
 }
 
-export interface CloudConsent {
+interface CloudConsent {
   granted: boolean;
   grantedAt: string;
   scope: string;
@@ -61,7 +55,7 @@ export interface AgentProviderSettings {
   extraInstructions: string | null;
 }
 
-export interface ResolvedAgentProvider {
+interface ResolvedAgentProvider {
   providerId: string;
   providerName: string;
   provider: PiProviderConfig;
@@ -73,7 +67,7 @@ export interface ResolvedAgentProvider {
   personality: ChatPersonality;
 }
 
-export interface AgentProviderPreset {
+interface AgentProviderPreset {
   id: string;
   name: string;
   api: AgentProviderApiKind;
@@ -85,15 +79,15 @@ export interface AgentProviderPreset {
 
 export const PI_PROVIDER_API_KEY_ENV = 'PI_PROVIDER_API_KEY';
 export const DEFAULT_PI_AGENT_MODEL = 'fredrezones55/Gemma-4-Uncensored-HauhauCS-Aggressive:e4b';
-export const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434/v1';
+const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434/v1';
 export const DEFAULT_CLOUD_CONSENT_SCOPE =
   'prompt text, page observations, and media metadata; no cookies or credentials';
-export const DEFAULT_CHAT_PERSONALITY: ChatPersonality = {
+const DEFAULT_CHAT_PERSONALITY: ChatPersonality = {
   presetId: 'assistant',
   instructions: null,
 };
-export const MAX_PERSONALITY_INSTRUCTIONS = 2000;
-export const MAX_EXTRA_INSTRUCTIONS = 2000;
+const MAX_PERSONALITY_INSTRUCTIONS = 2000;
+const MAX_EXTRA_INSTRUCTIONS = 2000;
 
 export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
   {
@@ -184,7 +178,7 @@ export class AgentProviderConsentError extends AgentProviderConfigError {
   }
 }
 
-export interface AgentProviderConfigStoreOptions {
+interface AgentProviderConfigStoreOptions {
   configPath: string;
   defaultModel?: string;
   now?: () => Date;

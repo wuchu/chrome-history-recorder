@@ -19,7 +19,7 @@ import {
   validateMediaStorageDirectory,
 } from './media-storage';
 
-export interface AppWorkspaceHandlers {
+interface AppWorkspaceHandlers {
   getInfo(): WorkspaceInfo;
   setPath(target: string): WorkspaceUpdateResult;
 }

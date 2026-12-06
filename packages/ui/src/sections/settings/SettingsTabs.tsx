@@ -3,7 +3,7 @@ import { Tabs } from 'antd';
 
 export const SETTINGS_TAB_KEYS = ['general', 'ai', 'capture', 'storage', 'diagnostics'] as const;
 
-export type SettingsTabKey = (typeof SETTINGS_TAB_KEYS)[number];
+type SettingsTabKey = (typeof SETTINGS_TAB_KEYS)[number];
 
 export const SETTINGS_TAB_LABELS: Record<SettingsTabKey, string> = {
   general: '通用',
@@ -13,7 +13,7 @@ export const SETTINGS_TAB_LABELS: Record<SettingsTabKey, string> = {
   diagnostics: '诊断',
 };
 
-export interface SettingsTabsProps {
+interface SettingsTabsProps {
   general: ReactNode;
   ai: ReactNode;
   capture: ReactNode;

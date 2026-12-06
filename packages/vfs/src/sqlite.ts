@@ -34,7 +34,7 @@ const SKIPPED_MEDIA_ERROR = 'Media format is not supported by the AI vision pipe
  * Lowercases, strips a leading `NEW:` marker, collapses whitespace and
  * truncates overly long names.
  */
-export function normalizeTagName(raw: string): string {
+function normalizeTagName(raw: string): string {
   return raw
     .trim()
     .replace(/^new\s*[:：]\s*/i, '')
@@ -198,7 +198,7 @@ export interface FileMetadata {
 /**
  * Classification queue item type (legacy shape, backed by `tasks`).
  */
-export interface QueueItem {
+interface QueueItem {
   id: number;
   hash: string;
   status: TaskStatus;
@@ -233,7 +233,7 @@ export interface TaskItem {
   updated_at: string;
 }
 
-export interface TaskStatusSummary {
+interface TaskStatusSummary {
   pending: number;
   processing: number;
   completed: number;
@@ -258,7 +258,7 @@ export interface EnqueueTaskParams {
   requeue?: boolean;
 }
 
-export interface UpdateTaskStatusParams {
+interface UpdateTaskStatusParams {
   taskType: TaskType;
   hash: string;
   status: TaskStatus;
@@ -321,7 +321,7 @@ export interface ApplyClassificationParams {
 /**
  * Supported sort fields for media queries.
  */
-export type MediaSortField =
+type MediaSortField =
   | 'captured_at'
   | 'size'
   | 'confidence'
@@ -330,7 +330,7 @@ export type MediaSortField =
   | 'classified_at'
   | 'deleted_at';
 
-export type MediaTagMode = 'and' | 'or';
+type MediaTagMode = 'and' | 'or';
 
 /**
  * List query parameters.
@@ -470,7 +470,7 @@ export interface MetadataUpdate {
 /**
  * Stats result
  */
-export interface StatsResult {
+interface StatsResult {
   totalFiles: number;
   totalSize: number;
   images: number;
@@ -2488,7 +2488,7 @@ export class SQLiteDatabase {
 /**
  * Ensure workspace directory exists
  */
-export interface EnsureWorkspaceOptions {
+interface EnsureWorkspaceOptions {
   profile?: DataProfile;
   dataHome?: string;
 }

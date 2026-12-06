@@ -10,7 +10,7 @@ import type { BackendClientState, BackendEvent, BackendInfo, BackendState } from
 
 const MAX_RESTART_ATTEMPTS = 3;
 
-export interface BackendManagerOptions {
+interface BackendManagerOptions {
   wsPort: number;
   httpPort: number;
   profile: DataProfile;

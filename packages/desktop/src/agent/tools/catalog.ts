@@ -7,7 +7,7 @@ import { TAB_TOOL_MANIFESTS } from './tab-tools';
 
 export type ToolCategoryId = 'browser' | 'media-library' | 'workspace' | 'capture' | 'runtime';
 
-export interface ToolCatalogGroup {
+interface ToolCatalogGroup {
   id: ToolCategoryId;
   label: string;
   description: string;

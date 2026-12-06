@@ -9,7 +9,7 @@ export interface BackgroundEvent {
   timestamp: string;
 }
 
-export const MAX_BACKGROUND_EVENTS = 500;
+const MAX_BACKGROUND_EVENTS = 500;
 
 interface UseMediaEventsOptions {
   onEvent?: (event: BackgroundEvent) => void;

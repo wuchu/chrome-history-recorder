@@ -7,7 +7,7 @@
 
 import type { DataProfile, ProductFace } from 'vfs';
 
-export interface StartupBannerInput {
+interface StartupBannerInput {
   profile: DataProfile;
   dataHomePath: string;
   workspacePath: string;
@@ -16,7 +16,7 @@ export interface StartupBannerInput {
   httpPort: number;
 }
 
-export interface StartupBannerOptions {
+interface StartupBannerOptions {
   face?: ProductFace;
 }
 

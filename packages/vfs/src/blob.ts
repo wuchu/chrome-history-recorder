@@ -75,7 +75,7 @@ export function getMimeTypeFromExtension(ext: string): string {
 /**
  * Blob storage class
  */
-export interface BlobStorageOptions {
+interface BlobStorageOptions {
   /** Directory that holds `<hash>.<ext>` files directly. Defaults to `<workspace>/blobs`. */
   blobRoot?: string;
   /** Temporary directory on the same filesystem as the blob root. */

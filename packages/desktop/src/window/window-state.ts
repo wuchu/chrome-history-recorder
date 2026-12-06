@@ -13,7 +13,7 @@ export interface WindowState {
   fullscreen: boolean;
 }
 
-export interface WindowWorkArea {
+interface WindowWorkArea {
   x: number;
   y: number;
   width: number;

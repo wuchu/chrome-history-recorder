@@ -1,8 +1,8 @@
 import type { AgentRun } from './types';
 
-export type SignInDetectionKind = 'sign-in' | 'verification';
+type SignInDetectionKind = 'sign-in' | 'verification';
 
-export interface SignInDetection {
+interface SignInDetection {
   detected: boolean;
   kind: SignInDetectionKind;
   score: number;
@@ -16,7 +16,7 @@ export interface SignInPage {
   executeJavaScript<T = unknown>(code: string): Promise<T>;
 }
 
-export interface SignInMonitorOptions {
+interface SignInMonitorOptions {
   getPage: () => SignInPage | null;
   getActiveRun: () => AgentRun | null;
   onTakeover: (run: AgentRun, detection: SignInDetection) => void | Promise<void>;
@@ -27,7 +27,7 @@ export interface SignInMonitorOptions {
 const DEFAULT_INTERVAL_MS = 2500;
 const MAX_SIGNALS = 10;
 
-export const SIGN_IN_DETECTION_SCRIPT = String.raw`(() => {
+const SIGN_IN_DETECTION_SCRIPT = String.raw`(() => {
   const visible = (element) => {
     if (!element) return false;
     const style = getComputedStyle(element);
