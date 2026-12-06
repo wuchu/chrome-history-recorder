@@ -10,7 +10,7 @@
 - `packages/ai` — Ollama vision classification, renaming, translation, health checks, and model listing. Depends on the `vfs` API type only; media is injected through a `MediaReader`.
 - `packages/app` — Long-running composition root: bootstrap, task scheduler, configuration store, event bus, and transport startup. The desktop app embeds it as a utility process.
 
-Specifications and proposed changes live in `openspec/` (driven by the OpenSpec skills in `.codex/skills/`). Top-level docs: `README.md`, `ARCHITECTURE.md`.
+Specifications and proposed changes live in `openspec/` (driven by the OpenSpec skills in `.qoder/skills/`). Top-level docs: `README.md`, `ARCHITECTURE.md`.
 
 ## Build, Test, and Development Commands
 
@@ -44,4 +44,4 @@ Debugging must never read or modify real data. Development and test work is conf
 
 ## Agent-Specific Instructions
 
-Use Codex skills under `.codex/skills/` (especially the `openspec-*` flow) for proposing, applying, and archiving spec-driven changes. Do not reintroduce `.claude/` or `.agents/` directories—Codex is the only supported agent surface here.
+Use Codex skills under `.qoder/skills/` (especially the `openspec-*` flow) for proposing, applying, and archiving spec-driven changes. Do not reintroduce `.claude/` or `.agents/` directories—Codex is the only supported agent surface here.
