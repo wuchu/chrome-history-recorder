@@ -146,20 +146,15 @@ directory. A `DefaultResourceLoader` replaces Pi's coding-assistant system
 prompt with a capture-agent prompt, and tool results can return images
 (`{ type: 'image', data, mimeType }`) for vision decisions.
 
-The optional cloud-provider probe validates consent, the macOS Keychain, and an
-OpenAI-compatible provider:
-
-```bash
-pnpm --filter desktop spike:pi:cloud:denied   # exit 5, no Keychain access
-pnpm --filter desktop spike:pi:cloud          # consent + local mock cloud
-pnpm --filter desktop spike:pi:cloud:electron # same under utilityProcess
-```
+The optional cloud-provider probe validated consent, the macOS Keychain, and an
+OpenAI-compatible provider. The probe harness was removed after verification;
+its source remains available in git history.
 
 Keys are stored under `com.capturebrowser.pi.spike.cloud` / `cloudprobe` and
 written through `security -i` so they never appear in argv. `models.json` only
 contains `apiKey: "$PI_CLOUD_API_KEY"`; the worker sets that variable from the
 Keychain at runtime. Consent is checked before the Keychain read, and the grant
-is recorded in `cloud-consent.json`. See `spike/pi-agent/RESULTS.md`.
+is recorded in `cloud-consent.json`.
 
 Pi is a devDependency while the host is under development; packaging is part of
 P9.5. The production tool set will expose only browser, media, and library tools —

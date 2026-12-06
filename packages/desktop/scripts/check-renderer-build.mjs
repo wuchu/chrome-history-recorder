@@ -12,7 +12,7 @@ const expectedPages = [
   'capture.html',
   'library.html',
   'tags.html',
-  'tasks.html',
+  'automations.html',
   'desktop-settings.html',
   path.join('static', 'start.html'),
   path.join('static', 'error.html'),
@@ -45,7 +45,7 @@ const result = {
     !pages['capture.html'].includes('capture-panel.js'),
   libraryPage: pages['library.html'].includes('id="root"'),
   tagsPage: pages['tags.html'].includes('id="root"'),
-  tasksPage: pages['tasks.html'].includes('id="root"'),
+  automationsPage: pages['automations.html'].includes('id="root"'),
   staticPages:
     pages[path.join('static', 'start.html')].includes('Capture Browser') &&
     pages[path.join('static', 'error.html')].includes('无法加载页面'),
