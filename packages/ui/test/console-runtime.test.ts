@@ -8,7 +8,7 @@ import {
   setMediaStoragePath,
 } from '../src/console/runtime';
 import { readJson, readLocal, writeJson, writeLocal } from '../src/console/preferences';
-import { isThemeMode, normalizeThemeMode, resolveIsDark } from '../src/console/theme-mode';
+import { isThemeMode, normalizeThemeMode, resolveIsDark } from '../src/theme/mode';
 
 type BridgeCall = { method: string; params?: Record<string, unknown> };
 
