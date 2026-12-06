@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytesToBase64Chunked, encodeBase64Async } from '../src/base64';
+import { bytesToBase64Chunked, encodeBase64Async } from '../src/vision/base64';
 
 /** Reference implementation — whole-buffer encoding. */
 function referenceBase64(bytes: Uint8Array): string {

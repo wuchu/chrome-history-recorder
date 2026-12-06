@@ -27,6 +27,7 @@ function task(overrides: Partial<AutomationTaskView> = {}): AutomationTaskView {
     triggers: [{ kind: 'interval', minutes: 60 }],
     enabled: true,
     toolPolicy: 'workspace-readonly',
+    seedKey: null,
     createdAt: 1,
     updatedAt: 1,
     nextRunAt: Date.now() + 60_000,
@@ -141,6 +142,21 @@ describe('AutomationsPage', () => {
     });
     expect(api.copilotSwitchThread).toHaveBeenCalledWith('thread-1');
     expect(api.appSetPanelState).toHaveBeenCalledWith('chat', true);
+  });
+
+  it('marks seeded defaults and hides their delete action', async () => {
+    const seeded = task({ seedKey: 'classify', name: '自动打标签' });
+    const custom = task({ id: 'task-2', threadId: 'thread-2', name: '普通任务' });
+    api.automationsList.mockResolvedValue({ ok: true, tasks: [seeded, custom] });
+
+    await renderPage();
+
+    expect(text()).toContain('默认');
+    expect(
+      Array.from(host?.querySelectorAll('button') ?? []).filter((entry) =>
+        entry.textContent?.replace(/\s/g, '').includes('删除')
+      )
+    ).toHaveLength(1);
   });
 
   it('warns when the selected model appears text-only', async () => {

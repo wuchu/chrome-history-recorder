@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AsyncSemaphore } from '../src/semaphore';
+import { AsyncSemaphore } from '../src/vision/semaphore';
 
 describe('AsyncSemaphore', () => {
   it('admits waiters in FIFO order', async () => {

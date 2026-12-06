@@ -51,7 +51,7 @@ import {
   type UpdateAgentStepInput,
 } from './types';
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 const DEFAULT_LIST_LIMIT = 50;
 
 const RUN_STATUS_SQL = AGENT_RUN_STATUSES.map((status) => `'${status}'`).join(', ');
@@ -205,6 +205,14 @@ CREATE INDEX IF NOT EXISTS idx_automation_tasks_due
     ON automation_tasks(enabled, next_run_at);
 CREATE INDEX IF NOT EXISTS idx_automation_tasks_thread
     ON automation_tasks(thread_id);
+`;
+
+const MIGRATION_V7 = `
+ALTER TABLE automation_tasks ADD COLUMN seed_key TEXT;
+UPDATE automation_tasks SET seed_key = 'classify' WHERE seed_key IS NULL AND name = '自动打标签';
+UPDATE automation_tasks SET seed_key = 'rename' WHERE seed_key IS NULL AND name = '自动重命名';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_automation_tasks_seed_key
+    ON automation_tasks(seed_key) WHERE seed_key IS NOT NULL;
 `;
 interface AgentRunRow {
   id: string;
@@ -570,6 +578,7 @@ export class AgentRunStore {
       4: MIGRATION_V4,
       5: MIGRATION_V5,
       6: MIGRATION_V6,
+      7: MIGRATION_V7,
     };
 
     while (version < SCHEMA_VERSION) {
@@ -1225,7 +1234,19 @@ export class AgentRunStore {
   }
 
   deleteChatThread(threadId: string): boolean {
-    return this.db.prepare('DELETE FROM chat_threads WHERE id = ?').run(threadId).changes > 0;
+    return (
+      this.db
+        .prepare(
+          `DELETE FROM chat_threads
+           WHERE id = ?
+             AND NOT EXISTS (
+               SELECT 1 FROM automation_tasks
+               WHERE automation_tasks.thread_id = chat_threads.id
+                 AND automation_tasks.seed_key IS NOT NULL
+             )`
+        )
+        .run(threadId).changes > 0
+    );
   }
 
   appendChatMessage(input: AppendChatMessageInput): ChatMessage {

@@ -1,11 +1,11 @@
 import type { AgentProviderSettings } from '../agent/providers/config';
 import type { AutomationTaskStore } from './task-store';
-import type { AutomationTrigger } from './types';
+import { type AutomationSeedKey, type AutomationTrigger } from './types';
 
-export const AUTOMATION_SEED_VERSION = 1;
+export const AUTOMATION_SEED_VERSION = 2;
 
 export interface DefaultMediaTaskDefinition {
-  key: 'classify' | 'rename';
+  key: AutomationSeedKey;
   name: string;
   actions: Array<'classify' | 'rename'>;
   prompt: string;
@@ -57,8 +57,9 @@ function pickProviderAndModel(
 }
 
 /**
- * Creates the seeded tag/rename automation tasks once per installation.
- * Returns true when the marker was written in this call.
+ * Reconciles the seeded tag/rename automation tasks. Existing defaults are
+ * left untouched; a missing default is recreated. Returns true when the seed
+ * marker was written in this call.
  */
 export function ensureDefaultMediaAutomations(deps: DefaultAutomationDeps): boolean {
   if (deps.isSeeded()) return false;
@@ -67,10 +68,9 @@ export function ensureDefaultMediaAutomations(deps: DefaultAutomationDeps): bool
   const selection = pickProviderAndModel(settings, deps.getSelection?.() ?? null);
   if (!selection) return false;
 
-  const existing = new Set(deps.store.list().map((task) => task.name));
   try {
     for (const definition of DEFAULT_MEDIA_AUTOMATION_TASKS) {
-      if (existing.has(definition.name)) continue;
+      if (deps.store.getBySeedKey(definition.key)) continue;
       deps.store.create({
         name: definition.name,
         prompt: definition.prompt,
@@ -78,12 +78,18 @@ export function ensureDefaultMediaAutomations(deps: DefaultAutomationDeps): bool
         modelId: selection.modelId,
         triggers: [EVENT_TRIGGER],
         enabled: true,
+        seedKey: definition.key,
       });
     }
   } catch (error) {
     console.warn('[automation] failed to seed default tasks:', error);
     return false;
   }
+
+  const complete = DEFAULT_MEDIA_AUTOMATION_TASKS.every((definition) =>
+    deps.store.getBySeedKey(definition.key)
+  );
+  if (!complete) return false;
 
   deps.markSeeded();
   return true;

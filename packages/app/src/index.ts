@@ -1,8 +1,8 @@
 /**
  * App Entry Point
  *
- * Composition root for the long-running backend: storage, AI, configuration,
- * and the WebSocket/HTTP transport that serves the extension.
+ * Composition root for the long-running backend: storage, media vision,
+ * configuration, and the WebSocket/HTTP transport that serves the desktop host.
  */
 
 import {
@@ -17,7 +17,7 @@ import {
   VFSAPI,
   type ExternalHandler,
 } from 'vfs';
-import { OllamaClient } from 'ai';
+import { VisionClient } from './vision/client';
 import { ConfigStore } from './config-store';
 import { EventBus } from './event-bus';
 import { createAppExternalHandler } from './handlers';
@@ -98,12 +98,8 @@ async function main(): Promise<void> {
   const thumbnailStorage = new ThumbnailStorage(workspacePath);
   const api = new VFSAPI(db, blobStorage, thumbnailStorage, workspacePath);
   const events = new EventBus();
-  const ai = new OllamaClient({
-    endpoint: store.get().ollamaEndpoint,
-    model: store.get().visionModel,
-    language: store.get().language,
+  const vision = new VisionClient({
     promptTemplates: store.get().promptTemplates,
-    maxConcurrency: store.get().ollamaMaxConcurrency,
     // Vision generation on larger local models routinely exceeds one minute.
     timeout: 180_000,
     media: {
@@ -120,7 +116,7 @@ async function main(): Promise<void> {
   });
   const external: ExternalHandler = createAppExternalHandler({
     api,
-    ai,
+    vision,
     store,
     events,
     workspace: {
@@ -169,49 +165,13 @@ async function main(): Promise<void> {
   });
 
   const applyConfig = (next: AppConfig) => {
-    ai.updateConfig({
-      endpoint: next.ollamaEndpoint,
-      model: next.visionModel,
-      language: next.language,
-      promptTemplates: next.promptTemplates,
-      maxConcurrency: next.ollamaMaxConcurrency,
-    });
+    vision.updatePromptTemplates(next.promptTemplates);
   };
 
   store.onChange((next) => {
     applyConfig(next);
     events.emit('config:updated', next);
   });
-
-  ai.onStatus((available) => events.emit('ollama:status', { available }));
-  ai.startPeriodicHealthCheck(30000);
-  const available = await ai.checkHealth();
-
-  if (available) {
-    try {
-      if (!store.get().visionModel) {
-        const { models, selectedModel, changed } = await ai.selectAvailableModel();
-        if (selectedModel && changed) {
-          // Runtime-derived, not user-authoritative: allow legacy migration.
-          store.updateRuntime({ visionModel: selectedModel });
-        }
-        events.emit('ollama:models', {
-          models,
-          selectedModel: selectedModel ?? store.get().visionModel,
-          changed,
-        });
-      } else {
-        const models = await ai.listModels();
-        events.emit('ollama:models', {
-          models,
-          selectedModel: store.get().visionModel,
-          changed: false,
-        });
-      }
-    } catch (error) {
-      console.warn('[App] Ollama model discovery failed:', error);
-    }
-  }
 
   // The separate classify/rename queue is retired. Preserve its records but
   // mark unfinished rows skipped so they are never claimed again.
@@ -243,7 +203,6 @@ async function main(): Promise<void> {
 
   const shutdown = () => {
     console.error('\nShutting down app...');
-    ai.stopPeriodicHealthCheck();
     wsServer.close();
     httpServer.close();
     db.close();

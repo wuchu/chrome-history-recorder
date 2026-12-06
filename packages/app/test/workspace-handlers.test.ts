@@ -16,7 +16,7 @@ function createHandler(setPath: (target: string) => { pendingPath: string }) {
 
   const handler = createAppExternalHandler({
     api: {} as AppHandlerDependencies['api'],
-    ai: {} as AppHandlerDependencies['ai'],
+    vision: {} as AppHandlerDependencies['vision'],
     store: {} as AppHandlerDependencies['store'],
     events: {} as AppHandlerDependencies['events'],
     workspace,

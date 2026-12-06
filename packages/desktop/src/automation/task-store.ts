@@ -7,9 +7,11 @@ import {
   AUTOMATION_NAME_MAX,
   AUTOMATION_PROMPT_MAX,
   AUTOMATION_TOOL_POLICY,
+  isAutomationSeedKey,
   isAutomationTrigger,
   isScheduleTrigger,
   type AutomationScheduleTrigger,
+  type AutomationSeedKey,
   type AutomationTask,
   type AutomationTaskInput,
   type AutomationTaskPatch,
@@ -31,6 +33,13 @@ export class AutomationTaskNotFoundError extends Error {
   }
 }
 
+export class AutomationTaskProtectedError extends Error {
+  constructor(id: string) {
+    super(`automation task is protected: ${id}`);
+    this.name = 'AutomationTaskProtectedError';
+  }
+}
+
 interface AutomationTaskRow {
   id: string;
   thread_id: string;
@@ -41,6 +50,7 @@ interface AutomationTaskRow {
   triggers_json: string;
   enabled: number;
   tool_policy: string;
+  seed_key: string | null;
   created_at: number;
   updated_at: number;
   next_run_at: number | null;
@@ -103,6 +113,7 @@ function mapTask(row: AutomationTaskRow): AutomationTask {
     triggers: parseTriggers(row.triggers_json),
     enabled: row.enabled === 1,
     toolPolicy: AUTOMATION_TOOL_POLICY as AutomationToolPolicy,
+    seedKey: isAutomationSeedKey(row.seed_key) ? row.seed_key : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     nextRunAt: row.next_run_at,
@@ -219,12 +230,25 @@ export class AutomationTaskStore {
     });
   }
 
+  getBySeedKey(seedKey: AutomationSeedKey): AutomationTask | null {
+    return this.withDb((db) => {
+      const row = db.prepare('SELECT * FROM automation_tasks WHERE seed_key = ?').get(seedKey) as
+        | AutomationTaskRow
+        | undefined;
+      return row ? mapTask(row) : null;
+    });
+  }
+
   create(input: AutomationTaskInput): AutomationTask {
     const name = requireText(input.name, 'name', AUTOMATION_NAME_MAX);
     const prompt = requireText(input.prompt, 'prompt', AUTOMATION_PROMPT_MAX);
     const providerId = requireText(input.providerId, 'providerId', 200);
     const modelId = requireText(input.modelId, 'modelId', 200);
     const triggers = normalizeTriggers(input.triggers);
+    const seedKey = input.seedKey ?? null;
+    if (seedKey !== null && !isAutomationSeedKey(seedKey)) {
+      throw new AutomationTaskValidationError('invalid seedKey');
+    }
     this.assertProvider(providerId, modelId);
 
     const enabled = input.enabled !== false;
@@ -238,8 +262,8 @@ export class AutomationTaskStore {
         db.prepare(
           `INSERT INTO automation_tasks (
             id, thread_id, name, prompt, provider_id, model_id, triggers_json,
-            enabled, tool_policy, created_at, updated_at, next_run_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            enabled, tool_policy, seed_key, created_at, updated_at, next_run_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           id,
           thread.id,
@@ -250,6 +274,7 @@ export class AutomationTaskStore {
           JSON.stringify(triggers),
           enabled ? 1 : 0,
           AUTOMATION_TOOL_POLICY,
+          seedKey,
           now,
           now,
           nextRunAt
@@ -314,6 +339,9 @@ export class AutomationTaskStore {
   }
 
   delete(id: string): boolean {
+    const current = this.get(id);
+    if (!current) return false;
+    if (current.seedKey !== null) throw new AutomationTaskProtectedError(id);
     return this.withDb(
       (db) => db.prepare('DELETE FROM automation_tasks WHERE id = ?').run(id).changes > 0
     );

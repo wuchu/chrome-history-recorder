@@ -6,17 +6,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import type { OllamaClient } from 'ai';
+import type { VisionClient } from '../src/vision/client';
 import { BlobStorage, SQLiteDatabase, ThumbnailStorage, VFSAPI, ensureWorkspace } from 'vfs';
 import { ConfigStore } from '../src/config-store';
 import { EventBus } from '../src/event-bus';
 import { createAppExternalHandler } from '../src/handlers';
 
+const VISION_TARGET = { baseUrl: 'http://localhost:11434/v1', model: 'fake-vision' };
+
 describe('App handler media eligibility', () => {
   let workspace: string;
   let db: SQLiteDatabase;
   let api: VFSAPI;
-  let ai: OllamaClient & {
+  let vision: VisionClient & {
     classifyTagsByHash: ReturnType<typeof vi.fn>;
     renameByHash: ReturnType<typeof vi.fn>;
   };
@@ -32,8 +34,7 @@ describe('App handler media eligibility', () => {
     api = new VFSAPI(db, new BlobStorage(workspace), new ThumbnailStorage(workspace), workspace);
     const store = new ConfigStore(workspace);
     store.load();
-    ai = {
-      isAvailable: () => true,
+    vision = {
       classifyTagsByHash: vi.fn(async () => ({
         tags: ['cat'],
         aliases: {},
@@ -41,10 +42,10 @@ describe('App handler media eligibility', () => {
         model: 'fake-model',
       })),
       renameByHash: vi.fn(async () => ({ suggestedName: 'cute_cat', model: 'fake-model' })),
-    } as unknown as typeof ai;
+    } as unknown as typeof vision;
     handler = createAppExternalHandler({
       api,
-      ai,
+      vision,
       store,
       events: new EventBus(),
       workspacePath: workspace,
@@ -75,6 +76,7 @@ describe('App handler media eligibility', () => {
     const summary = (await handler('processMedia', {
       hashes: [ico, png],
       actions: ['classify'],
+      vision: VISION_TARGET,
     })) as {
       processed: number;
       skipped: number;
@@ -87,8 +89,8 @@ describe('App handler media eligibility', () => {
       status: 'skipped',
       reason: expect.stringContaining('icon'),
     });
-    expect(ai.classifyTagsByHash).toHaveBeenCalledTimes(1);
-    expect(ai.classifyTagsByHash).toHaveBeenCalledWith(png);
+    expect(vision.classifyTagsByHash).toHaveBeenCalledTimes(1);
+    expect(vision.classifyTagsByHash).toHaveBeenCalledWith(png, VISION_TARGET);
   });
 
   it('skips trashed media', async () => {
@@ -98,18 +100,23 @@ describe('App handler media eligibility', () => {
     const summary = (await handler('processMedia', {
       hashes: [png],
       actions: ['classify', 'rename'],
+      vision: VISION_TARGET,
     })) as { processed: number; skipped: number; results: Array<{ reason?: string }> };
 
     expect(summary).toMatchObject({ processed: 0, skipped: 1 });
     expect(summary.results[0]?.reason).toContain('trash');
-    expect(ai.classifyTagsByHash).not.toHaveBeenCalled();
-    expect(ai.renameByHash).not.toHaveBeenCalled();
+    expect(vision.classifyTagsByHash).not.toHaveBeenCalled();
+    expect(vision.renameByHash).not.toHaveBeenCalled();
   });
 
   it('applies tags and display filenames for eligible media', async () => {
     const png = save('image/png', 'png');
 
-    await handler('processMedia', { hashes: [png], actions: ['classify', 'rename'] });
+    await handler('processMedia', {
+      hashes: [png],
+      actions: ['classify', 'rename'],
+      vision: VISION_TARGET,
+    });
 
     expect(api.getMetadata(png)).toMatchObject({
       tags: expect.stringContaining('cat'),

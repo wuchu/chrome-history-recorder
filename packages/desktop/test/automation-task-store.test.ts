@@ -7,6 +7,7 @@ import { AgentRunStore } from '../src/agent/run-store';
 import { ChatStore } from '../src/copilot/chat-store';
 import type { AgentProviderSettings } from '../src/agent/providers/config';
 import {
+  AutomationTaskProtectedError,
   AutomationTaskStore,
   AutomationTaskValidationError,
   nextScheduleTime,
@@ -164,6 +165,44 @@ describe('AutomationTaskStore', () => {
     expect(enabled.nextRunAt).toBe(now() + 30 * 60_000);
   });
 
+  it('persists the seed key and refuses to delete seeded tasks', () => {
+    const { chat, tasks } = setup();
+    const task = tasks.create({
+      name: '自动打标签',
+      prompt: 'p',
+      providerId: 'local',
+      modelId: 'model-a',
+      triggers: INTERVAL,
+      seedKey: 'classify',
+    });
+
+    expect(task.seedKey).toBe('classify');
+    expect(tasks.getBySeedKey('classify')?.id).toBe(task.id);
+    expect(tasks.getBySeedKey('rename')).toBeNull();
+    expect(() => tasks.delete(task.id)).toThrow(AutomationTaskProtectedError);
+    expect(tasks.get(task.id)?.id).toBe(task.id);
+    expect(chat.getThread(task.threadId)?.id).toBe(task.threadId);
+  });
+
+  it('does not abandon an empty thread bound to a seeded task', () => {
+    const { chat, tasks } = setup();
+    const task = tasks.create({
+      name: '自动重命名',
+      prompt: 'p',
+      providerId: 'local',
+      modelId: 'model-a',
+      triggers: INTERVAL,
+      seedKey: 'rename',
+    });
+
+    chat.switchThread(task.threadId);
+    const next = chat.createThread();
+
+    expect(chat.getThread(task.threadId)).not.toBeNull();
+    expect(tasks.get(task.id)).not.toBeNull();
+    expect(chat.threadId).toBe(next.id);
+  });
+
   it('computes the earliest schedule across triggers', () => {
     const after = new Date(2026, 0, 1, 8, 0, 0, 0).getTime();
     const triggers: AutomationTrigger[] = [
@@ -176,5 +215,97 @@ describe('AutomationTaskStore', () => {
     expect(nextScheduleTime([{ kind: 'daily', time: '09:30' }], late)).toBe(
       new Date(2026, 0, 2, 9, 30, 0, 0).getTime()
     );
+  });
+});
+
+describe('agent-runs schema v7', () => {
+  it('adds seed_key and backfills existing default task names', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-runs-v7-'));
+    dirs.push(dir);
+    const dbPath = path.join(dir, 'agent-runs.db');
+
+    const raw = new Database(dbPath);
+    raw.exec(`
+      CREATE TABLE automation_tasks (
+        id            TEXT PRIMARY KEY,
+        thread_id     TEXT NOT NULL,
+        name          TEXT NOT NULL,
+        prompt        TEXT NOT NULL,
+        provider_id   TEXT NOT NULL,
+        model_id      TEXT NOT NULL,
+        triggers_json TEXT NOT NULL,
+        enabled       INTEGER NOT NULL DEFAULT 1,
+        tool_policy   TEXT NOT NULL DEFAULT 'workspace-readonly',
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL,
+        next_run_at   INTEGER
+      );
+    `);
+    const insert = raw.prepare(
+      `INSERT INTO automation_tasks (
+        id, thread_id, name, prompt, provider_id, model_id, triggers_json,
+        enabled, tool_policy, created_at, updated_at, next_run_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    insert.run(
+      'a',
+      'ta',
+      '自动打标签',
+      'p',
+      'local',
+      'model-a',
+      '[]',
+      1,
+      'workspace-readonly',
+      1,
+      1,
+      null
+    );
+    insert.run(
+      'b',
+      'tb',
+      '自动重命名',
+      'p',
+      'local',
+      'model-a',
+      '[]',
+      1,
+      'workspace-readonly',
+      1,
+      1,
+      null
+    );
+    insert.run(
+      'c',
+      'tc',
+      '用户任务',
+      'p',
+      'local',
+      'model-a',
+      '[]',
+      1,
+      'workspace-readonly',
+      1,
+      1,
+      null
+    );
+    raw.pragma('user_version = 6');
+    raw.close();
+
+    const store = new AgentRunStore({ databasePath: dbPath, Database });
+    stores.push(store);
+    const rows = store.withDatabase(
+      (db) =>
+        db.prepare('SELECT name, seed_key FROM automation_tasks').all() as Array<{
+          name: string;
+          seed_key: string | null;
+        }>
+    );
+
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.seed_key]))).toEqual({
+      自动打标签: 'classify',
+      自动重命名: 'rename',
+      用户任务: null,
+    });
   });
 });

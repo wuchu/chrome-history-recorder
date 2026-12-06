@@ -181,7 +181,7 @@ export function Shell() {
     document.body.classList.add(`section-${section.activeSection}`);
     document.body.classList.toggle('nav-collapsed', section.navCollapsed);
     document.body.classList.toggle('nav-expanded', !section.navCollapsed);
-    document.title = `Capture Browser · ${sectionTitleFor(section.activeSection)}`;
+    document.title = `Trove · ${sectionTitleFor(section.activeSection)}`;
   }, [section]);
 
   useEffect(() => {

@@ -13,6 +13,7 @@ const task: AutomationTask = {
   triggers: [{ kind: 'interval', minutes: 60 }],
   enabled: true,
   toolPolicy: 'workspace-readonly',
+  seedKey: null,
   createdAt: 1,
   updatedAt: 1,
   nextRunAt: 2,

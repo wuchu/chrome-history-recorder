@@ -8,7 +8,6 @@ import {
   DEFAULT_VIDEO_CAPTURE_MODE,
   DEFAULT_VIDEO_CAPTURE_MODE_BY_HOST,
   MAX_TASK_CONCURRENCY,
-  MIN_TASK_CONCURRENCY,
   migrateLegacyScheduling,
   normalizeAppConfig,
   normalizeVideoCaptureModeByHost,
@@ -67,7 +66,6 @@ describe('media storage configuration', () => {
 
 describe('task concurrency configuration', () => {
   it('defaults each concurrency to one and both AI task types to paused', () => {
-    expect(DEFAULT_APP_CONFIG.ollamaMaxConcurrency).toBe(DEFAULT_TASK_CONCURRENCY);
     expect(DEFAULT_APP_CONFIG.classifyConcurrency).toBe(DEFAULT_TASK_CONCURRENCY);
     expect(DEFAULT_APP_CONFIG.renameConcurrency).toBe(DEFAULT_TASK_CONCURRENCY);
     expect(DEFAULT_APP_CONFIG.classifyPaused).toBe(true);
@@ -77,13 +75,11 @@ describe('task concurrency configuration', () => {
   it('clamps per-task concurrency into the supported range', () => {
     const normalized = normalizeAppConfig(
       configWith({
-        ollamaMaxConcurrency: 0,
         classifyConcurrency: 99,
         renameConcurrency: 3.9,
       })
     );
 
-    expect(normalized.ollamaMaxConcurrency).toBe(MIN_TASK_CONCURRENCY);
     expect(normalized.classifyConcurrency).toBe(MAX_TASK_CONCURRENCY);
     expect(normalized.renameConcurrency).toBe(3);
   });
@@ -94,23 +90,20 @@ describe('task concurrency configuration', () => {
       classificationPaused: false,
     });
 
-    expect(migrated.ollamaMaxConcurrency).toBe(4);
     expect(migrated.classifyPaused).toBe(false);
     expect(migrated.renamePaused).toBe(false);
+    expect('ollamaMaxConcurrency' in migrated).toBe(false);
     expect('classificationConcurrency' in migrated).toBe(false);
     expect('classificationPaused' in migrated).toBe(false);
   });
 
   it('prefers new fields over legacy fields', () => {
     const migrated = migrateLegacyScheduling({
-      classificationConcurrency: 4,
       classificationPaused: true,
-      ollamaMaxConcurrency: 2,
       classifyPaused: false,
       renamePaused: false,
     });
 
-    expect(migrated.ollamaMaxConcurrency).toBe(2);
     expect(migrated.classifyPaused).toBe(false);
     expect(migrated.renamePaused).toBe(false);
   });
@@ -126,13 +119,15 @@ describe('task concurrency configuration', () => {
     expect(normalized.renamePaused).toBe(false);
   });
 
-  it('loads a legacy config.json and persists only new scheduling fields', () => {
+  it('loads a legacy config.json and drops removed vision target fields', () => {
     const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'app-config-migration-'));
     try {
       fs.writeFileSync(
         path.join(workspace, 'config.json'),
         JSON.stringify({
           ollamaEndpoint: 'http://localhost:11434',
+          visionModel: 'llava:7b',
+          ollamaMaxConcurrency: 4,
           classificationConcurrency: 4,
           classificationPaused: false,
         })
@@ -141,15 +136,19 @@ describe('task concurrency configuration', () => {
       const store = new ConfigStore(workspace);
       const loaded = store.load();
 
-      expect(loaded.ollamaMaxConcurrency).toBe(4);
       expect(loaded.classifyPaused).toBe(false);
       expect(loaded.renamePaused).toBe(false);
+      expect('ollamaEndpoint' in loaded).toBe(false);
+      expect('visionModel' in loaded).toBe(false);
+      expect('ollamaMaxConcurrency' in loaded).toBe(false);
 
       store.update({ language: 'en-US' });
       const persisted = JSON.parse(
         fs.readFileSync(path.join(workspace, 'config.json'), 'utf-8')
       ) as Record<string, unknown>;
-      expect(persisted.ollamaMaxConcurrency).toBe(4);
+      expect(persisted.ollamaEndpoint).toBeUndefined();
+      expect(persisted.visionModel).toBeUndefined();
+      expect(persisted.ollamaMaxConcurrency).toBeUndefined();
       expect(persisted.classificationConcurrency).toBeUndefined();
       expect(persisted.classificationPaused).toBeUndefined();
     } finally {

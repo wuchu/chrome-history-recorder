@@ -35,7 +35,7 @@ describe('desktop profile bootstrap', () => {
     expect(context.paths.userDataPath).toBe(path.join(home, 'development', 'user-data'));
     expect(context.paths.workspacePath).toBe(path.join(home, 'development', 'workspace'));
     expect(context.ports).toEqual({ ws: 18775, http: 18776 });
-    expect(context.appName).toBe('Capture Browser (Development)');
+    expect(context.appName).toBe('Trove (Development)');
   });
 
   it('defaults a packaged desktop to production without a suffix', () => {
@@ -45,7 +45,7 @@ describe('desktop profile bootstrap', () => {
     expect(context.profile).toBe('production');
     expect(context.isDevelopment).toBe(false);
     expect(context.ports).toEqual({ ws: 18765, http: 18766 });
-    expect(context.appName).toBe('Capture Browser');
+    expect(context.appName).toBe('Trove');
   });
 
   it('honors an explicit test profile', () => {
@@ -57,7 +57,7 @@ describe('desktop profile bootstrap', () => {
 
     expect(context.profile).toBe('test');
     expect(context.ports).toEqual({ ws: 0, http: 0 });
-    expect(context.appName).toBe('Capture Browser (Test)');
+    expect(context.appName).toBe('Trove (Test)');
   });
 
   it('refuses production from an unpackaged desktop without the double opt-in', () => {

@@ -71,21 +71,27 @@ The desktop application SHALL use the workspace model under the active data prof
 - **THEN** the application SHALL report the reason
 - **AND** it SHALL NOT silently fall back to a different workspace
 
-### Requirement: Ollama external dependency
+### Requirement: Task-scoped local vision service
 
-The application SHALL treat Ollama as an external optional dependency for media classification, detect its availability, and allow the user to configure a model. Agent chat SHALL NOT require Ollama and SHALL use the selected chat provider instead.
+The application SHALL treat the invoking automation task's local provider as the only vision backend for media classification and renaming. The application SHALL NOT require a running Ollama service, probe a vision service globally, discover vision models, or configure a vision model at the app level. Capture and chat SHALL continue to work when no local vision provider is reachable.
 
-#### Scenario: Ollama available
+#### Scenario: Task vision provider unavailable
 
-- **WHEN** Ollama is reachable
-- **THEN** the application SHALL show its status and allow model selection
+- **WHEN** the task's local vision provider is unreachable during media processing
+- **THEN** that media item SHALL fail with an actionable reason
+- **AND** capture and chat SHALL continue to work
 
-#### Scenario: Ollama unavailable
+#### Scenario: No global detection or model selection
 
-- **WHEN** Ollama is not reachable
-- **THEN** the application SHALL show a status message
-- **AND** capture and archive SHALL continue to work
-- **AND** chat SHALL continue when a non-Ollama provider is configured
+- **WHEN** the app starts
+- **THEN** it SHALL NOT probe a vision service or discover vision models
+- **AND** no app-level vision model SHALL be selected or persisted
+
+#### Scenario: Cloud provider remains rejected
+
+- **WHEN** an automation task is bound to a non-loopback provider
+- **THEN** media processing SHALL reject the task's vision target
+- **AND** no media image SHALL leave the device
 
 ### Requirement: Packaging and update
 

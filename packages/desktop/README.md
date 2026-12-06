@@ -1,6 +1,6 @@
 # desktop
 
-Electron capture browser for macOS. This package is the Phase 1 foundation: a trusted
+Trove desktop host for macOS. This package is the Phase 1 foundation: a trusted
 application shell with sandboxed page and agent views, navigation, security defaults, and
 the native Electron/Chromium browser identity.
 

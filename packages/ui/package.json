@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Capture Browser desktop UI: React + TypeScript + Ant Design",
+  "description": "Trove desktop UI: React + TypeScript + Ant Design",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

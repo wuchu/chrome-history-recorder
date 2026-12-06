@@ -1,6 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type { AutomationService } from './service';
-import type { AutomationTaskStore } from './task-store';
+import { AutomationTaskProtectedError, type AutomationTaskStore } from './task-store';
 import type { AutomationTaskInput, AutomationTaskPatch } from './types';
 
 export interface AutomationIpcDeps {
@@ -29,7 +29,16 @@ export function createAutomationIpcHandlers(deps: AutomationIpcDeps) {
       return { ok: false, error: 'invalid-input' };
     }
     try {
-      const created = store.create(raw as AutomationTaskInput);
+      const record = raw as Record<string, unknown>;
+      const input: AutomationTaskInput = {
+        name: record.name as string,
+        prompt: record.prompt as string,
+        providerId: record.providerId as string,
+        modelId: record.modelId as string,
+        triggers: record.triggers as AutomationTaskInput['triggers'],
+      };
+      if (typeof record.enabled === 'boolean') input.enabled = record.enabled;
+      const created = store.create(input);
       const tasks = service.listViews();
       deps.broadcast();
       return { ok: true, task: tasks.find((entry) => entry.id === created.id), tasks };
@@ -76,6 +85,9 @@ export function createAutomationIpcHandlers(deps: AutomationIpcDeps) {
       deps.broadcast();
       return removed ? { ok: true, tasks } : { ok: false, error: 'not-found', tasks };
     } catch (error) {
+      if (error instanceof AutomationTaskProtectedError) {
+        return { ok: false, error: 'protected', tasks: service.listViews() };
+      }
       return { ok: false, error: String(error) };
     }
   };

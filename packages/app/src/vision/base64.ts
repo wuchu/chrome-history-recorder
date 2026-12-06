@@ -1,5 +1,5 @@
 /**
- * Chunked, event-loop-friendly base64 encoding for Ollama vision requests.
+ * Chunked, event-loop-friendly base64 encoding for vision requests.
  *
  * Encoding a large image in one call blocks the app's event loop. These
  * helpers encode in three-byte-aligned chunks and yield between them so

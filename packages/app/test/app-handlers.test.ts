@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import type { OllamaClient } from 'ai';
+import type { VisionClient } from '../src/vision/client';
 import {
   BlobStorage,
   SQLiteDatabase,
@@ -19,11 +19,8 @@ import { EventBus } from '../src/event-bus';
 import { createAppExternalHandler } from '../src/handlers';
 import type { WorkspaceInfo, WorkspaceUpdateResult } from '../src/workspace-config';
 
-function createFakeAi(): OllamaClient {
+function createFakeVision(): VisionClient {
   return {
-    isAvailable: () => true,
-    listModels: async () => [],
-    checkHealth: async () => true,
     classifyTagsByHash: async () => ({
       tags: ['cat'],
       aliases: {},
@@ -31,7 +28,7 @@ function createFakeAi(): OllamaClient {
       model: 'fake-model',
     }),
     renameByHash: async () => ({ suggestedName: 'cute_cat', model: 'fake-model' }),
-  } as unknown as OllamaClient;
+  } as unknown as VisionClient;
 }
 
 describe('App handlers', () => {
@@ -58,7 +55,7 @@ describe('App handlers', () => {
 
     handler = createAppExternalHandler({
       api,
-      ai: createFakeAi(),
+      vision: createFakeVision(),
       store,
       events,
       workspacePath,
@@ -143,8 +140,8 @@ describe('App handlers', () => {
     })) as { imported: boolean };
 
     expect(result.imported).toBe(true);
-    expect(store.get().ollamaMaxConcurrency).toBe(3);
     expect(store.get().classifyPaused).toBe(false);
     expect(store.get().renamePaused).toBe(false);
+    expect('ollamaMaxConcurrency' in store.get()).toBe(false);
   });
 });

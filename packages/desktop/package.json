@@ -1,8 +1,8 @@
 {
   "name": "desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
-  "description": "Electron capture browser: trusted UI shell, CDP capture host, and AI agent runtime",
+  "description": "Trove desktop host: trusted UI shell, CDP capture host, and AI agent runtime",
   "main": "dist/main.js",
   "exports": {
     "./ipc/contract": {

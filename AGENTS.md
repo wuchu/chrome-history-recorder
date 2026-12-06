@@ -2,13 +2,12 @@
 
 ## Project Structure & Module Organization
 
-`browser-media-recorder` is a pnpm workspace defined in `pnpm-workspace.yaml`. Five packages live under `packages/`:
+`trove` is a pnpm workspace defined in `pnpm-workspace.yaml`. Four packages live under `packages/`:
 
 - `packages/ui` — Desktop UI package (React + TypeScript + Ant Design). Owns every desktop HTML entry (`pages/`), the console sections (library, tags, tasks, settings), shell/capture/chat components, typed preload bridge, and styles. Built by Vite into `packages/desktop/renderer/ui/` (gitignored); `pnpm dev:ui` serves it for Fast Refresh.
 - `packages/desktop` — Electron host: main process, window/view composition, preload bridges, backend lifecycle, capture host, agent runtime, and packaging. Contains no hand-written UI sources.
 - `packages/vfs` — Storage library and transport (formerly `vfs-service`). Exposes `VFSAPI`, SQLite/blob storage, thumbnails, and the WebSocket + HTTP servers. Code in `src/` (library entry `src/lib.ts`), tests in `test/`, build output in `dist/`, templates in `templates/`.
-- `packages/ai` — Ollama vision classification, renaming, translation, health checks, and model listing. Depends on the `vfs` API type only; media is injected through a `MediaReader`.
-- `packages/app` — Long-running composition root: bootstrap, task scheduler, configuration store, event bus, and transport startup. The desktop app embeds it as a utility process.
+- `packages/app` — Long-running composition root: bootstrap, task scheduler, configuration store, event bus, transport startup, and the media vision module (`src/vision`, loopback OpenAI-compatible chat completions). The desktop app embeds it as a utility process.
 
 Specifications and proposed changes live in `openspec/` (driven by the OpenSpec skills in `.qoder/skills/`). Top-level docs: `README.md`, `ARCHITECTURE.md`.
 
@@ -21,7 +20,7 @@ Run from the repo root unless noted.
 - `pnpm dev:desktop:ui` — Desktop only: the `ui` Vite dev server plus Electron (UI Fast Refresh; main-process edits still need a rebuild/restart).
 - `pnpm dev:app` / `pnpm dev:vfs` run a single backend package; do not run them beside the desktop against the same workspace.
 - `pnpm build:ui` / `pnpm --filter ui dev` — Build the desktop UI once / run its Vite dev server.
-- `pnpm build` — Builds `vfs` → `ai` → `app` → `ui` → `desktop`.
+- `pnpm build` — Builds `vfs` → `app` → `ui` → `desktop`.
 - `pnpm test` / `pnpm test:watch` / `pnpm test:coverage` — Vitest suites.
 - `pnpm lint` / `pnpm lint:fix` — ESLint over the workspace.
 - `pnpm format` / `pnpm format:check` — Prettier write/check.
@@ -32,7 +31,7 @@ TypeScript everywhere. Prettier (`.prettierrc.mjs`) enforces 2-space indent, sin
 
 ## Testing Guidelines
 
-Vitest (`vitest.config.ts`) discovers `packages/**/test/**/*.test.ts` in a Node environment. Place tests beside the package under `packages/<pkg>/test/`, named `<unit>.test.ts`. Coverage uses the v8 provider (`pnpm test:coverage`); aim to cover new public APIs in `vfs`, `ai`, and `app`, plus protocol changes in the WebSocket/HTTP transport.
+Vitest (`vitest.config.ts`) discovers `packages/**/test/**/*.test.ts` in a Node environment. Place tests beside the package under `packages/<pkg>/test/`, named `<unit>.test.ts`. Coverage uses the v8 provider (`pnpm test:coverage`); aim to cover new public APIs in `vfs` and `app`, plus protocol changes in the WebSocket/HTTP transport.
 
 ## Commit & Pull Request Guidelines
 

@@ -6,6 +6,7 @@ import {
 } from '../src/automation/defaults';
 import { automationToolApproval } from '../src/automation/approval';
 import type { AutomationTaskStore } from '../src/automation/task-store';
+import type { AutomationSeedKey } from '../src/automation/types';
 
 function settings(activeProviderId = 'local'): AgentProviderSettings {
   return {
@@ -37,13 +38,14 @@ function settings(activeProviderId = 'local'): AgentProviderSettings {
   };
 }
 
-function setup(existingNames: string[] = []) {
-  const create = vi.fn((input: Record<string, unknown>) => ({
-    id: `id-${create.mock.calls.length}`,
-    ...input,
-  }));
+function setup(existingKeys: AutomationSeedKey[] = []) {
+  const existing = new Set<AutomationSeedKey>(existingKeys);
+  const create = vi.fn((input: { seedKey?: AutomationSeedKey }) => {
+    if (input.seedKey) existing.add(input.seedKey);
+    return { id: `id-${create.mock.calls.length}`, ...input };
+  });
   const store = {
-    list: vi.fn(() => existingNames.map((name) => ({ name }))),
+    getBySeedKey: vi.fn((key: AutomationSeedKey) => (existing.has(key) ? { seedKey: key } : null)),
     create,
   } as unknown as AutomationTaskStore;
   const markSeeded = vi.fn();
@@ -51,7 +53,7 @@ function setup(existingNames: string[] = []) {
 }
 
 describe('ensureDefaultMediaAutomations', () => {
-  it('seeds both standard tasks with the captured event trigger', () => {
+  it('seeds both standard tasks with the captured event trigger and seed keys', () => {
     const { store, create, markSeeded } = setup();
 
     const seeded = ensureDefaultMediaAutomations({
@@ -71,8 +73,25 @@ describe('ensureDefaultMediaAutomations', () => {
         modelId: 'vision-model',
         triggers: [{ kind: 'event', event: 'file:captured' }],
         enabled: true,
+        seedKey: definition.key,
       }))
     );
+    expect(markSeeded).toHaveBeenCalledTimes(1);
+  });
+
+  it('recreates only the missing default and leaves existing rows untouched', () => {
+    const { store, create, markSeeded } = setup(['classify']);
+
+    const seeded = ensureDefaultMediaAutomations({
+      store,
+      getSettings: () => settings(),
+      isSeeded: () => false,
+      markSeeded,
+    });
+
+    expect(seeded).toBe(true);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ name: '自动重命名', seedKey: 'rename' });
     expect(markSeeded).toHaveBeenCalledTimes(1);
   });
 
@@ -106,22 +125,6 @@ describe('ensureDefaultMediaAutomations', () => {
     expect(markSeeded).not.toHaveBeenCalled();
   });
 
-  it('does not duplicate existing task names and still marks the seed', () => {
-    const { store, create, markSeeded } = setup(['自动打标签']);
-
-    const seeded = ensureDefaultMediaAutomations({
-      store,
-      getSettings: () => settings(),
-      isSeeded: () => false,
-      markSeeded,
-    });
-
-    expect(seeded).toBe(true);
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(create.mock.calls[0]?.[0]).toMatchObject({ name: '自动重命名' });
-    expect(markSeeded).toHaveBeenCalledTimes(1);
-  });
-
   it('prefers a valid chat selection over the active provider', () => {
     const { store, create } = setup();
 
@@ -144,6 +147,21 @@ describe('ensureDefaultMediaAutomations', () => {
     create.mockImplementationOnce(() => {
       throw new Error('invalid provider');
     });
+
+    const seeded = ensureDefaultMediaAutomations({
+      store,
+      getSettings: () => settings(),
+      isSeeded: () => false,
+      markSeeded,
+    });
+
+    expect(seeded).toBe(false);
+    expect(markSeeded).not.toHaveBeenCalled();
+  });
+
+  it('keeps the marker unset when a default is still missing after seeding', () => {
+    const { store, markSeeded } = setup();
+    store.getBySeedKey = vi.fn(() => null);
 
     const seeded = ensureDefaultMediaAutomations({
       store,

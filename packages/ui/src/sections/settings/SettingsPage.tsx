@@ -825,7 +825,7 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
           </Button>
         </div>
         <div className="status-row">
-          <Text strong>登录时启动 Capture Browser</Text>
+          <Text strong>登录时启动 Trove</Text>
           <Switch
             checked={launchAtLogin}
             onChange={(checked) => void toggleLaunchAtLogin(checked)}

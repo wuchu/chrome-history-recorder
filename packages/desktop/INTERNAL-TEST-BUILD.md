@@ -2,10 +2,10 @@
 
 Internal test artifact for the macOS desktop app. Not a public release.
 
-- **Version:** `0.1.4` (desktop package)
+- **Version:** `0.1.5` (desktop package)
 - **Platform:** macOS arm64
-- **Artifacts:** `packages/desktop/release/Capture-Browser-0.1.4-arm64.dmg` and
-  `packages/desktop/release/Capture Browser-0.1.4-arm64-mac.zip`
+- **Artifacts:** `packages/desktop/release/Trove-0.1.5-arm64.dmg` and
+  `packages/desktop/release/Trove-0.1.5-arm64-mac.zip`
 - **Signing:** unsigned and not notarized
 
 ## Install
@@ -16,10 +16,10 @@ The app is not signed, so Gatekeeper will quarantine it after download. Either:
 2. Remove the quarantine attribute:
 
    ```bash
-   xattr -dr com.apple.quarantine "/Applications/Capture Browser.app"
+   xattr -dr com.apple.quarantine "/Applications/Trove.app"
    ```
 
-Then launch **Capture Browser** normally.
+Then launch **Trove** normally.
 
 ## Data location
 
@@ -54,7 +54,7 @@ manually.
 ## Known limitations
 
 - Unsigned build: Gatekeeper prompts on first launch; no notarization.
-- The packaged app uses the generated Capture Browser brand icon.
+- The packaged app uses the generated Trove brand icon.
 - Public-release requirements (Developer ID signing, notarization, update feed)
   are tracked separately and are not part of this build.
 
@@ -71,4 +71,4 @@ isolated `BMR_HOME=/tmp/bmr-internal-smoke`):
 
 ## Rollback
 
-Reinstall the previous `0.1.3` build (its dmg/zip remain in `packages/desktop/release/`); the on-disk data layout is unchanged.
+Reinstall the previous `0.1.4` build (its dmg/zip remain in `packages/desktop/release/`); the on-disk data layout is unchanged.

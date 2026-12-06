@@ -51,7 +51,7 @@ export function resolveDesktopProfile(options: DesktopProfileOptions = {}): Desk
     dataHomePath,
     paths,
     ports: defaultPorts(profile, 'desktop'),
-    appName: suffix ? `Capture Browser (${suffix})` : 'Capture Browser',
+    appName: suffix ? `Trove (${suffix})` : 'Trove',
     isDevelopment: profile !== 'production',
   };
 }

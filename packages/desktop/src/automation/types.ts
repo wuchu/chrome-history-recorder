@@ -10,6 +10,13 @@ export const AUTOMATION_PENDING_TTL_MS = 30 * 60_000;
 export const AUTOMATION_TICK_MS = 30_000;
 export const AUTOMATION_TOOL_POLICY = 'workspace-readonly';
 
+export const AUTOMATION_SEED_KEYS = ['classify', 'rename'] as const;
+export type AutomationSeedKey = (typeof AUTOMATION_SEED_KEYS)[number];
+
+export function isAutomationSeedKey(value: unknown): value is AutomationSeedKey {
+  return typeof value === 'string' && (AUTOMATION_SEED_KEYS as readonly string[]).includes(value);
+}
+
 export type AutomationToolPolicy = typeof AUTOMATION_TOOL_POLICY;
 
 export interface AutomationIntervalTrigger {
@@ -45,6 +52,7 @@ export interface AutomationTask {
   triggers: AutomationTrigger[];
   enabled: boolean;
   toolPolicy: AutomationToolPolicy;
+  seedKey: AutomationSeedKey | null;
   createdAt: number;
   updatedAt: number;
   nextRunAt: number | null;
@@ -57,6 +65,7 @@ export interface AutomationTaskInput {
   modelId: string;
   triggers: AutomationTrigger[];
   enabled?: boolean;
+  seedKey?: AutomationSeedKey;
 }
 
 export interface AutomationTaskPatch {

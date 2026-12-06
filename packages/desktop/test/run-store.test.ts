@@ -102,7 +102,7 @@ describe('AgentRunStore', () => {
     expect(loaded?.metadata).toEqual({ site: 'example' });
 
     const raw = new Database(dbPath, { readonly: true });
-    expect(raw.pragma('user_version', { simple: true })).toBe(6);
+    expect(raw.pragma('user_version', { simple: true })).toBe(7);
     raw.close();
     expect(fs.statSync(dbPath).mode & 0o777).toBe(0o600);
   });
@@ -292,6 +292,8 @@ describe('AgentRunStore', () => {
     raw.exec('ALTER TABLE agent_runs DROP COLUMN active_ms');
     raw.exec('ALTER TABLE agent_runs DROP COLUMN active_since');
     raw.exec('ALTER TABLE chat_threads DROP COLUMN pinned');
+    raw.exec('DROP INDEX IF EXISTS idx_automation_tasks_seed_key');
+    raw.exec('ALTER TABLE automation_tasks DROP COLUMN seed_key');
     raw.pragma('user_version = 1');
     raw
       .prepare(
@@ -318,7 +320,7 @@ describe('AgentRunStore', () => {
     expect(recovered?.activeSince).toBeNull();
 
     const check = new Database(dbPath, { readonly: true });
-    expect(check.pragma('user_version', { simple: true })).toBe(6);
+    expect(check.pragma('user_version', { simple: true })).toBe(7);
     check.close();
   });
 

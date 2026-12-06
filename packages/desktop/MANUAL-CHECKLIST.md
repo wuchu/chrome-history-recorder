@@ -1,4 +1,4 @@
-# Capture Browser — Manual Verification Checklist
+# Trove — Manual Verification Checklist
 
 Use this before a release. Automated checks are listed first; the manual section
 covers target sites and OS-level behavior that cannot be fully asserted in CI.
@@ -35,15 +35,15 @@ pnpm --filter desktop check:pi-host:fallback
 
 ```bash
 pnpm --filter desktop dist:mac:dir
-open "packages/desktop/release/mac-arm64/Capture Browser.app"
+open "packages/desktop/release/mac-arm64/Trove.app"
 ```
 
 Expected: window opens, start page loads, backend logs `WebSocket Server listening`
 and `Media app started`, no `MODULE_NOT_FOUND` in the app log.
 
 Signing/notarization require Developer ID credentials; verify
-`codesign --verify --deep --strict "Capture Browser.app"` and
-`spctl -a -vv "Capture Browser.app"` on a signed artifact.
+`codesign --verify --deep --strict "Trove.app"` and
+`spctl -a -vv "Trove.app"` on a signed artifact.
 
 ## Manual
 

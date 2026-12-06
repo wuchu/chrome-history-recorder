@@ -5,9 +5,9 @@ const path = require('node:path');
 
 const PRELOAD = path.join(__dirname, 'agent-panel-mock-preload.cjs');
 const RENDERER = path.join(__dirname, '..', 'renderer', 'index.html');
-const SCREENSHOT = path.join(os.tmpdir(), 'capture-browser-agent-panel.png');
-const SCREENSHOT_COPILOT = path.join(os.tmpdir(), 'capture-browser-copilot.png');
-const SCREENSHOT_PROVIDER = path.join(os.tmpdir(), 'capture-browser-agent-provider.png');
+const SCREENSHOT = path.join(os.tmpdir(), 'trove-agent-panel.png');
+const SCREENSHOT_COPILOT = path.join(os.tmpdir(), 'trove-copilot.png');
+const SCREENSHOT_PROVIDER = path.join(os.tmpdir(), 'trove-agent-provider.png');
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));

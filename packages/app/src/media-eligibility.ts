@@ -6,7 +6,7 @@
  * no enqueue path may create pending AI work for ineligible media.
  */
 
-import { evaluateMediaEligibility, type MediaEligibility } from 'ai';
+import { evaluateMediaEligibility, type MediaEligibility } from './vision/eligibility';
 import type { TaskType } from 'vfs';
 
 export const SKIPPED_MEDIA_ERROR = 'Media format is not supported by the AI vision pipeline';

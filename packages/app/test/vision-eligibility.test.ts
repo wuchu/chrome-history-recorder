@@ -4,7 +4,7 @@ import {
   evaluateMediaEligibility,
   isNativeVisionMimeType,
   normalizeMimeType,
-} from '../src/eligibility';
+} from '../src/vision/eligibility';
 
 const DECODABLE = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/tiff'];
 

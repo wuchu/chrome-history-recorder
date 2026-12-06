@@ -37,8 +37,8 @@ afterEach(() => {
 
 describe('console runtime adapter', () => {
   it('unwraps backend envelopes', async () => {
-    installBridge({ getConfig: { ollamaEndpoint: 'http://ollama:11434', language: 'zh-CN' } });
-    await expect(getConfig()).resolves.toMatchObject({ ollamaEndpoint: 'http://ollama:11434' });
+    installBridge({ getConfig: { language: 'zh-CN', mediaStoragePath: '/tmp/media' } });
+    await expect(getConfig()).resolves.toMatchObject({ mediaStoragePath: '/tmp/media' });
   });
 
   it('sends listFiles query as flat params', async () => {

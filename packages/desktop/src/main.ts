@@ -4633,7 +4633,7 @@ if (!app.requestSingleInstanceLock()) {
             (entry) => entry.id === task.providerId
           );
           if (!provider) throw new Error('自动任务所选的 AI 提供商不存在。');
-          return resolveTaskVisionTarget(task.modelId, provider.baseUrl);
+          return resolveTaskVisionTarget(task.modelId, provider);
         },
       });
       const tabTools = createTabTools({

@@ -53,7 +53,7 @@ The application SHALL list threads ordered with pinned threads first and then by
 
 ### Requirement: Create and switch threads
 
-The application SHALL create a new empty thread on demand, make it active, and abandon a thread with no messages when the user creates another new conversation. Switching threads SHALL load that thread's messages, turns, tool activity, and status.
+The application SHALL create a new empty thread on demand, make it active, and abandon a thread with no messages when the user creates another new conversation, except that a thread bound to a seeded default automation task SHALL NOT be abandoned or deleted. Switching threads SHALL load that thread's messages, turns, tool activity, and status.
 
 #### Scenario: Create a thread
 
@@ -74,6 +74,12 @@ The application SHALL create a new empty thread on demand, make it active, and a
 - **WHEN** a turn is running in one thread
 - **THEN** switching threads SHALL NOT move or duplicate that turn
 - **AND** sending in another thread SHALL follow the existing queue behavior for blocking runs
+
+#### Scenario: Protected task thread is kept
+
+- **WHEN** the user starts a new conversation while the active thread is empty and bound to a seeded default automation task
+- **THEN** the bound thread SHALL remain persisted
+- **AND** the new conversation SHALL become the active thread
 
 ### Requirement: Rename and pin threads
 

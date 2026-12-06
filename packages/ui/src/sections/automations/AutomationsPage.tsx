@@ -266,7 +266,9 @@ function AutomationsSurface() {
   const handleDelete = async (task: AutomationTaskView) => {
     const result = await api.automationsDelete(task.id);
     if (!result.ok) {
-      messageApi.error(result.error ?? '删除任务失败');
+      messageApi.error(
+        result.error === 'protected' ? '默认任务不可删除' : (result.error ?? '删除任务失败')
+      );
       return;
     }
     if (result.tasks) setTasks(result.tasks);
@@ -307,6 +309,7 @@ function AutomationsSurface() {
                     <div className="automation-rowHeader">
                       <Space size={6}>
                         <span className="automation-name">{task.name}</span>
+                        {task.seedKey && <Tag color="blue">默认</Tag>}
                         {!task.enabled && <Tag>已停用</Tag>}
                         <Switch
                           size="small"
@@ -348,17 +351,19 @@ function AutomationsSurface() {
                       <Button size="small" onClick={() => openEdit(task)}>
                         编辑
                       </Button>
-                      <Popconfirm
-                        title="删除自动任务？"
-                        description="任务定义会被删除，会话历史会保留。"
-                        okText="删除"
-                        cancelText="取消"
-                        onConfirm={() => void handleDelete(task)}
-                      >
-                        <Button size="small" danger>
-                          删除
-                        </Button>
-                      </Popconfirm>
+                      {!task.seedKey && (
+                        <Popconfirm
+                          title="删除自动任务？"
+                          description="任务定义会被删除，会话历史会保留。"
+                          okText="删除"
+                          cancelText="取消"
+                          onConfirm={() => void handleDelete(task)}
+                        >
+                          <Button size="small" danger>
+                            删除
+                          </Button>
+                        </Popconfirm>
+                      )}
                     </Space>
                   </div>
                 );

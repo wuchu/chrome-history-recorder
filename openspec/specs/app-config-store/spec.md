@@ -28,24 +28,18 @@ The desktop settings surface SHALL read and write configuration through app RPC.
 - **WHEN** the user changes a setting
 - **THEN** the settings surface SHALL persist the change through app RPC and display a failure if the app rejects it
 
-### Requirement: Ollama chat concurrency configuration
+### Requirement: No app-level vision target configuration
 
-The app configuration SHALL include `ollamaMaxConcurrency`, an integer that caps concurrent `POST /api/chat` requests, with a default of `1` and a supported range of `1–8`.
+The app configuration SHALL NOT include a vision endpoint, vision model, or vision concurrency setting. Media vision requests SHALL derive their target from the invoking automation task. Legacy persisted values for removed keys SHALL be ignored on load and dropped on the next persistence.
 
-#### Scenario: Default chat concurrency
-- **WHEN** the persisted configuration does not contain `ollamaMaxConcurrency`
-- **THEN** the app SHALL load it as `1`
-- **AND** the AI client SHALL allow at most one chat request at a time
+#### Scenario: Config excludes the vision target
+- **WHEN** the desktop console calls `getConfig`
+- **THEN** the response SHALL NOT include `ollamaEndpoint`, `visionModel`, or `ollamaMaxConcurrency`
 
-#### Scenario: Clamp chat concurrency
-- **WHEN** a persisted or updated value is below `1`, above `8`, or not an integer
-- **THEN** the app SHALL clamp or floor it into the `1–8` range
-- **AND** it SHALL persist the normalized value on the next update
-
-#### Scenario: Apply chat concurrency
-- **WHEN** the user changes `ollamaMaxConcurrency`
-- **THEN** the app SHALL apply the new capacity to the AI client without restarting the process
-- **AND** it SHALL NOT cancel requests already in flight
+#### Scenario: Legacy keys are ignored
+- **WHEN** the persisted configuration contains `ollamaEndpoint`, `visionModel`, or `ollamaMaxConcurrency`
+- **THEN** the app SHALL start successfully without applying them
+- **AND** the next persisted configuration SHALL NOT contain those keys
 
 ### Requirement: Per-task concurrency and pause configuration
 
@@ -73,12 +67,12 @@ The pause fields SHALL be `classifyPaused` and `renamePaused`, each defaulting t
 
 ### Requirement: Legacy scheduling configuration migration
 
-The app SHALL migrate the legacy global scheduling fields without losing user intent.
+The app SHALL migrate legacy scheduling fields without losing user intent and SHALL drop retired vision concurrency fields.
 
-#### Scenario: Migrate legacy concurrency
-- **WHEN** the persisted or imported configuration contains `classificationConcurrency` and does not contain `ollamaMaxConcurrency`
-- **THEN** the app SHALL use the legacy value as `ollamaMaxConcurrency`
-- **AND** it SHALL keep every per-task concurrency at its default unless separately provided
+#### Scenario: Drop retired concurrency
+- **WHEN** the persisted or imported configuration contains `classificationConcurrency` or `ollamaMaxConcurrency`
+- **THEN** the app SHALL NOT apply either value as runtime configuration
+- **AND** it SHALL keep every per-task concurrency field at its default unless separately provided
 
 #### Scenario: Migrate legacy pause state
 - **WHEN** the persisted or imported configuration contains `classificationPaused` and does not contain `classifyPaused` or `renamePaused`
@@ -92,7 +86,7 @@ The app SHALL migrate the legacy global scheduling fields without losing user in
 #### Scenario: Drop legacy keys after migration
 - **WHEN** the app persists a migrated configuration
 - **THEN** the persisted JSON SHALL contain the new fields
-- **AND** it SHALL NOT contain `classificationConcurrency` or `classificationPaused`
+- **AND** it SHALL NOT contain `classificationConcurrency`, `classificationPaused`, `ollamaEndpoint`, `visionModel`, or `ollamaMaxConcurrency`
 
 #### Scenario: Migrate before merging defaults
 - **WHEN** legacy configuration sets `classificationPaused` to `false` and the new pause fields are absent

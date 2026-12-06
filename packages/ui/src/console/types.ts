@@ -59,11 +59,8 @@ export const SUPPORTED_VIDEO_MIME_TYPES = [
 ];
 
 export interface ExtensionConfig {
-  ollamaEndpoint: string;
-  visionModel?: string;
   language: string;
   promptTemplates?: PromptTemplates;
-  ollamaMaxConcurrency: number;
   classifyConcurrency: number;
   renameConcurrency: number;
   classifyPaused: boolean;
@@ -79,9 +76,7 @@ export interface ExtensionConfig {
 }
 
 export const DEFAULT_EXTENSION_CONFIG: ExtensionConfig = {
-  ollamaEndpoint: 'http://localhost:11434',
   language: 'zh-CN',
-  ollamaMaxConcurrency: 1,
   classifyConcurrency: 1,
   renameConcurrency: 1,
   classifyPaused: true,

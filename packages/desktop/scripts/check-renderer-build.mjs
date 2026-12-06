@@ -47,7 +47,7 @@ const result = {
   tagsPage: pages['tags.html'].includes('id="root"'),
   automationsPage: pages['automations.html'].includes('id="root"'),
   staticPages:
-    pages[path.join('static', 'start.html')].includes('Capture Browser') &&
+    pages[path.join('static', 'start.html')].includes('Trove') &&
     pages[path.join('static', 'error.html')].includes('无法加载页面'),
 };
 result.ok = Object.values(result).every(Boolean);

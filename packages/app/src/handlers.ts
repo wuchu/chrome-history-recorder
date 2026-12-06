@@ -2,12 +2,12 @@
  * App-owned RPC handlers.
  *
  * These are merged into the vfs dispatcher ahead of the storage method table,
- * giving the extension app-level configuration, media processing, and Ollama
- * calls over the same WebSocket connection.
+ * giving the desktop app configuration and media processing over the same
+ * WebSocket connection.
  */
 
 import type { ExternalHandler, VFSAPI } from 'vfs';
-import type { OllamaClient } from 'ai';
+import type { VisionClient } from './vision/client';
 import type { ConfigStore } from './config-store';
 import type { EventBus } from './event-bus';
 import type { AppConfig } from './types';
@@ -26,7 +26,7 @@ interface AppWorkspaceHandlers {
 
 export interface AppHandlerDependencies {
   api: VFSAPI;
-  ai: OllamaClient;
+  vision: VisionClient;
   store: ConfigStore;
   events: EventBus;
   workspace: AppWorkspaceHandlers;
@@ -34,7 +34,7 @@ export interface AppHandlerDependencies {
 }
 
 export function createAppExternalHandler(dependencies: AppHandlerDependencies): ExternalHandler {
-  const { api, ai, store, events, workspace, workspacePath } = dependencies;
+  const { api, vision, store, events, workspace, workspacePath } = dependencies;
 
   return async (method: string, params: Record<string, unknown>) => {
     switch (method) {
@@ -119,25 +119,8 @@ export function createAppExternalHandler(dependencies: AppHandlerDependencies): 
         return { imported, config: store.get() };
       }
 
-      case 'listOllamaModels': {
-        const models = await ai.listModels();
-        return {
-          models,
-          selectedModel: store.get().visionModel,
-          changed: false,
-        };
-      }
-
-      case 'checkOllamaHealth': {
-        const available = await ai.checkHealth();
-        return { available };
-      }
-
-      case 'isOllamaAvailable':
-        return { available: ai.isAvailable() };
-
       case 'processMedia':
-        return processMediaBatch({ api, ai, events }, params as ProcessMediaParams);
+        return processMediaBatch({ api, vision, events }, params as ProcessMediaParams);
 
       default:
         return undefined;

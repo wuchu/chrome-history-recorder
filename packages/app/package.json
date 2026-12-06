@@ -1,7 +1,7 @@
 {
   "name": "app",
   "version": "1.0.0",
-  "description": "Long-running backend app: storage, AI scheduling, configuration, and extension transport",
+  "description": "Long-running backend app: storage, media vision, configuration, and local transport",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
@@ -13,7 +13,6 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "ai": "workspace:*",
     "vfs": "workspace:*"
   },
   "devDependencies": {

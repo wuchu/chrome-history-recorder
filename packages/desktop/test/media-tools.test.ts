@@ -12,7 +12,7 @@ import { READ_ONLY_AGENT_TOOL_NAMES } from '../src/agent/policy';
 import type { MediaVisionTarget } from '../src/agent/providers/vision';
 
 const DEFAULT_VISION_TARGET: MediaVisionTarget = {
-  endpoint: 'http://localhost:11434',
+  baseUrl: 'http://localhost:11434/v1',
   model: 'llava:7b',
 };
 
@@ -496,7 +496,7 @@ describe('createMediaTools', () => {
     const { run } = setup({
       backend,
       resolveVisionTarget: () => {
-        throw new Error('媒体识别仅支持本地模型，请为该任务选择本地 Ollama 提供商。');
+        throw new Error('媒体识别仅支持本地模型，请为该任务选择本地提供商。');
       },
     });
 
@@ -521,7 +521,7 @@ describe('createMediaTools', () => {
     };
     const { run } = setup({
       backend,
-      resolveVisionTarget: () => ({ endpoint: 'http://localhost:11434', model: 'llama3:8b' }),
+      resolveVisionTarget: () => ({ baseUrl: 'http://localhost:11434/v1', model: 'llama3:8b' }),
     });
 
     const result = await run('process_media', { hashes: ['a'], actions: ['classify'] });

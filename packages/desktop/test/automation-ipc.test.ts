@@ -2,7 +2,10 @@ import type { IpcMainInvokeEvent } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import { createAutomationIpcHandlers } from '../src/automation/ipc';
 import type { AutomationService } from '../src/automation/service';
-import type { AutomationTaskStore } from '../src/automation/task-store';
+import {
+  AutomationTaskProtectedError,
+  type AutomationTaskStore,
+} from '../src/automation/task-store';
 import type { AutomationTaskInput, AutomationTaskView } from '../src/automation/types';
 
 const event = {} as IpcMainInvokeEvent;
@@ -18,6 +21,7 @@ function view(overrides: Partial<AutomationTaskView> = {}): AutomationTaskView {
     triggers: [{ kind: 'interval', minutes: 60 }],
     enabled: true,
     toolPolicy: 'workspace-readonly',
+    seedKey: null,
     createdAt: 1,
     updatedAt: 1,
     nextRunAt: null,
@@ -132,6 +136,32 @@ describe('automation IPC handlers', () => {
       error: 'invalid-input',
     });
     expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores renderer-supplied seed identity on create', () => {
+    const { handlers, store, service } = setup();
+    store.create.mockReturnValue({ id: 't1' });
+    service.listViews.mockReturnValue([view()]);
+
+    handlers.create(event, { ...input, seedKey: 'classify' });
+
+    expect(store.create).toHaveBeenCalledWith(input);
+  });
+
+  it('reports protected deletion without broadcasting', () => {
+    const { handlers, store, service, broadcast } = setup();
+    const protectedView = view({ seedKey: 'classify' });
+    store.delete.mockImplementation(() => {
+      throw new AutomationTaskProtectedError('t1');
+    });
+    service.listViews.mockReturnValue([protectedView]);
+
+    expect(handlers.delete(event, { id: 't1' })).toEqual({
+      ok: false,
+      error: 'protected',
+      tasks: [protectedView],
+    });
+    expect(broadcast).not.toHaveBeenCalled();
   });
 
   it('deletes a task and keeps broadcasting on not-found', () => {

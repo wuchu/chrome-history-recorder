@@ -1,10 +1,10 @@
-# Capture Browser - Architecture Documentation
+# Trove - Architecture Documentation
 
-本文档说明 Capture Browser 当前的技术架构、设计决策和主要数据流。
+本文档说明 Trove 当前的技术架构、设计决策和主要数据流。
 
 ## 产品面
 
-Capture Browser（Electron，macOS）是唯一入口：浏览器壳、捕获宿主、Agent、内置后端与全部 UI 都在一个应用内，共用 `vfs` / `ai` / `app`。
+Trove（Electron，macOS）是唯一入口：浏览器壳、捕获宿主、Agent、内置后端与全部 UI 都在一个应用内，共用 `vfs` / `app`。
 
 ### 桌面架构
 
@@ -29,7 +29,7 @@ Capture Browser（Electron，macOS）是唯一入口：浏览器壳、捕获宿�
 │   find · zoom · context menus · media:// · session restore  │
 ├─────────────────────────────────────────────────────────────┤
 │ Backend utilityProcess（pnpm-deployed packages/app）         │
-│   VFSAPI · scheduler · Ollama · WS 127.0.0.1:18765          │
+│   VFSAPI · scheduler · vision · WS 127.0.0.1:18765          │
 │   HTTP 127.0.0.1:18766（内部上传/健康；UI 媒体走 media://）  │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -79,19 +79,19 @@ Capture Browser（Electron，macOS）是唯一入口：浏览器壳、捕获宿�
 
 ## 架构概览
 
-系统由桌面宿主、长驻 app 编排层、ai 域包与 vfs 存储/传输层组成。所有捕获、入库与业务逻辑都在桌面进程内完成。
+系统由桌面宿主、长驻 app 编排层（含媒体视觉模块）与 vfs 存储/传输层组成。所有捕获、入库与业务逻辑都在桌面进程内完成。
 
 ```
-┌──────────────── Capture Browser（Electron main）─────────────────┐
+┌───────────────────── Trove（Electron main）──────────────────────┐
 │  CaptureManager · Agent · UI（packages/ui）                      │
 │                │ utilityProcess                                  │
 │                ▼                                                 │
-│  packages/app（bootstrap · 调度 · 配置真源 · 事件总线）           │
-│    ├─ packages/ai：Ollama 分类 / 重命名 / 健康 / 模型             │
+│  packages/app（bootstrap · 调度 · 配置真源 · 事件总线 · 视觉）    │
+│    ├─ vision：本地 OpenAI 兼容分类 / 重命名                        │
 │    └─ packages/vfs：VFSAPI + SQLite/blob/thumbnail + WS/HTTP      │
 └──────────────────────────────┬───────────────────────────────────┘
                                ▼
-                    Ollama（http://localhost:11434）
+        本地视觉服务（OpenAI 兼容 /v1，默认 http://localhost:11434）
 ```
 
 ## 组件职责
@@ -138,21 +138,22 @@ buffer-only
 
 长驻 Node 进程与组合根：
 
-- `bootstrap`: 构造 `VFSAPI`、`ai` 客户端、配置存储、调度器，启动 WS/HTTP transport
+- `bootstrap`: 构造 `VFSAPI`、视觉客户端、配置存储、调度器，启动 WS/HTTP transport
 - `Scheduler`: claim → handler → 写回、全局并发、退避、stale recovery、paused/running 意图
 - `ConfigStore`: 配置真源（`workspace/config.json`），保留旧配置的一次性导入入口（历史兼容）
-- `EventBus`: 聚合 vfs/scheduler/ai 事件，经 transport 推送给已连接客户端；`queue:updated`、`*:scheduler`、`media-archive:status`、`tags:updated` 按 250ms 窗口合并为最新快照
+- `EventBus`: 聚合 vfs/scheduler/vision 事件，经 transport 推送给已连接客户端；`queue:updated`、`*:scheduler`、`media-archive:status`、`tags:updated` 按 250ms 窗口合并为最新快照
 - 入库钩子: `POST /upload`（兼容 `saveFile`）成功后自动 enqueue `classify` + `rename`
 
-### 3. AI（`packages/ai`）
+### 3. 媒体视觉（`packages/app/src/vision`）
 
-- `OllamaClient`: 分类、重命名、健康检查、模型列表
-- 通过注入的 `MediaReader` 直接读取 `VFSAPI` 的缩略图/原图，不再经 WebSocket 传输图片字节
+- `VisionClient`: 分类、重命名；向任务所选本地提供商的 OpenAI 兼容 `/v1/chat/completions` 发送图文请求
+- 通过注入的 `MediaReader` 直接读取 `VFSAPI` 的缩略图/原图，不经 WebSocket 传输图片字节
 - 分块 base64 编码，避免阻塞 app 事件循环
+- 并发固定为 1；app 不再持有全局 endpoint/model、健康轮询或模型发现
 
-**媒体资格（eligibility）**：AI 只能处理能产出代表性图像的媒体。`evaluateMediaEligibility` 把三类来源合并为判定：视觉模型原生格式（JPEG/PNG/WebP/GIF）、`vfs` 解码器实际能读取的格式（由 `sharp.format` 推导，经 `VFSAPI.getDecodableImageMimeTypes()` 提供）、以及视频。判定不读取媒体字节，app 在**所有入队路径**（自动 ingest、手动入队、重单、重试失败、全量重扫）上使用它。
+**媒体资格（eligibility）**：AI 只能处理能产出代表性图像的媒体。`evaluateMediaEligibility` 把三类来源合并为判定：视觉模型原生格式（JPEG/PNG/WebP/GIF）、`vfs` 解码器实际能读取的格式（由 `sharp.format` 推导，经 `VFSAPI.getDecodableImageMimeTypes()` 提供）、以及视频。判定不读取媒体字节，`processMedia` 在批量处理前使用它。
 
-**永久错误与 skipped**：无法产出代表性图像的媒体抛出 `UnprocessableMediaError`（`unsupported-format` / `no-representative-frame` / `invalid-media`）。调度器将其一次判定为 `skipped`（终态、不可领取、不计重试、`attempts` 不增），而不是按 `max_attempts` 重试。Ollama 不可用、超时、模型错误、模型输出不可用仍按原策略重试。采集层不变：ICO/BMP 仍会被保存、浏览和归档，只是 AI 流水线跳过它们。
+**永久错误与 skipped**：无法产出代表性图像的媒体抛出 `UnprocessableMediaError`（`unsupported-format` / `no-representative-frame` / `invalid-media`）。`processMedia` 将其记为 `skipped`（终态、不重试），而本地视觉服务不可用、超时、模型错误、模型输出不可用记为 `failed`。采集层不变：ICO/BMP 仍会被保存、浏览和归档，只是 AI 流水线跳过它们。
 
 ### 4. VFS（`packages/vfs`）
 
@@ -269,18 +270,20 @@ CREATE TABLE tag_aliases (
 - **缓存**: `workspace/thumbnails/{hash}-{size}.{ext}`
 - **尺寸**: small, medium, large
 
-### 5. Ollama Service
+### 5. 本地视觉服务
 
-Ollama 提供本地视觉模型 API。app 的 `ai` 包直接调用它进行分类与重命名：
+媒体视觉使用任务所选本地提供商提供的 OpenAI 兼容 API。app 的 `vision` 模块直接调用它进行分类与重命名：
 
 ```typescript
-POST http://localhost:11434/api/chat
+POST http://localhost:11434/v1/chat/completions
 {
   "model": "llava:7b",
   "messages": [{
     "role": "user",
-    "content": "...",
-    "images": ["<base64_image>"]
+    "content": [
+      { "type": "text", "text": "..." },
+      { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,<base64_image>" } }
+    ]
   }],
   "stream": false
 }
@@ -425,13 +428,13 @@ POST http://localhost:11434/api/chat
 
 ```
 packages/app（长驻 Node 进程）:
-├── bootstrap            # 构造 VFSAPI / ai / config / scheduler，启动 transport
+├── bootstrap            # 构造 VFSAPI / vision / config / scheduler，启动 transport
 ├── Scheduler            # claim → handler → 回写，全局并发、退避、stale recovery
 ├── ConfigStore          # 配置真源 + profile 迁移
-├── EventBus             # 聚合 vfs/scheduler/ai 事件 → transport → 桌面 UI
-└── VFSAPI（packages/vfs）+ OllamaClient（packages/ai）
+├── EventBus             # 聚合 vfs/scheduler/vision 事件 → transport → 桌面 UI
+└── VFSAPI（packages/vfs）+ VisionClient（app/src/vision）
 
-Capture Browser（Electron main）:
+Trove（Electron main）:
 ├── CaptureManager             # 每标签一个 runner：捕获、mux、入库
 ├── Agent（Pi utilityProcess） # 工具网关、审批、run/step 持久化
 └── UI（packages/ui）          # 媒体库/标签/任务/设置/捕获面板/Copilot
@@ -439,7 +442,7 @@ Capture Browser（Electron main）:
 
 **理由**:
 
-- 调度器、Ollama 客户端和配置在长驻进程内运行，不受渲染层生命周期影响。
+- 调度器、视觉客户端和配置在长驻进程内运行，不受渲染层生命周期影响。
 - 捕获、mux、去重和入库全部在桌面进程内完成，只有一个工作区写入者。
 - 配置以 app 为真源，桌面在启动与后端就绪时同步捕获设置。
 
@@ -527,33 +530,23 @@ blobs/<hash>.<ext>  ──copy──▶  .<hash>.<ext>.part ──rename──�
 - 默认过滤 128×128 以下、1 KB 以下和 SVG 候选；单次最多 300 个；URL 与 hash 双重去重。
 - 一次性捕获**不创建、不修改、不写入**捕获会话，不 attach debugger；保存结果通过 `file:captured` 进入全局媒体库，只出现在扫描预览/结果里，不进入会话 feed 或计数器。
 
-### AI 任务流程
+### 自动任务媒体流程
 
 ```
-1. app 在 POST /upload（或兼容的 saveFile）入库成功后触发 ingest hook
+1. 自动任务（文件捕获或定时触发）运行 agent，调用 process_media
    ↓
-2. app 自动 enqueue classify + rename（幂等）
+2. process_media 经 IPC 调用 app 的 processMedia（最多 50 个唯一 hash）
    ↓
-3. VFS: insert tasks (UNIQUE(task_type, target_hash), ON CONFLICT DO NOTHING)
+3. app 对每个 hash 做 eligibility 判定（不可处理 → skipped）
    ↓
-4. app Scheduler 每 5s tick（或由事件 kick）：
-   a. 若暂停 / Ollama 不可用 → 跳过
-   b. claimTasks(可用并发) —— 条件 UPDATE 保证原子认领
+4. 读取大缩略图（回退原图），向任务所选本地提供商的 /v1/chat/completions 发送图文请求
    ↓
-5. classify handler（packages/ai）:
-   a. 通过 VFSAPI 读取大缩略图（回退原图）
-   b. Ollama 融合调用 → tags + aliases + confidence
-   c. VFS applyClassification()：事务解析/创建标签、写别名、按文件差异增量维护 usage_count、保留 system:*、停写 category
-   d. 合并窗口结束后广播一次 tags:updated（含最新 tags + counts）
+5. classify：VFS applyClassification()：事务解析/创建标签、写别名、按文件差异增量维护 usage_count、保留 system:*、停写 category
+   rename：VFS updateMetadata({ ai_filename })
    ↓
-6. rename handler:
-   a. Ollama 视觉调用 → 展示名
-   b. VFS updateMetadata({ ai_filename })
-   ↓
-7. 成功：updateTaskStatus(completed)，广播 task:completed + 类型事件
-   失败：updateTaskStatus(failed, retryDelayMs) —— attempts 未达上限则回到 pending 退避
-   ↓
-8. app 启动时 recoverStaleProcessingTasks()，按持久化运行意图决定是否启动调度器
+6. 返回逐项结果与计数；标签变化广播一次 tags:updated
+```
+
 ```
 
 两种任务只共享全局并发与队列，状态、重试与手动刷新彼此独立；单文件刷新调用
@@ -562,16 +555,18 @@ blobs/<hash>.<ext>  ──copy──▶  .<hash>.<ext>.part ──rename──�
 ### 文件展示流程
 
 ```
+
 1. 桌面媒体库或捕获面板收到媒体事件
    ↓
 2. Build HTTP URL:
    - Original: http://localhost:8766/files/{hash}
    - Thumbnail: http://localhost:8766/files/{hash}/thumbnail?size=medium
-   ↓
+     ↓
 3. Browser loads and caches HTTP response directly
    ↓
 4. VFS HTTP Server reads blob/thumbnail from workspace
-```
+
+````
 
 单文件下载默认使用 `Content-Disposition: inline`，供图片预览与 `<video>` 按需读取/seek；显式下载请求 `?download=1` 时返回 `attachment`，文件名优先取 `ai_filename` + 真实扩展名，缺失时回退到 `<hash>.<ext>`；文件名会清理路径分隔符、控制字符和保留名，并提供 RFC 5987 的 `filename*`。文件端点支持单段 `Range`、`ETag`/`If-None-Match` 和 `HEAD`，并以流式响应避免把大视频整体读入内存。
 
@@ -611,16 +606,15 @@ blobs/<hash>.<ext>  ──copy──▶  .<hash>.<ext>.part ──rename──�
 - app 后端 WebSocket Server 广播事件，所有渲染视图消费同一真源。
 - 分类队列持久化在 SQLite 中，避免仅依赖 UI 状态。
 
-### Risk 4: Ollama 服务不可用
+### Risk 4: 本地视觉服务不可用
 
-**风险**: Ollama 服务未启动或模型不可用时，分类功能失效。
+**风险**: 任务所选的本地视觉提供商未启动或模型不可用时，分类与重命名失败。
 
 **缓解**:
 
-- 桌面应用检测 Ollama 健康状态。
-- 桌面设置、媒体库和任务页显示 Ollama 状态提示。
-- 分类失败时保留原文件，仅标记任务失败或保持未分类。
-- 用户可选择不安装 Ollama，仅使用基础捕获功能。
+- 失败按单个 hash 返回 `failed`，不影响捕获、浏览和聊天。
+- 任务编辑器对非视觉模型给出提示（仅建议，不阻断保存或运行）。
+- 用户可使用任意本地 OpenAI 兼容服务（Ollama / LM Studio / llama.cpp / vLLM），无需安装特定产品。
 
 ### Risk 5: SQLite 数据丢失
 
@@ -643,7 +637,7 @@ const PROMPTS = {
   zh: '将这张图片分类到：截图、照片、表情包、插图、证件...',
   en: 'Classify this image into: screenshot, photo, meme, illustration...',
 };
-```
+````
 
 ### 文件名风格配置
 
@@ -663,5 +657,4 @@ const PROMPTS = {
 - [README.md](README.md) - 项目概述和快速开始
 - `packages/ui/` — 桌面 UI 包（React + TS + antd，Vite 多页构建）
 - `packages/vfs/` — 存储与传输库（VFSAPI、WS/HTTP）
-- `packages/ai/` — Ollama 集成
-- `packages/app/` — 长驻后端编排
+- `packages/app/` — 长驻后端编排（含 `src/vision` 媒体视觉模块）

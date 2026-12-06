@@ -2,82 +2,24 @@
 
 ## Purpose
 
-Integrate the `ai` package classifier with the local Ollama API to analyze captured media and produce structured, tag-focused classification results that update VFS metadata and the AI-owned tag vocabulary.
+Analyze captured media with the app vision module using the invoking task's local OpenAI-compatible vision provider to produce structured, tag-focused classification results that update VFS metadata and the AI-owned tag vocabulary.
 
 ## Requirements
 
-### Requirement: Ollama API integration
-
-The system SHALL integrate with the local Ollama API from the `ai` package for media classification.
-
-#### Scenario: Connect to Ollama
-- **WHEN** the app initializes the `ai` package
-- **THEN** the system SHALL connect to the configured Ollama endpoint with default `http://localhost:11434`
-
-#### Scenario: Health check
-- **WHEN** classification starts or the user checks Ollama status from the UI
-- **THEN** the system SHALL verify Ollama availability through the app's `ai` package
-
-#### Scenario: Connection failure
-- **WHEN** Ollama service is unavailable
-- **THEN** the system SHALL keep queue controls usable where possible and report Ollama unavailable status to the UI
-
 ### Requirement: Content analysis
-The system SHALL analyze captured media content using Ollama vision models and produce tag-focused results in a single call.
+The system SHALL analyze captured media content using the task-selected local vision model and produce tag-focused results in a single call. Vision requests SHALL target the provider's OpenAI-compatible `/v1/chat/completions` endpoint with the representative image encoded as a data URL.
 
 #### Scenario: Image analysis
 - **WHEN** an image file stored in VFS is processed for classification
-- **THEN** the system SHALL use the configured vision model to generate tags and canonicalize them against the vocabulary in one call
+- **THEN** the system SHALL use the task-selected vision model to generate tags and canonicalize them against the vocabulary in one call
 
 #### Scenario: Video analysis
 - **WHEN** a video file stored in VFS is processed and a representative frame is available
-- **THEN** the system SHALL use the configured vision model on the frame
+- **THEN** the system SHALL use the task-selected vision model on the frame
 
 #### Scenario: Generate rename result
 - **WHEN** a rename task is processed
-- **THEN** the system SHALL return a suggested display filename from the vision model
-
-### Requirement: Model configuration
-
-The system SHALL allow users to configure the vision model, including selecting from models discovered from the configured local Ollama endpoint, through the Options UI, stored in app configuration.
-
-#### Scenario: Specify model
-- **WHEN** the user selects or enters a specific model name
-- **THEN** the `ai` package SHALL use that model for future classification
-
-#### Scenario: Default model selection
-- **WHEN** no model is configured
-- **THEN** the system SHALL use the default vision model
-
-#### Scenario: Discover installed models
-- **WHEN** the user refreshes Ollama models from the UI
-- **THEN** the app SHALL query the configured Ollama endpoint and return installed model names
-- **AND** the system SHALL NOT persist a different selected model as a side effect of discovery
-
-#### Scenario: Select discovered model
-- **WHEN** the user selects a discovered model in the Options UI
-- **THEN** the system SHALL immediately persist the selected model in app configuration
-- **AND** subsequent classification requests SHALL use the selected model
-
-#### Scenario: Refresh models preserves user selection
-- **WHEN** the user refreshes the installed model list after explicitly selecting a model
-- **THEN** the system SHALL preserve the currently configured model
-- **AND** the system SHALL NOT overwrite it with a preferred or recommended model
-
-#### Scenario: Startup preserves user selection
-- **WHEN** the app starts with an existing configured model
-- **THEN** the system SHALL preserve the configured model
-- **AND** startup model discovery SHALL NOT overwrite it
-
-#### Scenario: Discovery failure preserves current model
-- **WHEN** model discovery fails because Ollama is unavailable or returns an invalid response
-- **THEN** the system SHALL preserve the currently configured model
-- **AND** the system SHALL report the discovery failure to the UI
-
-#### Scenario: Configured model missing from discovery results
-- **WHEN** model discovery succeeds and the configured model is not present in the returned model list
-- **THEN** the system SHALL keep the configured model
-- **AND** the UI SHALL indicate that the configured model is not currently installed or available
+- **THEN** the system SHALL return a suggested display filename from the task-selected vision model
 
 ### Requirement: Classification output
 The system SHALL produce structured classification results focused on tags.
@@ -88,7 +30,7 @@ The system SHALL produce structured classification results focused on tags.
 - **AND** it SHALL NOT require a category field
 
 ### Requirement: AI-generated tag vocabulary
-The system SHALL allow the Ollama classifier to create new tags beyond a predefined list and persist them in the VFS tag vocabulary.
+The system SHALL allow the vision classifier to create new tags beyond a predefined list and persist them in the VFS tag vocabulary.
 
 #### Scenario: Generate new tags
 - **WHEN** classification identifies content concepts not present in the current vocabulary
@@ -101,7 +43,7 @@ The system SHALL allow the Ollama classifier to create new tags beyond a predefi
 - **AND** the system SHALL link the file to that canonical tag
 
 ### Requirement: Near-synonym canonicalization
-The system SHALL use Ollama to judge whether newly generated candidate tags are near-synonyms of existing vocabulary tags, and merge them when appropriate.
+The system SHALL use the local vision model to judge whether newly generated candidate tags are near-synonyms of existing vocabulary tags, and merge them when appropriate.
 
 #### Scenario: Merge near-synonym candidate
 - **WHEN** a candidate tag is judged to be a near-synonym of an existing tag
@@ -151,7 +93,7 @@ The system SHALL build the classification prompt from a user-editable template t
 
 ### Requirement: Non-blocking vision request encoding
 
-The system SHALL encode media payloads for Ollama vision requests without synchronously blocking the app process event loop.
+The system SHALL encode media payloads for vision requests without synchronously blocking the app process event loop.
 
 #### Scenario: Large media payload does not block the process
 - **WHEN** the classifier encodes a large media payload for a vision request
@@ -180,15 +122,15 @@ The system SHALL prefer a downscaled thumbnail over the full original media when
 #### Scenario: No representative image is a permanent error
 - **WHEN** neither a thumbnail nor a vision-readable original can be produced for a media hash
 - **THEN** the classifier SHALL raise a permanent unprocessable-media error with a reason
-- **AND** it SHALL NOT send media bytes to Ollama
+- **AND** it SHALL NOT send media bytes to the vision backend
 
 ### Requirement: Eligibility and permanent media errors
 
-The `ai` package SHALL expose AI media eligibility to callers and SHALL distinguish permanent unprocessable-media failures from transient failures.
+The app vision module SHALL expose AI media eligibility to callers and SHALL distinguish permanent unprocessable-media failures from transient failures.
 
 #### Scenario: Expose eligibility to the app
-- **WHEN** the app must decide whether to enqueue AI work for a media MIME type
-- **THEN** the `ai` package SHALL provide a pure eligibility decision that does not read media bytes
+- **WHEN** the app must decide whether to process a media MIME type
+- **THEN** the vision module SHALL provide a pure eligibility decision that does not read media bytes
 - **AND** the decision SHALL combine native vision formats, thumbnail-decodable formats supplied by the media layer, and video
 
 #### Scenario: Unsupported format
@@ -205,41 +147,29 @@ The `ai` package SHALL expose AI media eligibility to callers and SHALL distingu
 - **THEN** the classifier SHALL raise a permanent `invalid-media` error
 
 #### Scenario: Transient failures stay transient
-- **WHEN** the failure is an Ollama connection error, request timeout, missing model, HTTP error, or unusable model output
+- **WHEN** the failure is a vision service connection error, request timeout, missing model, HTTP error, or unusable model output
 - **THEN** the classifier SHALL NOT raise a permanent unprocessable-media error
 - **AND** the task engine SHALL apply the existing retry policy
 
 ### Requirement: Chat request concurrency limit
 
-The system SHALL limit the number of concurrent `POST /api/chat` requests to the configured `ollamaMaxConcurrency`, defaulting to `1`.
-Requests above the limit SHALL wait in a first-in, first-out queue.
-`GET /api/tags` requests for health checks and model discovery SHALL NOT count toward this limit.
+The system SHALL allow at most one in-flight vision request at a time. Requests above the limit SHALL wait in a first-in, first-out queue. The concurrency limit SHALL NOT be user-configurable.
 
-#### Scenario: Single chat request by default
-- **WHEN** `ollamaMaxConcurrency` is `1` and two classify or rename operations start
-- **THEN** the system SHALL send only one `/api/chat` request at a time
+#### Scenario: Single request at a time
+- **WHEN** two classify or rename operations start
+- **THEN** the system SHALL send only one vision request at a time
 - **AND** the second request SHALL remain queued until the first finishes
 
 #### Scenario: Queue preserves order
-- **WHEN** multiple operations are waiting for a chat slot
+- **WHEN** multiple operations are waiting for a vision slot
 - **THEN** the system SHALL grant slots in arrival order
 
-#### Scenario: Control-plane requests are exempt
-- **WHEN** a long `/api/chat` request is in flight
-- **THEN** a health check or model listing MAY issue `/api/tags` concurrently
-- **AND** it SHALL NOT wait for a chat slot
-
 #### Scenario: Queue time does not consume request timeout
-- **WHEN** a chat request waits for a slot before being sent
+- **WHEN** a vision request waits for a slot before being sent
 - **THEN** the system SHALL start the request timeout only after the slot is acquired
 - **AND** the queued time SHALL NOT count toward the timeout
 
 #### Scenario: Failure releases the slot
-- **WHEN** a chat request fails, times out, or is aborted
+- **WHEN** a vision request fails, times out, or is aborted
 - **THEN** the system SHALL release its slot
 - **AND** the next queued request SHALL become eligible
-
-#### Scenario: Adjust capacity without restart
-- **WHEN** the user changes `ollamaMaxConcurrency`
-- **THEN** the system SHALL apply the new capacity to subsequent and queued requests
-- **AND** it SHALL NOT cancel requests already in flight

@@ -11,10 +11,9 @@ const testHome = fs.mkdtempSync(path.join(os.tmpdir(), 'bmr-vitest-home-'));
 export default defineConfig({
   resolve: {
     // Tests import package source directly so they do not require a prior
-    // `tsc` build of vfs/ai.
+    // `tsc` build of vfs.
     alias: {
       vfs: path.resolve(rootDir, 'packages/vfs/src/lib.ts'),
-      ai: path.resolve(rootDir, 'packages/ai/src/index.ts'),
     },
   },
   test: {

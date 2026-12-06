@@ -81,18 +81,6 @@ export class ConfigStore {
   }
 
   /**
-   * Apply a runtime-derived value (for example a discovered vision model)
-   * without marking the configuration authoritative, so legacy config can
-   * still be migrated when the extension first connects.
-   */
-  updateRuntime(updates: Partial<AppConfig>): AppConfig {
-    this.config = normalizeAppConfig({ ...this.config, ...updates });
-    this.persist();
-    this.notify();
-    return this.get();
-  }
-
-  /**
    * One-time import of legacy extension configuration. Returns false when the
    * app already has authoritative configuration.
    */

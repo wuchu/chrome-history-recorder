@@ -1,21 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import {
-  appearsVisionModel,
-  deriveNativeOllamaEndpoint,
-  resolveTaskVisionTarget,
-} from '../src/agent/providers/vision';
+import { appearsVisionModel, resolveTaskVisionTarget } from '../src/agent/providers/vision';
+import type { AgentProvider } from '../src/agent/providers/config';
 
-describe('deriveNativeOllamaEndpoint', () => {
-  it('strips one trailing /v1 and slashes', () => {
-    expect(deriveNativeOllamaEndpoint('http://localhost:11434/v1')).toBe('http://localhost:11434');
-    expect(deriveNativeOllamaEndpoint('http://localhost:11434/v1/')).toBe('http://localhost:11434');
-    expect(deriveNativeOllamaEndpoint('http://localhost:11434/')).toBe('http://localhost:11434');
-  });
-
-  it('leaves a base URL without /v1 unchanged', () => {
-    expect(deriveNativeOllamaEndpoint('http://localhost:11434')).toBe('http://localhost:11434');
-  });
-});
+function provider(overrides: Partial<AgentProvider> = {}): AgentProvider {
+  return {
+    id: 'local',
+    name: 'Local',
+    preset: 'ollama',
+    api: 'openai-completions',
+    baseUrl: 'http://localhost:11434/v1',
+    models: [],
+    consent: null,
+    ...overrides,
+  };
+}
 
 describe('appearsVisionModel', () => {
   it('normalizes separators before matching', () => {
@@ -34,21 +32,42 @@ describe('appearsVisionModel', () => {
 });
 
 describe('resolveTaskVisionTarget', () => {
-  it('returns the native endpoint and task model for a local provider', () => {
-    expect(resolveTaskVisionTarget('qwen2.5-vl', 'http://localhost:11434/v1')).toEqual({
-      endpoint: 'http://localhost:11434',
+  it('returns the provider base URL and task model for a local OpenAI-compatible provider', () => {
+    expect(resolveTaskVisionTarget('qwen2.5-vl', provider())).toEqual({
+      baseUrl: 'http://localhost:11434/v1',
       model: 'qwen2.5-vl',
     });
   });
 
+  it('trims a trailing slash without rewriting the path', () => {
+    expect(
+      resolveTaskVisionTarget('llava:7b', provider({ baseUrl: 'http://localhost:11434/v1/' }))
+    ).toEqual({ baseUrl: 'http://localhost:11434/v1', model: 'llava:7b' });
+  });
+
   it('rejects cloud providers', () => {
-    expect(() => resolveTaskVisionTarget('gpt-4o', 'https://api.openai.com/v1')).toThrow(
-      /仅支持本地模型/
-    );
+    expect(() =>
+      resolveTaskVisionTarget(
+        'gpt-4o',
+        provider({
+          baseUrl: 'https://api.openai.com/v1',
+          preset: 'openai',
+          api: 'openai-completions',
+        })
+      )
+    ).toThrow(/仅支持本地模型/);
+  });
+
+  it('rejects providers that are not OpenAI-compatible chat completions', () => {
+    expect(() =>
+      resolveTaskVisionTarget('claude', provider({ api: 'anthropic-messages' }))
+    ).toThrow(/OpenAI 兼容/);
   });
 
   it('rejects non-HTTP schemes and empty models', () => {
-    expect(() => resolveTaskVisionTarget('m', 'ftp://localhost:11434')).toThrow(/仅支持本地模型/);
-    expect(() => resolveTaskVisionTarget('  ', 'http://localhost:11434/v1')).toThrow(/未选择模型/);
+    expect(() =>
+      resolveTaskVisionTarget('m', provider({ baseUrl: 'ftp://localhost:11434' }))
+    ).toThrow(/仅支持本地模型/);
+    expect(() => resolveTaskVisionTarget('  ', provider())).toThrow(/未选择模型/);
   });
 });

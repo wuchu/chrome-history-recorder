@@ -2,7 +2,7 @@
  * App configuration types and defaults.
  */
 
-import type { PromptTemplates } from 'ai';
+import type { PromptTemplates } from './vision/prompt-templates';
 
 export const MIN_VIDEO_SIZE_LIMIT = 1 * 1024 * 1024;
 export const MAX_VIDEO_SIZE_LIMIT = 2 * 1024 * 1024 * 1024;
@@ -34,11 +34,8 @@ const VIDEO_CAPTURE_MODES = new Set<VideoCaptureMode>(['buffer-only', 're-downlo
 const MAX_VIDEO_CAPTURE_HOST_OVERRIDES = 100;
 
 export interface AppConfig {
-  ollamaEndpoint: string;
-  visionModel?: string;
   language: string;
   promptTemplates?: PromptTemplates;
-  ollamaMaxConcurrency: number;
   classifyConcurrency: number;
   renameConcurrency: number;
   classifyPaused: boolean;
@@ -54,9 +51,7 @@ export interface AppConfig {
 }
 
 export const DEFAULT_APP_CONFIG: AppConfig = {
-  ollamaEndpoint: 'http://localhost:11434',
   language: 'zh-CN',
-  ollamaMaxConcurrency: DEFAULT_TASK_CONCURRENCY,
   classifyConcurrency: DEFAULT_TASK_CONCURRENCY,
   renameConcurrency: DEFAULT_TASK_CONCURRENCY,
   classifyPaused: true,
@@ -82,6 +77,10 @@ export interface LegacySchedulingConfig {
   mediaArchiveEnabled?: boolean;
   mediaArchiveIntervalMinutes?: number;
   mediaArchiveConcurrency?: number;
+  /** Removed app-level vision target fields. */
+  ollamaEndpoint?: string;
+  visionModel?: string;
+  ollamaMaxConcurrency?: number;
 }
 
 function normalizeConcurrency(value: unknown): number {
@@ -135,9 +134,6 @@ export function migrateLegacyScheduling<T extends Partial<AppConfig> & LegacySch
 ): Partial<AppConfig> {
   const migrated: Partial<AppConfig> & LegacySchedulingConfig = { ...config };
 
-  if (migrated.ollamaMaxConcurrency === undefined) {
-    migrated.ollamaMaxConcurrency = migrated.classificationConcurrency;
-  }
   if (migrated.classifyPaused === undefined) {
     migrated.classifyPaused = migrated.classificationPaused;
   }
@@ -158,6 +154,9 @@ export function migrateLegacyScheduling<T extends Partial<AppConfig> & LegacySch
   delete migrated.mediaArchiveEnabled;
   delete migrated.mediaArchiveIntervalMinutes;
   delete migrated.mediaArchiveConcurrency;
+  delete migrated.ollamaEndpoint;
+  delete migrated.visionModel;
+  delete migrated.ollamaMaxConcurrency;
   return migrated;
 }
 
@@ -180,7 +179,6 @@ export function normalizeAppConfig(config: AppConfig): AppConfig {
 
   return {
     ...config,
-    ollamaMaxConcurrency: normalizeConcurrency(config.ollamaMaxConcurrency),
     classifyConcurrency: normalizeConcurrency(config.classifyConcurrency),
     renameConcurrency: normalizeConcurrency(config.renameConcurrency),
     classifyPaused: config.classifyPaused !== false,

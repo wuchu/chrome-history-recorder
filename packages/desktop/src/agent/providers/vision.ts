@@ -1,7 +1,7 @@
-import { isLocalBaseUrl } from './config';
+import { isLocalBaseUrl, type AgentProvider } from './config';
 
 export interface MediaVisionTarget {
-  endpoint: string;
+  baseUrl: string;
   model: string;
 }
 
@@ -37,24 +37,21 @@ export function appearsVisionModel(name: string | undefined, family?: string): b
 }
 
 /**
- * The agent transport uses the OpenAI-compatible `/v1` base URL while the
- * media client speaks native Ollama; strip one trailing version segment.
+ * Resolve the vision target from the invoking task's provider. Media bytes
+ * may only go to a loopback OpenAI-compatible provider.
  */
-export function deriveNativeOllamaEndpoint(baseUrl: string): string {
-  const trimmed = baseUrl.trim().replace(/\/+$/, '');
-  return trimmed.replace(/\/v1$/i, '').replace(/\/+$/, '');
-}
-
 export function resolveTaskVisionTarget(
   modelId: string,
-  providerBaseUrl: string
+  provider: AgentProvider
 ): MediaVisionTarget {
   const model = modelId.trim();
   if (!model) throw new Error('自动任务未选择模型。');
-  if (!/^https?:\/\//i.test(providerBaseUrl.trim()) || !isLocalBaseUrl(providerBaseUrl)) {
-    throw new Error('媒体识别仅支持本地模型，请为该任务选择本地 Ollama 提供商。');
+  if (provider.api !== 'openai-completions') {
+    throw new Error('媒体识别仅支持 OpenAI 兼容（chat completions）的本地提供商。');
   }
-  const endpoint = deriveNativeOllamaEndpoint(providerBaseUrl);
-  if (!endpoint) throw new Error('无法从提供商地址解析本地 Ollama 端点。');
-  return { endpoint, model };
+  const baseUrl = provider.baseUrl.trim();
+  if (!/^https?:\/\//i.test(baseUrl) || !isLocalBaseUrl(baseUrl)) {
+    throw new Error('媒体识别仅支持本地模型，请为该任务选择本地提供商。');
+  }
+  return { baseUrl: baseUrl.replace(/\/+$/, ''), model };
 }

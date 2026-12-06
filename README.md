@@ -1,8 +1,8 @@
-# Capture Browser
+# Trove
 
-一个以 **Capture Browser（Electron，macOS）** 为唯一入口的网页媒体捕获系统：桌面应用内置浏览器壳、捕获宿主、AI Agent 和存储后端，直接捕获应用内浏览的网页媒体。
+一个以 **Trove（Electron，macOS）** 为唯一入口的网页媒体捕获系统：桌面应用内置浏览器壳、捕获宿主、AI Agent 和存储后端，直接捕获应用内浏览的网页媒体。
 
-## Capture Browser
+## Trove
 
 ```bash
 pnpm install
@@ -28,7 +28,7 @@ pnpm --filter desktop dist:mac
 ## 项目结构
 
 ```
-chrome-history-recorder/
+trove/
 ├── packages/
 │   ├── desktop/            # Electron 宿主：主进程、窗口/视图、preload、捕获宿主、Agent、打包
 │   ├── ui/                 # 桌面 UI：React + TypeScript + Ant Design（Vite 多页构建）
@@ -75,7 +75,7 @@ ${BMR_HOME:-~/.capture-browser}/
 ## 架构概览
 
 ```
-┌──────────────── Capture Browser（Electron）────────────────┐
+┌───────────────────── Trove（Electron）─────────────────────┐
 │ main process                                               │
 │  ├─ BrowserTabModel（page tabs）· section views            │
 │  ├─ CaptureManager（每标签一个 runner + CDP）               │
@@ -83,7 +83,7 @@ ${BMR_HOME:-~/.capture-browser}/
 │  └─ 内嵌 app 后端（utilityProcess）                          │
 └───────────────────────┬────────────────────────────────────┘
                         ▼
-          packages/vfs（SQLite/blob/thumbnail）+ packages/ai（Ollama）
+          packages/vfs（SQLite/blob/thumbnail）+ app 视觉模块（本地 OpenAI 兼容）
 ```
 
 - **捕获目标**：每个页面标签的内容视图；`CaptureTarget` 抽象出 `DebuggerChannel` 与 `PageFetcher`，包 `WebContents`。会话与标签生命周期一致，可并发。
@@ -102,7 +102,7 @@ pnpm lint                 # ESLint
 pnpm lint:fix
 pnpm format               # Prettier
 pnpm format:check
-pnpm build                # vfs → ai → app → ui → desktop
+pnpm build                # vfs → app → ui → desktop
 pnpm dev:app              # 只启动 app 后端（勿与桌面同时写同一 workspace）
 pnpm dev:vfs              # 只启动 vfs
 ```

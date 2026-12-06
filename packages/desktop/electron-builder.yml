@@ -1,6 +1,6 @@
-appId: com.capturebrowser.desktop
-productName: Capture Browser
-copyright: Copyright © 2026 Capture Browser
+appId: com.trove.desktop
+productName: Trove
+copyright: Copyright © 2026 Trove
 directories:
   output: release
   buildResources: build
@@ -39,8 +39,8 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
   extendInfo:
-    NSCameraUsageDescription: Capture Browser 需要摄像头权限以支持网页功能。
-    NSMicrophoneUsageDescription: Capture Browser 需要麦克风权限以支持网页功能。
+    NSCameraUsageDescription: Trove 需要摄像头权限以支持网页功能。
+    NSMicrophoneUsageDescription: Trove 需要麦克风权限以支持网页功能。
 dmg:
-  artifactName: Capture-Browser-${version}-${arch}.${ext}
+  artifactName: Trove-${version}-${arch}.${ext}
 publish: null

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Generate display filenames from media content with the Ollama vision model as the rename action of process_media.
+Generate display filenames from media content with the invoking task's local vision model as the rename action of process_media.
 ## Requirements
 ### Requirement: AI rename task
 
@@ -51,7 +51,7 @@ The rename operation SHALL share the AI media eligibility decision with classifi
 #### Scenario: Ineligible media is never sent to the model
 - **WHEN** a rename operation is requested for media that is ineligible for AI vision processing
 - **THEN** the result SHALL be `skipped` with the eligibility reason
-- **AND** the system SHALL NOT obtain a representative image or call Ollama for it
+- **AND** the system SHALL NOT obtain a representative image or call the vision backend for it
 
 #### Scenario: Permanent runtime failure skips
 - **WHEN** a rename operation runs for eligible media but no representative image can be produced
@@ -59,7 +59,7 @@ The rename operation SHALL share the AI media eligibility decision with classifi
 - **AND** it SHALL NOT be retried within the same call
 
 #### Scenario: Transient rename failures are reported
-- **WHEN** a rename operation fails because Ollama is unavailable, the request times out, or the model returns unusable output
+- **WHEN** a rename operation fails because the local vision service is unavailable, the request times out, or the model returns unusable output
 - **THEN** the result SHALL be `failed` with the reason
 - **AND** other hashes and actions SHALL continue
 

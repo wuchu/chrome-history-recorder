@@ -1,6 +1,6 @@
 # `ui` — Desktop UI package
 
-React 18 + TypeScript + Ant Design UI for the Capture Browser desktop app.
+React 18 + TypeScript + Ant Design UI for the Trove desktop app.
 
 ## Layout
 

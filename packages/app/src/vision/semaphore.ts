@@ -1,5 +1,5 @@
 /**
- * Minimal FIFO async semaphore used to bound concurrent Ollama chat requests.
+ * Minimal FIFO async semaphore used to bound concurrent vision requests.
  *
  * The capacity may change at runtime. Lowering it never cancels work already
  * holding a slot; queued callers are admitted only when the active count drops
