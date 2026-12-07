@@ -1,6 +1,7 @@
 import type { ChatPersonality, ChatPersonalityPreset } from '../providers/config';
 import { formatSkillsIndex, type WorkspaceSkill } from '../skills';
 import type { AgentRun } from '../types';
+import { nt } from '../../native-i18n';
 
 export const CAPTURE_AGENT_SYSTEM_PROMPT = [
   'You are a read-only browser media capture agent running inside a desktop app.',
@@ -108,7 +109,10 @@ export function startPrompt(run: AgentRun): string {
     ].join('\n');
   }
   if (isAutomationRun(run)) {
-    const name = typeof run.metadata?.taskName === 'string' ? run.metadata.taskName : '自动任务';
+    const name =
+      typeof run.metadata?.taskName === 'string'
+        ? run.metadata.taskName
+        : nt('automation.fallbackTaskName');
     const trigger = typeof run.metadata?.trigger === 'string' ? run.metadata.trigger : 'manual';
     return [
       `Automation task: ${name}`,

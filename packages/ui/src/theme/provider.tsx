@@ -8,10 +8,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ConfigProvider } from 'antd';
 import { readLocal, writeLocal } from '../console/preferences';
 import { normalizeThemeMode, resolveIsDark, THEME_STORAGE_KEY, type ThemeMode } from './mode';
-import { darkTheme, lightTheme, toAntdTheme } from './tokens';
 
 const CHANNEL_NAME = THEME_STORAGE_KEY;
 
@@ -117,14 +115,13 @@ function useDesktopThemeState(): DesktopThemeControls {
   );
 }
 
+/**
+ * Owns theme state only. The Ant Design `ConfigProvider` is hosted by
+ * `DesktopLocaleProvider`, which carries both the theme and the locale.
+ */
 export function DesktopThemeProvider({ children }: { children: ReactNode }) {
   const controls = useDesktopThemeState();
-  const palette = controls.isDark ? darkTheme : lightTheme;
-  return (
-    <DesktopThemeContext.Provider value={controls}>
-      <ConfigProvider theme={toAntdTheme(palette, controls.isDark)}>{children}</ConfigProvider>
-    </DesktopThemeContext.Provider>
-  );
+  return <DesktopThemeContext.Provider value={controls}>{children}</DesktopThemeContext.Provider>;
 }
 
 export function useDesktopTheme(): DesktopThemeControls {

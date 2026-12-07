@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { ToolTimeline } from './ToolTimeline';
 import { activityLabel, turnStatusLine, type TurnActivity } from './view-model';
 
@@ -16,6 +17,7 @@ export function TurnActivityBubble({
   reasoning,
   queuedCount,
 }: TurnActivityBubbleProps) {
+  const { t } = useI18n();
   if (!activity && !sending) return null;
   const turn = activity?.kind === 'live' ? activity.turn : null;
   const liveText = activity?.kind === 'live' ? text : '';
@@ -25,8 +27,8 @@ export function TurnActivityBubble({
       ? 'queued'
       : activity.turn.status
     : 'sending';
-  const label = activity ? activityLabel(activity) : '正在发送…';
-  const status = turn ? turnStatusLine(turn, queuedCount) : '';
+  const label = activity ? activityLabel(activity, t) : t('chat.activity.sending');
+  const status = turn ? turnStatusLine(turn, queuedCount, t) : '';
   return (
     <div
       className="chat-message assistant streaming"
@@ -35,7 +37,7 @@ export function TurnActivityBubble({
     >
       {liveReasoning ? (
         <details className="chat-reasoning" open>
-          <summary>思考过程</summary>
+          <summary>{t('chat.reasoning')}</summary>
           <div>{liveReasoning}</div>
         </details>
       ) : null}

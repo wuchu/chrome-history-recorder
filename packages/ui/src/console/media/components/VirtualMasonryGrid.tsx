@@ -6,6 +6,7 @@
 
 import { memo, useRef, useEffect, type ReactNode } from 'react';
 import { VirtuosoMasonry } from '@virtuoso.dev/masonry';
+import { useI18n } from '../../../i18n';
 import type { CombinedMediaItem } from '../hooks/useCombinedMedia';
 import { useColumnCount } from '../hooks/useColumnCount';
 import MasonryItem from './MasonryItem';
@@ -91,6 +92,7 @@ const VirtualMasonryGrid = memo(function VirtualMasonryGrid({
   emptyMessage,
   emptyAction,
 }: VirtualMasonryGridProps) {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -130,7 +132,7 @@ const VirtualMasonryGrid = memo(function VirtualMasonryGrid({
     <div ref={containerRef} className={styles.container}>
       {isEmpty ? (
         <div className={styles.empty}>
-          <p>{emptyMessage ?? '暂无媒体'}</p>
+          <p>{emptyMessage ?? t('library.empty')}</p>
           {emptyAction}
         </div>
       ) : layoutReady ? (
@@ -171,19 +173,19 @@ const VirtualMasonryGrid = memo(function VirtualMasonryGrid({
 
           {loading && (
             <div className={styles.loadingIndicator}>
-              <span>加载中...</span>
+              <span>{t('common.loading')}</span>
             </div>
           )}
 
           {!hasMore && items.length > 0 && (
             <div className={styles.endIndicator}>
-              <span>已加载全部 {items.length} 个媒体</span>
+              <span>{t('library.loadedAll', { count: items.length })}</span>
             </div>
           )}
         </>
       ) : (
         <div className={styles.loadingIndicator}>
-          <span>加载中...</span>
+          <span>{t('common.loading')}</span>
         </div>
       )}
     </div>

@@ -7,6 +7,7 @@ import {
   SETTINGS_TAB_LABELS,
   SettingsTabs,
 } from '../src/sections/settings/SettingsTabs';
+import { SOURCE_LOCALE, translate } from 'i18n';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -73,7 +74,9 @@ describe('SettingsTabs', () => {
     const view = render();
     expect(SETTINGS_TAB_KEYS).toEqual(['general', 'ai', 'capture', 'storage', 'diagnostics']);
     const labels = [...view.querySelectorAll('[role="tab"]')].map((node) => node.textContent);
-    expect(labels).toEqual(SETTINGS_TAB_KEYS.map((key) => SETTINGS_TAB_LABELS[key]));
+    expect(labels).toEqual(
+      SETTINGS_TAB_KEYS.map((key) => translate(SOURCE_LOCALE, SETTINGS_TAB_LABELS[key]))
+    );
 
     const general = view.querySelector('[data-testid="settings-tab-general"]')!;
     expect(general.closest('[role="tab"]')?.getAttribute('aria-selected')).toBe('true');

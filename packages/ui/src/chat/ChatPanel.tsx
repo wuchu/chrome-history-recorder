@@ -1,5 +1,15 @@
 import { Component, type ReactNode } from 'react';
+import { useI18n } from '../i18n';
 import CopilotApp from './CopilotApp';
+
+function ChatFallback({ message }: { message: string }) {
+  const { t } = useI18n();
+  return (
+    <div className="copilot-fallback" data-testid="copilot-error">
+      {t('chat.loadFailed', { message })}
+    </div>
+  );
+}
 
 class ChatErrorBoundary extends Component<{ children: ReactNode }, { message: string | null }> {
   state = { message: null as string | null };
@@ -14,11 +24,7 @@ class ChatErrorBoundary extends Component<{ children: ReactNode }, { message: st
 
   render(): ReactNode {
     if (this.state.message) {
-      return (
-        <div className="copilot-fallback" data-testid="copilot-error">
-          Copilot 界面加载失败：{this.state.message}
-        </div>
-      );
+      return <ChatFallback message={this.state.message} />;
     }
     return this.props.children;
   }

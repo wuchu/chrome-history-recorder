@@ -5,15 +5,17 @@ import {
   GlobalOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
+import type { MessageKey } from 'i18n';
 import type { OmniboxSuggestion, OmniboxSuggestionKind } from '../bridge/types';
+import { useI18n } from '../i18n';
 
 const api = window.desktop;
 
-const KIND_LABELS: Record<OmniboxSuggestionKind, string> = {
-  search: '搜索',
-  url: '打开',
-  tab: '标签页',
-  history: '历史',
+const KIND_LABELS: Record<OmniboxSuggestionKind, MessageKey> = {
+  search: 'omnibox.kind.search',
+  url: 'omnibox.kind.url',
+  tab: 'omnibox.kind.tab',
+  history: 'omnibox.kind.history',
 };
 
 function iconFor(kind: OmniboxSuggestionKind): ReactNode {
@@ -49,6 +51,7 @@ function highlight(text: string, query: string): ReactNode {
 }
 
 export function OmniboxPanel() {
+  const { t } = useI18n();
   const [suggestions, setSuggestions] = useState<OmniboxSuggestion[]>([]);
   const [selected, setSelected] = useState(-1);
   const [query, setQuery] = useState('');
@@ -91,7 +94,7 @@ export function OmniboxPanel() {
   if (suggestions.length === 0) return null;
 
   return (
-    <div className="omnibox-panel" role="listbox" aria-label="地址栏建议">
+    <div className="omnibox-panel" role="listbox" aria-label={t('omnibox.suggestions')}>
       {suggestions.map((suggestion, index) => (
         <div
           key={suggestion.id}
@@ -110,7 +113,7 @@ export function OmniboxPanel() {
               <span className="omnibox-subtitle">{highlight(suggestion.subtitle, query)}</span>
             )}
           </span>
-          <span className="omnibox-kind">{KIND_LABELS[suggestion.kind]}</span>
+          <span className="omnibox-kind">{t(KIND_LABELS[suggestion.kind])}</span>
         </div>
       ))}
     </div>

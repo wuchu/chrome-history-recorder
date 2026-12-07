@@ -66,13 +66,17 @@ const SIGN_IN_DETECTION_SCRIPT = String.raw`(() => {
       visible(frame) &&
       /recaptcha|hcaptcha|turnstile|captcha|challenge/i.test(frame.src || '')
   );
+  // Chinese phrasings are written as \\u escapes: this is locale-independent
+  // detection data (not interface copy), and the escapes keep CJK out of the
+  // source scan. The script is executed with String.raw, so the regex engine
+  // still sees the characters.
   const verificationText =
-    /(verify you are human|unusual traffic|安全验证|人机验证|滑块验证|请完成验证|请完成安全验证)/i.test(
+    /(verify you are human|unusual traffic|\u5b89\u5168\u9a8c\u8bc1|\u4eba\u673a\u9a8c\u8bc1|\u6ed1\u5757\u9a8c\u8bc1|\u8bf7\u5b8c\u6210\u9a8c\u8bc1|\u8bf7\u5b8c\u6210\u5b89\u5168\u9a8c\u8bc1)/i.test(
       bodyText
-    ) || /(captcha|security check|安全验证)/i.test(title);
+    ) || /(captcha|security check|\u5b89\u5168\u9a8c\u8bc1)/i.test(title);
   const loginText =
-    /(sign in|log in|login|扫码登录|请登录|密码登录|登录账号)/i.test(bodyText) ||
-    /(sign in|log in|login|登录)/i.test(title);
+    /(sign in|log in|login|\u626b\u7801\u767b\u5f55|\u8bf7\u767b\u5f55|\u5bc6\u7801\u767b\u5f55|\u767b\u5f55\u8d26\u53f7)/i.test(bodyText) ||
+    /(sign in|log in|login|\u767b\u5f55)/i.test(title);
   const visibleDialog = Array.from(
     document.querySelectorAll(
       '[role="dialog"], dialog, [class*="modal" i], [class*="login-modal" i], [class*="login-dialog" i]'

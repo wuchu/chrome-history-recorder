@@ -20,6 +20,9 @@ import type {
   AgentProviderDraft,
   AgentProviderSummary,
 } from '../../bridge/types';
+import { useI18n } from '../../i18n';
+import { PROVIDER_REASON_KEYS, PROVIDER_TEST_KEYS } from '../../i18n/provider-reason';
+import type { MessageKey } from 'i18n';
 
 const api = window.desktop;
 const { Text, Paragraph } = Typography;
@@ -107,12 +110,12 @@ const API_OPTIONS: Array<{ value: AgentProviderApiKind; label: string }> = [
   { value: 'google-generative-ai', label: 'Google Generative AI' },
 ];
 
-const PERSONALITY_OPTIONS = [
-  { value: 'assistant', label: '默认助手' },
-  { value: 'concise', label: '简洁' },
-  { value: 'analyst', label: '分析型' },
-  { value: 'friendly', label: '友好' },
-  { value: 'custom', label: '自定义' },
+const PERSONALITY_OPTIONS: Array<{ value: string; labelKey: MessageKey }> = [
+  { value: 'assistant', labelKey: 'settings.ai.personality.assistant' },
+  { value: 'concise', labelKey: 'settings.ai.personality.concise' },
+  { value: 'analyst', labelKey: 'settings.ai.personality.analyst' },
+  { value: 'friendly', labelKey: 'settings.ai.personality.friendly' },
+  { value: 'custom', labelKey: 'settings.ai.personality.custom' },
 ];
 
 interface ProviderFormState {
@@ -174,6 +177,7 @@ function formFromProvider(provider: AgentProviderSummary): ProviderFormState {
 }
 
 function useAgentConfig() {
+  const { t } = useI18n();
   const [messageApi, contextHolder] = message.useMessage();
   const [snapshot, setSnapshot] = useState<AgentConfigSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -188,12 +192,12 @@ function useAgentConfig() {
       if (result?.ok && result.config) {
         applySnapshot(result.config);
       } else if (!result?.ok) {
-        messageApi.error(result?.error ?? '无法读取 AI 配置');
+        messageApi.error(result?.error ?? t('settings.ai.configReadFailed'));
       }
     } catch (error) {
       messageApi.error(String(error));
     }
-  }, [applySnapshot, messageApi]);
+  }, [applySnapshot, messageApi, t]);
 
   useEffect(() => {
     void reload();
@@ -204,6 +208,7 @@ function useAgentConfig() {
 
 export function AiProviderSettingsCard() {
   const { messageApi, contextHolder, snapshot, applySnapshot, busy, setBusy } = useAgentConfig();
+  const { t } = useI18n();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProviderFormState>(EMPTY_FORM);
@@ -242,19 +247,19 @@ export function AiProviderSettingsCard() {
     const id = form.id.trim();
     const modelIds = parseModels(form.models);
     if (!id) {
-      messageApi.warning('请填写 Provider ID');
+      messageApi.warning(t('settings.ai.idRequired'));
       return;
     }
     if (!/^[A-Za-z0-9._-]+$/.test(id)) {
-      messageApi.warning('ID 只能包含字母、数字、. _ -');
+      messageApi.warning(t('settings.ai.idInvalid'));
       return;
     }
     if (!form.baseUrl.trim()) {
-      messageApi.warning('请填写 Base URL');
+      messageApi.warning(t('settings.ai.baseUrlRequired'));
       return;
     }
     if (modelIds.length === 0) {
-      messageApi.warning('至少填写一个模型');
+      messageApi.warning(t('settings.ai.modelsRequired'));
       return;
     }
     const local = isLocalUrl(form.baseUrl);
@@ -272,13 +277,13 @@ export function AiProviderSettingsCard() {
     try {
       const result = await api.agentProviderSave(draft);
       if (!result?.ok) {
-        messageApi.error(result?.error ?? '保存失败');
+        messageApi.error(result?.error ?? t('settings.ai.saveFailed'));
         return;
       }
       if (form.secret) {
         const secretResult = await api.agentProviderSetSecret(id, form.secret);
         if (!secretResult?.ok) {
-          messageApi.error(secretResult?.error ?? 'API Key 保存失败');
+          messageApi.error(secretResult?.error ?? t('settings.ai.secretSaveFailed'));
           return;
         }
         applySnapshot(secretResult.config);
@@ -286,7 +291,7 @@ export function AiProviderSettingsCard() {
         applySnapshot(result.config);
       }
       setFormOpen(false);
-      messageApi.success('Provider 已保存');
+      messageApi.success(t('settings.ai.providerSaved'));
     } catch (error) {
       messageApi.error(String(error));
     } finally {
@@ -299,11 +304,11 @@ export function AiProviderSettingsCard() {
     try {
       const result = await api.agentProviderRemove(id);
       if (!result?.ok) {
-        messageApi.error(result?.error ?? '删除失败');
+        messageApi.error(result?.error ?? t('settings.ai.deleteFailed'));
         return;
       }
       applySnapshot(result.config);
-      messageApi.success('Provider 已删除');
+      messageApi.success(t('settings.ai.providerDeleted'));
     } catch (error) {
       messageApi.error(String(error));
     } finally {
@@ -316,7 +321,7 @@ export function AiProviderSettingsCard() {
     try {
       const result = await api.agentProviderSetActive(id);
       if (!result?.ok) {
-        messageApi.error(result?.error ?? '设置失败');
+        messageApi.error(result?.error ?? t('settings.ai.setDefaultFailed'));
         return;
       }
       applySnapshot(result.config);
@@ -332,10 +337,20 @@ export function AiProviderSettingsCard() {
     try {
       const result = await api.agentProviderTest(id);
       if (result?.reachable) {
-        const detected = result.models?.length ? `，发现 ${result.models.length} 个模型` : '';
-        messageApi.success(`连接成功${detected}`);
+        const count = result.models?.length ?? 0;
+        messageApi.success(
+          count > 0
+            ? t('settings.providerTest.connectedWithModels', { count })
+            : t('settings.providerTest.connected')
+        );
       } else {
-        messageApi.error(result?.message ?? result?.error ?? '连接失败');
+        const key =
+          result?.code && result.code !== 'connected' ? PROVIDER_TEST_KEYS[result.code] : undefined;
+        messageApi.error(
+          key
+            ? t(key, { status: result?.status ?? 0 })
+            : (result?.error ?? t('settings.providerTest.unreachable'))
+        );
       }
     } catch (error) {
       messageApi.error(String(error));
@@ -352,20 +367,20 @@ export function AiProviderSettingsCard() {
       {contextHolder}
       <Card
         className="options-card"
-        title="AI 提供商"
+        title={t('settings.ai.providerTitle')}
         data-testid="ai-provider-list"
         extra={
           <Button type="primary" size="small" onClick={openAdd}>
-            添加 Provider
+            {t('settings.ai.addProvider')}
           </Button>
         }
       >
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
           <Paragraph type="secondary" style={{ margin: 0 }}>
-            聊天与浏览代理使用这里的模型。API Key 只存入 macOS 钥匙串，不会写入配置文件。
+            {t('settings.ai.providerIntro')}
           </Paragraph>
           {providers.length === 0 ? (
-            <Alert type="info" showIcon message="尚未配置 AI 提供商" />
+            <Alert type="info" showIcon message={t('settings.ai.noProvider')} />
           ) : (
             providers.map((provider) => (
               <div
@@ -383,16 +398,29 @@ export function AiProviderSettingsCard() {
                 <div style={{ minWidth: 0 }}>
                   <Space size={8} wrap>
                     <Text strong>{provider.name}</Text>
-                    {provider.active && <Tag color="blue">默认</Tag>}
-                    {provider.local ? <Tag>本地</Tag> : <Tag color="purple">云端</Tag>}
+                    {provider.active && <Tag color="blue">{t('settings.ai.defaultTag')}</Tag>}
+                    {provider.local ? (
+                      <Tag>{t('settings.ai.localTag')}</Tag>
+                    ) : (
+                      <Tag color="purple">{t('settings.ai.cloudTag')}</Tag>
+                    )}
                     <Badge
                       status={provider.available ? 'success' : 'error'}
-                      text={provider.available ? '可用' : (provider.reason ?? '不可用')}
+                      text={
+                        provider.available
+                          ? t('settings.provider.available')
+                          : provider.reason
+                            ? t(PROVIDER_REASON_KEYS[provider.reason])
+                            : t('settings.provider.unavailable')
+                      }
                     />
                   </Space>
                   <Paragraph type="secondary" style={{ margin: '4px 0 0', fontSize: 12 }}>
-                    {provider.baseUrl} · {provider.api} · {provider.models.length} 个模型 ·{' '}
-                    {provider.hasSecret || provider.local ? '已配置密钥' : '缺少密钥'}
+                    {provider.baseUrl} · {provider.api} ·{' '}
+                    {t('settings.ai.modelCount', { count: provider.models.length })} ·{' '}
+                    {provider.hasSecret || provider.local
+                      ? t('settings.ai.secretConfigured')
+                      : t('settings.ai.secretMissing')}
                   </Paragraph>
                 </div>
                 <Space size={4} wrap>
@@ -401,25 +429,25 @@ export function AiProviderSettingsCard() {
                     loading={busy}
                     onClick={() => void testProvider(provider.id)}
                   >
-                    测试
+                    {t('settings.ai.test')}
                   </Button>
                   <Button size="small" onClick={() => openEdit(provider)}>
-                    编辑
+                    {t('settings.ai.edit')}
                   </Button>
                   {!provider.active && (
                     <Button size="small" onClick={() => void setActive(provider.id)}>
-                      设为默认
+                      {t('settings.ai.setDefault')}
                     </Button>
                   )}
                   <Popconfirm
-                    title={`删除 ${provider.name}？`}
-                    description="将同时删除钥匙串中的 API Key。"
-                    okText="删除"
-                    cancelText="取消"
+                    title={t('settings.ai.deleteTitle', { name: provider.name })}
+                    description={t('settings.ai.deleteDescription')}
+                    okText={t('common.delete')}
+                    cancelText={t('common.cancel')}
                     onConfirm={() => void removeProvider(provider.id)}
                   >
                     <Button size="small" danger>
-                      删除
+                      {t('common.delete')}
                     </Button>
                   </Popconfirm>
                 </Space>
@@ -430,10 +458,10 @@ export function AiProviderSettingsCard() {
       </Card>
 
       <Modal
-        title={editingId ? '编辑 Provider' : '添加 Provider'}
+        title={editingId ? t('settings.ai.editTitle') : t('settings.ai.addTitle')}
         open={formOpen}
-        okText="保存"
-        cancelText="取消"
+        okText={t('common.save')}
+        cancelText={t('common.cancel')}
         confirmLoading={busy}
         onOk={() => void saveProvider()}
         onCancel={() => setFormOpen(false)}
@@ -442,29 +470,29 @@ export function AiProviderSettingsCard() {
         <div data-testid="ai-provider-form">
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <div>
-              <Text strong>预设</Text>
+              <Text strong>{t('settings.ai.preset')}</Text>
               <Select
                 style={{ width: '100%', marginTop: 8 }}
                 value={form.preset}
                 options={[
                   ...PRESETS.map((preset) => ({ value: preset.id, label: preset.name })),
-                  { value: 'custom', label: '自定义' },
+                  { value: 'custom', label: t('settings.ai.custom') },
                 ]}
                 onChange={applyPreset}
               />
             </div>
             <div>
-              <Text strong>Provider ID</Text>
+              <Text strong>{t('settings.ai.providerId')}</Text>
               <Input
                 style={{ marginTop: 8 }}
                 value={form.id}
                 disabled={editingId !== null}
-                placeholder="例如 openai-main"
+                placeholder={t('settings.ai.providerIdPlaceholder')}
                 onChange={(event) => setForm((current) => ({ ...current, id: event.target.value }))}
               />
             </div>
             <div>
-              <Text strong>显示名称</Text>
+              <Text strong>{t('settings.ai.displayName')}</Text>
               <Input
                 style={{ marginTop: 8 }}
                 value={form.name}
@@ -474,7 +502,7 @@ export function AiProviderSettingsCard() {
               />
             </div>
             <div>
-              <Text strong>API 类型</Text>
+              <Text strong>{t('settings.ai.apiType')}</Text>
               <Select
                 style={{ width: '100%', marginTop: 8 }}
                 value={form.api}
@@ -483,7 +511,7 @@ export function AiProviderSettingsCard() {
               />
             </div>
             <div>
-              <Text strong>Base URL</Text>
+              <Text strong>{t('settings.ai.baseUrl')}</Text>
               <Input
                 style={{ marginTop: 8 }}
                 value={form.baseUrl}
@@ -493,7 +521,7 @@ export function AiProviderSettingsCard() {
               />
             </div>
             <div>
-              <Text strong>模型（每行一个）</Text>
+              <Text strong>{t('settings.ai.models')}</Text>
               <Input.TextArea
                 style={{ marginTop: 8 }}
                 rows={3}
@@ -519,16 +547,20 @@ export function AiProviderSettingsCard() {
                     setForm((current) => ({ ...current, consentGranted: event.target.checked }))
                   }
                 >
-                  允许发送对话与页面上下文到云端
+                  {t('settings.ai.cloudConsent')}
                 </Checkbox>
               )}
             </Space>
             <div>
-              <Text strong>API Key（只写）</Text>
+              <Text strong>{t('settings.ai.apiKey')}</Text>
               <Input.Password
                 style={{ marginTop: 8 }}
                 value={form.secret}
-                placeholder={editingId ? '留空表示不修改' : '粘贴 API Key'}
+                placeholder={
+                  editingId
+                    ? t('settings.ai.apiKeyEditPlaceholder')
+                    : t('settings.ai.apiKeyPlaceholder')
+                }
                 onChange={(event) =>
                   setForm((current) => ({ ...current, secret: event.target.value }))
                 }
@@ -542,6 +574,7 @@ export function AiProviderSettingsCard() {
 }
 
 export function AiAssistantSettingsCard() {
+  const { t } = useI18n();
   const { messageApi, contextHolder, snapshot, applySnapshot, busy, setBusy } = useAgentConfig();
   const [personality, setPersonality] = useState('assistant');
   const [instructions, setInstructions] = useState('');
@@ -561,11 +594,11 @@ export function AiAssistantSettingsCard() {
         personality: { presetId: personality, instructions: instructions.trim() || null },
       });
       if (!result?.ok) {
-        messageApi.error(result?.error ?? '人格保存失败');
+        messageApi.error(result?.error ?? t('settings.ai.personalityFailed'));
         return;
       }
       applySnapshot(result.config);
-      messageApi.success('聊天人格已保存');
+      messageApi.success(t('settings.ai.personalitySaved'));
     } catch (error) {
       messageApi.error(String(error));
     } finally {
@@ -578,11 +611,13 @@ export function AiAssistantSettingsCard() {
     try {
       const result = await api.agentChatConfigSet({ workingDir: value });
       if (!result?.ok) {
-        messageApi.error(result?.error ?? '工作目录保存失败');
+        messageApi.error(result?.error ?? t('settings.ai.workingDirFailed'));
         return;
       }
       applySnapshot(result.config);
-      messageApi.success(value ? '工作目录已保存' : '已恢复默认工作目录');
+      messageApi.success(
+        value ? t('settings.ai.workingDirSaved') : t('settings.ai.workingDirRestored')
+      );
     } catch (error) {
       messageApi.error(String(error));
     } finally {
@@ -602,54 +637,65 @@ export function AiAssistantSettingsCard() {
   return (
     <>
       {contextHolder}
-      <Card className="options-card" title="聊天人格" data-testid="ai-personality">
+      <Card
+        className="options-card"
+        title={t('settings.ai.personalityTitle')}
+        data-testid="ai-personality"
+      >
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
           <div>
-            <Text strong>语气预设</Text>
+            <Text strong>{t('settings.ai.tone')}</Text>
             <Select
               style={{ width: '100%', marginTop: 8 }}
               value={personality}
-              options={PERSONALITY_OPTIONS}
+              options={PERSONALITY_OPTIONS.map((option) => ({
+                value: option.value,
+                label: t(option.labelKey),
+              }))}
               onChange={setPersonality}
             />
           </div>
           <div>
-            <Text strong>自定义指令</Text>
+            <Text strong>{t('settings.ai.customInstructions')}</Text>
             <Input.TextArea
               style={{ marginTop: 8 }}
               rows={4}
               maxLength={2000}
               showCount
               value={instructions}
-              placeholder="例如：回答时先给结论，再给两点理由。"
+              placeholder={t('settings.ai.instructionsPlaceholder')}
               onChange={(event) => setInstructions(event.target.value)}
             />
           </div>
           <Button type="primary" loading={busy} onClick={() => void savePersonality()}>
-            保存人格
+            {t('settings.ai.savePersonality')}
           </Button>
         </Space>
       </Card>
 
-      <Card className="options-card" title="AI 工作目录" data-testid="ai-working-dir">
+      <Card
+        className="options-card"
+        title={t('settings.ai.workingDirTitle')}
+        data-testid="ai-working-dir"
+      >
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
           <Alert
             type="info"
             showIcon
-            message="只读工作区"
-            description="AI 可以通过 list_dir / read_file 读取该目录中的文本资料；聊天中启用的写入工具可以把新文件写入该目录，且受路径与大小限制。根目录下的 AGENTS.md 会作为不可信参考自动加入上下文。"
+            message={t('settings.ai.workingDirReadonly')}
+            description={t('settings.ai.workingDirDescription')}
           />
           <Text type="secondary">
-            默认目录：{snapshot?.chat.defaultWorkingDir ?? '…'}
-            {snapshot?.chat.agentsMdPresent ? ' · 已发现 AGENTS.md' : ''}
+            {t('settings.ai.defaultDir', { path: snapshot?.chat.defaultWorkingDir ?? '…' })}
+            {snapshot?.chat.agentsMdPresent ? t('settings.ai.agentsMdFound') : ''}
           </Text>
           <Input
             value={workingDirDraft}
-            placeholder="留空表示使用默认目录"
+            placeholder={t('settings.ai.workingDirPlaceholder')}
             onChange={(event) => setWorkingDirDraft(event.target.value)}
             addonAfter={
               <Button size="small" type="text" onClick={() => void pickWorkingDir()}>
-                选择…
+                {t('settings.ai.choose')}
               </Button>
             }
           />
@@ -659,9 +705,11 @@ export function AiAssistantSettingsCard() {
               loading={busy}
               onClick={() => void saveWorkingDir(workingDirDraft.trim() || null)}
             >
-              保存目录
+              {t('settings.ai.saveDir')}
             </Button>
-            <Button onClick={() => void saveWorkingDir(null)}>恢复默认</Button>
+            <Button onClick={() => void saveWorkingDir(null)}>
+              {t('settings.ai.restoreDefault')}
+            </Button>
           </Space>
         </Space>
       </Card>

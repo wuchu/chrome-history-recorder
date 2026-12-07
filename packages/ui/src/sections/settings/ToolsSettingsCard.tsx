@@ -7,6 +7,8 @@ import type {
   ToolCategoryId,
   ToolsEventPayload,
 } from '../../bridge/types';
+import { useI18n } from '../../i18n';
+import type { MessageKey } from 'i18n';
 import './tools-settings.css';
 
 const api = window.desktop;
@@ -19,20 +21,18 @@ const CATEGORY_ORDER: ToolCategoryId[] = [
   'runtime',
 ];
 
-const CATEGORY_LABELS: Record<ToolCategoryId, string> = {
-  browser: '浏览器与 CDP',
-  'media-library': '媒体库',
-  workspace: 'AI 工作区',
-  capture: '媒体捕获',
-  runtime: '运行辅助',
-};
-
-const CATEGORY_HINTS: Record<ToolCategoryId, string> = {
-  browser: '控制当前网页、执行 CDP 观察与标签页操作。',
-  'media-library': '检索与整理已入库媒体的元数据。',
-  workspace: '读取和写入 AI 聊天使用的工作目录。',
-  capture: '扫描页面候选并保存媒体文件。',
-  runtime: '记录运行进度，供聊天时间线展示。',
+const CATEGORY_KEYS: Record<ToolCategoryId, { label: MessageKey; hint: MessageKey }> = {
+  browser: { label: 'tools.category.browser.label', hint: 'tools.category.browser.description' },
+  'media-library': {
+    label: 'tools.category.media.label',
+    hint: 'tools.category.media.description',
+  },
+  workspace: {
+    label: 'tools.category.workspace.label',
+    hint: 'tools.category.workspace.description',
+  },
+  capture: { label: 'tools.category.capture.label', hint: 'tools.category.capture.description' },
+  runtime: { label: 'tools.category.runtime.label', hint: 'tools.category.runtime.description' },
 };
 
 function applyDisabled(
@@ -44,6 +44,7 @@ function applyDisabled(
 }
 
 export function ToolsSettingsCard() {
+  const { t } = useI18n();
   const [catalog, setCatalog] = useState<ToolCatalogSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,10 +58,10 @@ export function ToolsSettingsCard() {
       setCatalog(result.catalog);
       setError(null);
     } else {
-      setError(result.error ?? '无法加载工具列表');
+      setError(result.error ?? t('settings.tools.loadFailed'));
     }
     setLoading(false);
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -91,7 +92,7 @@ export function ToolsSettingsCard() {
       if (result.ok && result.catalog) {
         setCatalog(result.catalog);
       } else {
-        message.error(result.error ?? '保存工具设置失败');
+        message.error(result.error ?? t('settings.tools.saveFailed'));
         await load();
       }
       if (toolName) {
@@ -102,7 +103,7 @@ export function ToolsSettingsCard() {
         });
       }
     },
-    [load]
+    [load, t]
   );
 
   const toggleTool = useCallback(
@@ -136,7 +137,7 @@ export function ToolsSettingsCard() {
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card
         className="options-card tools-card tools-summary"
-        title="预置工具"
+        title={t('settings.tools.title')}
         extra={
           <Button
             icon={<ReloadOutlined />}
@@ -144,13 +145,13 @@ export function ToolsSettingsCard() {
             disabled={!catalog || disabledSet.size === 0}
             onClick={() => void restoreAll()}
           >
-            全部启用
+            {t('settings.tools.enableAll')}
           </Button>
         }
       >
         <Spin spinning={loading}>
           <Typography.Paragraph type="secondary" className="tools-hint">
-            控制 AI 可以在对话和任务中调用哪些工具。已启用 {enabledCount}/{tools.length}。
+            {t('settings.tools.hint', { enabled: enabledCount, total: tools.length })}
           </Typography.Paragraph>
           {error ? <Typography.Text type="danger">{error}</Typography.Text> : null}
         </Spin>
@@ -158,7 +159,7 @@ export function ToolsSettingsCard() {
 
       {!loading && tools.length === 0 ? (
         <Card className="options-card tools-card">
-          <Empty description="暂无可用工具" />
+          <Empty description={t('settings.tools.empty')} />
         </Card>
       ) : null}
 
@@ -169,10 +170,10 @@ export function ToolsSettingsCard() {
           <Card
             key={category}
             className="options-card tools-card"
-            title={CATEGORY_LABELS[category]}
+            title={t(CATEGORY_KEYS[category].label)}
           >
             <Typography.Paragraph type="secondary" className="tools-hint">
-              {CATEGORY_HINTS[category]}
+              {t(CATEGORY_KEYS[category].hint)}
             </Typography.Paragraph>
             <div className="tool-list">
               {groupTools.map((tool) => {
@@ -187,7 +188,9 @@ export function ToolsSettingsCard() {
                         <code className="tool-name">{tool.name}</code>
                         <span className="tool-label">{tool.label}</span>
                         <Tag color={tool.access === 'write' ? 'orange' : 'default'}>
-                          {tool.access === 'write' ? '写入' : '只读'}
+                          {tool.access === 'write'
+                            ? t('settings.tools.write')
+                            : t('settings.tools.readOnly')}
                         </Tag>
                       </div>
                       <Typography.Paragraph
@@ -203,7 +206,9 @@ export function ToolsSettingsCard() {
                       loading={saving}
                       disabled={saving}
                       onChange={(checked) => toggleTool(tool, checked)}
-                      aria-label={`${tool.enabled ? '停用' : '启用'} ${tool.name}`}
+                      aria-label={`${
+                        tool.enabled ? t('common.disable') : t('common.enable')
+                      } ${tool.name}`}
                     />
                   </div>
                 );

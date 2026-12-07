@@ -3,16 +3,16 @@ import { Tabs } from 'antd';
 import { AiAssistantSettingsCard, AiProviderSettingsCard } from './AiChatSettingsCard';
 import { SkillsSettingsCard } from './SkillsSettingsCard';
 import { ToolsSettingsCard } from './ToolsSettingsCard';
+import { useI18n } from '../../i18n';
+import type { MessageKey } from 'i18n';
 
-const AI_SETTINGS_TAB_KEYS = ['providers', 'assistant', 'tools', 'skills'] as const;
+type AiSettingsTabKey = 'providers' | 'assistant' | 'tools' | 'skills';
 
-type AiSettingsTabKey = (typeof AI_SETTINGS_TAB_KEYS)[number];
-
-const AI_SETTINGS_TAB_LABELS: Record<AiSettingsTabKey, string> = {
-  providers: '提供商',
-  assistant: '助手',
-  tools: '工具',
-  skills: '技能',
+const AI_SETTINGS_TAB_KEYS_BY_TAB: Record<AiSettingsTabKey, MessageKey> = {
+  providers: 'settings.aiTab.providers',
+  assistant: 'settings.aiTab.assistant',
+  tools: 'settings.aiTab.tools',
+  skills: 'settings.aiTab.skills',
 };
 
 function AiSubPane({ tab, children }: { tab: AiSettingsTabKey; children: ReactNode }) {
@@ -24,6 +24,7 @@ function AiSubPane({ tab, children }: { tab: AiSettingsTabKey; children: ReactNo
 }
 
 export function AiSettingsPane() {
+  const { t } = useI18n();
   return (
     <div className="options-tabs ai-subtabs" data-testid="ai-subtabs">
       <Tabs
@@ -32,7 +33,9 @@ export function AiSettingsPane() {
           {
             key: 'providers',
             label: (
-              <span data-testid="ai-subtab-providers">{AI_SETTINGS_TAB_LABELS.providers}</span>
+              <span data-testid="ai-subtab-providers">
+                {t(AI_SETTINGS_TAB_KEYS_BY_TAB.providers)}
+              </span>
             ),
             children: (
               <AiSubPane tab="providers">
@@ -43,7 +46,9 @@ export function AiSettingsPane() {
           {
             key: 'assistant',
             label: (
-              <span data-testid="ai-subtab-assistant">{AI_SETTINGS_TAB_LABELS.assistant}</span>
+              <span data-testid="ai-subtab-assistant">
+                {t(AI_SETTINGS_TAB_KEYS_BY_TAB.assistant)}
+              </span>
             ),
             children: (
               <AiSubPane tab="assistant">
@@ -53,7 +58,9 @@ export function AiSettingsPane() {
           },
           {
             key: 'tools',
-            label: <span data-testid="ai-subtab-tools">{AI_SETTINGS_TAB_LABELS.tools}</span>,
+            label: (
+              <span data-testid="ai-subtab-tools">{t(AI_SETTINGS_TAB_KEYS_BY_TAB.tools)}</span>
+            ),
             children: (
               <AiSubPane tab="tools">
                 <ToolsSettingsCard />
@@ -62,7 +69,9 @@ export function AiSettingsPane() {
           },
           {
             key: 'skills',
-            label: <span data-testid="ai-subtab-skills">{AI_SETTINGS_TAB_LABELS.skills}</span>,
+            label: (
+              <span data-testid="ai-subtab-skills">{t(AI_SETTINGS_TAB_KEYS_BY_TAB.skills)}</span>
+            ),
             children: (
               <AiSubPane tab="skills">
                 <SkillsSettingsCard />

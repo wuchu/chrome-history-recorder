@@ -6,19 +6,11 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { CheckOutlined, DeleteOutlined, StarFilled, VideoCameraOutlined } from '@ant-design/icons';
+import { useI18n } from '../../../i18n';
 import type { CombinedMediaItem } from '../hooks/useCombinedMedia';
 import { getPrimaryTag } from '../tag-utils';
 import { buildVfsThumbnailUrl } from '../utils/media';
 import styles from './MasonryItem.module.css';
-
-const FALLBACK_TEXT: Record<string, string> = {
-  'delete.confirm': '确定删除吗？',
-  'delete.title': '删除',
-};
-
-function t(key: string, fallback?: string): string {
-  return fallback ?? FALLBACK_TEXT[key] ?? key;
-}
 
 const GRID_THUMBNAIL_SIZE = 'large';
 
@@ -44,6 +36,7 @@ const MasonryItem = memo(function MasonryItem({
   selected = false,
   onToggleSelect,
 }: MasonryItemProps) {
+  const { t } = useI18n();
   const imageRef = useRef<HTMLImageElement>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
@@ -90,7 +83,7 @@ const MasonryItem = memo(function MasonryItem({
       onDeleteRequest(item.hash);
       return;
     }
-    if (onDelete && window.confirm(t('delete.confirm'))) {
+    if (onDelete && window.confirm(t('common.confirmDelete'))) {
       onDelete(item.hash);
     }
   };
@@ -108,7 +101,7 @@ const MasonryItem = memo(function MasonryItem({
       className={styles.item}
       role="button"
       tabIndex={0}
-      aria-label={selectionMode ? '选择媒体' : '打开媒体'}
+      aria-label={selectionMode ? t('mediaItem.select') : t('mediaItem.open')}
       aria-pressed={selectionMode ? selected : undefined}
       style={selected ? { outline: '3px solid #1677ff', outlineOffset: -3 } : undefined}
       onClick={handleActivate}
@@ -120,7 +113,9 @@ const MasonryItem = memo(function MasonryItem({
       }}
     >
       <div className={styles.thumbnailWrapper}>
-        {!imageLoaded && !imageError && <div className={styles.placeholder}>加载中...</div>}
+        {!imageLoaded && !imageError && (
+          <div className={styles.placeholder}>{t('common.loading')}</div>
+        )}
         {imageError && (
           <div className={styles.placeholder}>
             {isVideo ? (
@@ -128,7 +123,7 @@ const MasonryItem = memo(function MasonryItem({
                 <VideoCameraOutlined aria-hidden="true" />
               </span>
             ) : (
-              '加载失败'
+              t('common.loadFailed')
             )}
           </div>
         )}
@@ -168,7 +163,10 @@ const MasonryItem = memo(function MasonryItem({
           </span>
         )}
         {item.isStarred && (
-          <span title="已收藏" style={{ position: 'absolute', top: 6, right: 32, fontSize: 14 }}>
+          <span
+            title={t('mediaItem.starred')}
+            style={{ position: 'absolute', top: 6, right: 32, fontSize: 14 }}
+          >
             <StarFilled aria-hidden="true" />
           </span>
         )}
@@ -178,8 +176,8 @@ const MasonryItem = memo(function MasonryItem({
             type="button"
             className={styles.deleteButton}
             onClick={handleDelete}
-            aria-label={t('delete.button', '删除')}
-            title={t('delete.title', '删除')}
+            aria-label={t('common.delete')}
+            title={t('common.delete')}
           >
             <DeleteOutlined aria-hidden="true" />
           </button>

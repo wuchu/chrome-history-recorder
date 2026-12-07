@@ -23,30 +23,27 @@ import type {
   SkillImportSkip,
   SkillsEventPayload,
 } from '../../bridge/types';
+import { useI18n } from '../../i18n';
+import { formatBinaryBytes, type MessageKey } from 'i18n';
 import './skills-settings.css';
 
 const api = window.desktop;
 
-const SKIP_REASON_LABELS: Record<SkillImportSkip['reason'], string> = {
-  conflict: '同名技能已存在',
-  invalid: '校验未通过',
-  'too-large': '超过大小限制',
-  'non-text': '非文本内容',
-  unreadable: '无法读取',
-  limit: '超出批量上限',
+const SKIP_REASON_KEYS: Record<SkillImportSkip['reason'], MessageKey> = {
+  conflict: 'settings.skills.skip.conflict',
+  invalid: 'settings.skills.skip.invalid',
+  'too-large': 'settings.skills.skip.tooLarge',
+  'non-text': 'settings.skills.skip.nonText',
+  unreadable: 'settings.skills.skip.unreadable',
+  limit: 'settings.skills.skip.limit',
 };
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
-}
 
 function updateEnabled(skills: SkillCatalogEntry[], name: string, enabled: boolean) {
   return skills.map((skill) => (skill.name === name ? { ...skill, enabled } : skill));
 }
 
 export function SkillsSettingsCard() {
+  const { t, locale } = useI18n();
   const [catalog, setCatalog] = useState<SkillCatalog | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,10 +60,10 @@ export function SkillsSettingsCard() {
       setCatalog(result.catalog);
       setError(null);
     } else {
-      setError(result.error ?? '无法加载技能列表');
+      setError(result.error ?? t('settings.skills.loadFailed'));
     }
     setLoading(false);
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -112,12 +109,12 @@ export function SkillsSettingsCard() {
       if (result.ok && result.catalog) {
         setCatalog(result.catalog);
       } else {
-        message.error(result.error ?? '保存技能设置失败');
+        message.error(result.error ?? t('settings.skills.saveFailed'));
         await load();
       }
       setPendingFor(skill.name, false);
     },
-    [catalog, load]
+    [catalog, load, t]
   );
 
   const runImport = useCallback(
@@ -127,43 +124,52 @@ export function SkillsSettingsCard() {
       try {
         const result = await api.skillsImport(kind, overwrite);
         if (!result.ok) {
-          message.error(result.error ?? '导入失败');
+          message.error(result.error ?? t('settings.skills.importFailed'));
           return;
         }
         if (result.catalog) setCatalog(result.catalog);
         if (result.result) {
           setImportResult(result.result);
           if (result.result.imported.length > 0) {
-            message.success(`已导入 ${result.result.imported.length} 个技能`);
+            message.success(
+              t('settings.skills.importedCount', { count: result.result.imported.length })
+            );
           } else if (result.result.skipped.length > 0) {
-            message.warning('没有技能被导入，请查看跳过原因');
+            message.warning(t('settings.skills.importedNone'));
           }
         }
       } catch (importError) {
-        message.error(importError instanceof Error ? importError.message : '导入失败');
+        message.error(
+          importError instanceof Error ? importError.message : t('settings.skills.importFailed')
+        );
       } finally {
         setImporting(false);
       }
     },
-    [overwrite]
+    [overwrite, t]
   );
 
-  const removeSkill = useCallback(async (skill: SkillCatalogEntry) => {
-    setRemovingFor(skill.name, true);
-    try {
-      const result = await api.skillsRemove(skill.path);
-      if (result.ok && result.catalog) {
-        setCatalog(result.catalog);
-        message.success(`已删除 ${skill.name}`);
-      } else {
-        message.error(result.error ?? '删除失败');
+  const removeSkill = useCallback(
+    async (skill: SkillCatalogEntry) => {
+      setRemovingFor(skill.name, true);
+      try {
+        const result = await api.skillsRemove(skill.path);
+        if (result.ok && result.catalog) {
+          setCatalog(result.catalog);
+          message.success(t('settings.skills.deleted', { name: skill.name }));
+        } else {
+          message.error(result.error ?? t('settings.skills.deleteFailed'));
+        }
+      } catch (removeError) {
+        message.error(
+          removeError instanceof Error ? removeError.message : t('settings.skills.deleteFailed')
+        );
+      } finally {
+        setRemovingFor(skill.name, false);
       }
-    } catch (removeError) {
-      message.error(removeError instanceof Error ? removeError.message : '删除失败');
-    } finally {
-      setRemovingFor(skill.name, false);
-    }
-  }, []);
+    },
+    [t]
+  );
 
   const skills = catalog?.skills ?? [];
   const diagnostics = catalog?.diagnostics ?? [];
@@ -172,8 +178,8 @@ export function SkillsSettingsCard() {
 
   const importMenu = {
     items: [
-      { key: 'files', label: '选择 Markdown 文件' },
-      { key: 'folder', label: '选择文件夹' },
+      { key: 'files', label: t('settings.skills.importFiles') },
+      { key: 'folder', label: t('settings.skills.importFolder') },
     ],
     onClick: ({ key }: { key: string }) => void runImport(key === 'folder' ? 'folder' : 'files'),
   };
@@ -182,7 +188,7 @@ export function SkillsSettingsCard() {
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card
         className="options-card skills-card"
-        title="技能库"
+        title={t('settings.skills.title')}
         data-testid="skills-summary"
         extra={
           <Space>
@@ -192,7 +198,7 @@ export function SkillsSettingsCard() {
               onChange={(event) => setOverwrite(event.target.checked)}
               data-testid="skills-import-overwrite"
             >
-              覆盖同名技能
+              {t('settings.skills.overwrite')}
             </Checkbox>
             <Dropdown menu={importMenu} trigger={['click']} disabled={unavailable || importing}>
               <Button
@@ -201,7 +207,7 @@ export function SkillsSettingsCard() {
                 disabled={unavailable}
                 data-testid="skills-import"
               >
-                导入技能
+                {t('settings.skills.import')}
               </Button>
             </Dropdown>
           </Space>
@@ -209,20 +215,22 @@ export function SkillsSettingsCard() {
       >
         <Spin spinning={loading}>
           <Typography.Paragraph type="secondary" className="skills-hint">
-            技能是工作区 <code>skills/</code> 目录下的 Markdown 文件或{' '}
-            <code>skills/&lt;name&gt;/SKILL.md</code> 目录，会在对话开始时按需索引。已启用{' '}
-            {enabledCount}/{skills.length}。
+            {t('settings.skills.hintPrefix')}
+            <code>skills/</code>
+            {t('settings.skills.hintMiddle')}
+            <code>skills/&lt;name&gt;/SKILL.md</code>
+            {t('settings.skills.hintSuffix', { enabled: enabledCount, total: skills.length })}
           </Typography.Paragraph>
           {unavailable ? (
             <Alert
               type="warning"
               showIcon
-              message="AI 工作区不可用"
-              description="无法解析工作区路径，技能的查看、导入和删除暂不可用。"
+              message={t('settings.skills.unavailableTitle')}
+              description={t('settings.skills.unavailableDescription')}
             />
           ) : (
             <Typography.Text type="secondary" className="skills-root">
-              技能目录：{catalog?.root ?? '…'}
+              {t('settings.skills.root', { path: catalog?.root ?? '…' })}
             </Typography.Text>
           )}
           {error ? (
@@ -240,14 +248,17 @@ export function SkillsSettingsCard() {
           closable
           data-testid="skills-import-result"
           onClose={() => setImportResult(null)}
-          message={`导入结果：成功 ${importResult.imported.length} 个，跳过 ${importResult.skipped.length} 个`}
+          message={t('settings.skills.importResult', {
+            imported: importResult.imported.length,
+            skipped: importResult.skipped.length,
+          })}
           description={
             importResult.skipped.length > 0 ? (
               <ul className="skills-skip-list">
                 {importResult.skipped.map((skip) => (
                   <li key={`${skip.path}-${skip.reason}`}>
-                    <code>{skip.path}</code> — {SKIP_REASON_LABELS[skip.reason] ?? skip.reason}
-                    {skip.message ? `（${skip.message}）` : ''}
+                    <code>{skip.path}</code> — {t(SKIP_REASON_KEYS[skip.reason])}
+                    {skip.message ? t('settings.skills.skipDetail', { message: skip.message }) : ''}
                   </li>
                 ))}
               </ul>
@@ -259,7 +270,7 @@ export function SkillsSettingsCard() {
       {diagnostics.length > 0 ? (
         <Card
           className="options-card skills-card"
-          title="未加载的技能"
+          title={t('settings.skills.diagnosticsTitle')}
           data-testid="skills-diagnostics"
         >
           <ul className="skills-diagnostic-list">
@@ -277,9 +288,9 @@ export function SkillsSettingsCard() {
           <Empty
             description={
               <Space direction="vertical" size={2}>
-                <span>还没有可用的技能</span>
+                <span>{t('settings.skills.empty')}</span>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  导入 .md 文件，或创建 skills/&lt;name&gt;/SKILL.md 目录。
+                  {t('settings.skills.emptyHint')}
                 </Typography.Text>
               </Space>
             }
@@ -288,7 +299,7 @@ export function SkillsSettingsCard() {
       ) : null}
 
       {skills.length > 0 ? (
-        <Card className="options-card skills-card" title="已发现的技能">
+        <Card className="options-card skills-card" title={t('settings.skills.discoveredTitle')}>
           <div className="skill-list">
             {skills.map((skill) => {
               const saving = pending.has(skill.name);
@@ -303,9 +314,13 @@ export function SkillsSettingsCard() {
                     <div className="skill-titleRow">
                       <code className="skill-name">{skill.name}</code>
                       <Tag color={skill.source === 'directory' ? 'blue' : 'default'}>
-                        {skill.source === 'directory' ? '文件夹' : '单文件'}
+                        {skill.source === 'directory'
+                          ? t('settings.skills.source.directory')
+                          : t('settings.skills.source.file')}
                       </Tag>
-                      <span className="skill-size">{formatBytes(skill.bodyBytes)}</span>
+                      <span className="skill-size">
+                        {formatBinaryBytes(skill.bodyBytes, locale)}
+                      </span>
                     </div>
                     <Typography.Paragraph
                       type="secondary"
@@ -317,10 +332,10 @@ export function SkillsSettingsCard() {
                   </div>
                   <Space>
                     <Popconfirm
-                      title="删除技能"
-                      description={`确定删除 ${skill.name} 吗？该操作会移除工作区中的技能文件。`}
-                      okText="删除"
-                      cancelText="取消"
+                      title={t('settings.skills.deleteTitle')}
+                      description={t('settings.skills.deleteDescription', { name: skill.name })}
+                      okText={t('common.delete')}
+                      cancelText={t('common.cancel')}
                       okButtonProps={{ danger: true }}
                       onConfirm={() => void removeSkill(skill)}
                     >
@@ -330,7 +345,7 @@ export function SkillsSettingsCard() {
                         icon={<DeleteOutlined />}
                         loading={deleting}
                         disabled={unavailable || deleting}
-                        aria-label={`删除 ${skill.name}`}
+                        aria-label={t('settings.skills.deleteAria', { name: skill.name })}
                         data-testid={`skill-delete-${skill.name}`}
                       />
                     </Popconfirm>
@@ -339,7 +354,11 @@ export function SkillsSettingsCard() {
                       loading={saving}
                       disabled={saving || unavailable}
                       onChange={(checked) => void toggleSkill(skill, checked)}
-                      aria-label={`${skill.enabled ? '停用' : '启用'} ${skill.name}`}
+                      aria-label={`${
+                        skill.enabled
+                          ? t('settings.skills.toggleDisable')
+                          : t('settings.skills.toggleEnable')
+                      } ${skill.name}`}
                       data-testid={`skill-toggle-${skill.name}`}
                     />
                   </Space>

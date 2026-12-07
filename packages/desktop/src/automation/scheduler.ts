@@ -5,6 +5,7 @@ import {
 } from './types';
 import type { AutomationService } from './service';
 import type { AutomationTaskStore } from './task-store';
+import { nt } from '../native-i18n';
 
 interface CapturedEventBatch {
   taskId: string;
@@ -130,7 +131,10 @@ export class AutomationScheduler {
           context: null,
         });
       } else if (outcome.reason === 'provider-unavailable') {
-        this.service.recordSkip(task, `提供商不可用：${outcome.error ?? 'unknown'}`);
+        this.service.recordSkip(
+          task,
+          nt('automation.providerUnavailable', { reason: outcome.error ?? 'unknown' })
+        );
       } else if (outcome.reason === 'disabled' || outcome.reason === 'not-found') {
         this.pending.delete(task.id);
       }
@@ -234,7 +238,7 @@ export class AutomationScheduler {
       if (now - pending.createdAt > this.pendingTtlMs) {
         this.pending.delete(taskId);
         if (pending.trigger === 'schedule') this.store.advanceNextRun(taskId, now);
-        this.service.recordSkip(task, '等待超过 30 分钟，触发已作废');
+        this.service.recordSkip(task, nt('automation.pendingExpired'));
         continue;
       }
       if (this.service.isAgentBusy()) continue;

@@ -3,6 +3,7 @@ import type { MediaCandidate, PageScanResult } from '../../capture/types';
 import { domainFromUrl, type BrowserPolicy } from '../policy';
 import type { PiToolContent, PiToolHandler, PiToolManifest, PiToolResult } from '../pi/protocol';
 import { appearsVisionModel, type MediaVisionTarget } from '../providers/vision';
+import { nt } from '../../native-i18n';
 
 const DEFAULT_CANDIDATE_LIMIT = 30;
 const DEFAULT_THUMBNAIL_LIMIT = 4;
@@ -776,7 +777,7 @@ export function createMediaTools(options: MediaToolOptions): MediaToolSet {
       if (!backend) throw new Error('Library backend is unavailable');
 
       const vision = options.resolveVisionTarget?.(context.runId);
-      if (!vision) throw new Error('process_media 只能由自动任务调用。');
+      if (!vision) throw new Error(nt('automation.error.processMediaOnly'));
 
       const record = asRecord(args);
       const rawHashes = Array.isArray(record.hashes) ? record.hashes : [];
@@ -814,7 +815,7 @@ export function createMediaTools(options: MediaToolOptions): MediaToolSet {
         lines.push(`- ${entry.hash}: ${entry.status} (${entry.reason ?? 'no reason'})`);
       }
       if (summary.failed > 0 && !appearsVisionModel(vision.model)) {
-        lines.push(`提示：所选模型 ${vision.model} 可能不支持图像输入，请为该任务选择视觉模型。`);
+        lines.push(nt('automation.error.visionModelHint', { model: vision.model }));
       }
       return {
         content: [{ type: 'text', text: lines.join('\n') }],

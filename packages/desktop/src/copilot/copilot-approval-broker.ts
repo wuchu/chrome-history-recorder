@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { READ_ONLY_AGENT_TOOL_NAMES } from '../agent/policy';
 import type { PiToolApprovalDecision, PiToolApprovalRequest } from '../agent/pi/host';
 import type { ChatApprovalState, ChatApprovalDecision, ChatPermissionMode } from '../ipc/contract';
+import { nt } from '../native-i18n';
 
 /** Planning/progress tools never need approval; they do not act on the page. */
 const ALWAYS_SILENT_AGENT_TOOL_NAMES = new Set(['report_step']);
@@ -66,10 +67,10 @@ export class CopilotApprovalBroker {
     if (mode === 'auto') {
       return READ_ONLY_AGENT_TOOL_NAMES.has(request.toolName)
         ? { allow: true }
-        : { allow: false, reason: `工具 ${request.toolName} 在当前权限模式下不可执行` };
+        : { allow: false, reason: nt('copilot.approvalBlocked', { tool: request.toolName }) };
     }
     if (ALWAYS_SILENT_AGENT_TOOL_NAMES.has(request.toolName)) return { allow: true };
-    if (request.signal.aborted) return { allow: false, reason: '审批已取消' };
+    if (request.signal.aborted) return { allow: false, reason: nt('copilot.approvalCancelled') };
     return this.enqueue(request);
   }
 
@@ -77,7 +78,9 @@ export class CopilotApprovalBroker {
     const pending = this.pending;
     if (!pending || pending.state.id !== id) return false;
     pending.settle(
-      decision === 'allow' ? { allow: true } : { allow: false, reason: '用户拒绝执行该工具' }
+      decision === 'allow'
+        ? { allow: true }
+        : { allow: false, reason: nt('copilot.approvalDenied') }
     );
     return true;
   }
@@ -93,14 +96,14 @@ export class CopilotApprovalBroker {
 
   private enqueue(request: PiToolApprovalRequest): Promise<PiToolApprovalDecision> {
     if (this.pending) {
-      return Promise.resolve({ allow: false, reason: '另一个工具调用正在等待审批' });
+      return Promise.resolve({ allow: false, reason: nt('copilot.approvalBusy') });
     }
     const threadId = this.options.resolveThreadForRun(request.runId);
     if (!threadId) return Promise.resolve({ allow: true });
 
     const state: ChatApprovalState = {
       id: randomUUID(),
-      title: '工具调用需要确认',
+      title: nt('copilot.approvalTitle'),
       source: 'Copilot',
       toolName: request.toolName,
       arguments: formatArguments(request.args),
@@ -108,7 +111,7 @@ export class CopilotApprovalBroker {
 
     return new Promise<PiToolApprovalDecision>((resolve) => {
       const onAbort = (): void => {
-        settle({ allow: false, reason: '审批已取消（运行已停止或连接已关闭）' });
+        settle({ allow: false, reason: nt('copilot.approvalAborted') });
       };
 
       const settle = (decision: PiToolApprovalDecision): void => {

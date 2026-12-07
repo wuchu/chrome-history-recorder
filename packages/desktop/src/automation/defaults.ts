@@ -1,10 +1,19 @@
 import type { AgentProviderSettings } from '../agent/providers/config';
 import type { AutomationTaskStore } from './task-store';
 import { type AutomationSeedKey, type AutomationTrigger } from './types';
+import { nt } from '../native-i18n';
+import type { MessageKey } from 'i18n';
 
 export const AUTOMATION_SEED_VERSION = 2;
 
 export interface DefaultMediaTaskDefinition {
+  key: AutomationSeedKey;
+  nameKey: MessageKey;
+  actions: Array<'classify' | 'rename'>;
+  promptKey: MessageKey;
+}
+
+export interface ResolvedDefaultMediaTask {
   key: AutomationSeedKey;
   name: string;
   actions: Array<'classify' | 'rename'>;
@@ -14,21 +23,27 @@ export interface DefaultMediaTaskDefinition {
 export const DEFAULT_MEDIA_AUTOMATION_TASKS: readonly DefaultMediaTaskDefinition[] = [
   {
     key: 'classify',
-    name: '自动打标签',
+    nameKey: 'automation.default.classify.name',
     actions: ['classify'],
-    prompt:
-      '对本次触发上下文中的每个文件 hash 调用 process_media，actions 仅包含 classify。' +
-      '不要处理未在上下文中列出的文件。完成后汇总处理、跳过和失败数量。',
+    promptKey: 'automation.default.classify.prompt',
   },
   {
     key: 'rename',
-    name: '自动重命名',
+    nameKey: 'automation.default.rename.name',
     actions: ['rename'],
-    prompt:
-      '对本次触发上下文中的每个文件 hash 调用 process_media，actions 仅包含 rename。' +
-      '不要处理未在上下文中列出的文件。完成后汇总处理、跳过和失败数量。',
+    promptKey: 'automation.default.rename.prompt',
   },
 ];
+
+/** Resolve the seed definitions in the current native locale (fresh installs only). */
+export function resolvedDefaultMediaTasks(): ResolvedDefaultMediaTask[] {
+  return DEFAULT_MEDIA_AUTOMATION_TASKS.map((definition) => ({
+    key: definition.key,
+    name: nt(definition.nameKey),
+    actions: definition.actions,
+    prompt: nt(definition.promptKey),
+  }));
+}
 
 const EVENT_TRIGGER: AutomationTrigger = { kind: 'event', event: 'file:captured' };
 
@@ -68,8 +83,9 @@ export function ensureDefaultMediaAutomations(deps: DefaultAutomationDeps): bool
   const selection = pickProviderAndModel(settings, deps.getSelection?.() ?? null);
   if (!selection) return false;
 
+  const resolved = resolvedDefaultMediaTasks();
   try {
-    for (const definition of DEFAULT_MEDIA_AUTOMATION_TASKS) {
+    for (const definition of resolved) {
       if (deps.store.getBySeedKey(definition.key)) continue;
       deps.store.create({
         name: definition.name,

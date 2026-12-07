@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { AgentRunStore } from '../agent/run-store';
 import type { AgentProviderSettings } from '../agent/providers/config';
+import { nt } from '../native-i18n';
 import {
   AUTOMATION_DAILY_TIME_PATTERN,
   AUTOMATION_EVENT_NAME,
@@ -178,11 +179,11 @@ export class AutomationTaskStore {
 
   private assertProvider(providerId: string, modelId: string): void {
     const settings = this.getSettings();
-    if (!settings) throw new AutomationTaskValidationError('AI 提供商配置不可用');
+    if (!settings) throw new AutomationTaskValidationError(nt('automation.error.noProviderConfig'));
     const provider = settings.providers.find((entry) => entry.id === providerId);
-    if (!provider) throw new AutomationTaskValidationError('所选 AI 提供商不存在');
+    if (!provider) throw new AutomationTaskValidationError(nt('automation.error.providerMissing'));
     if (!provider.models.some((model) => model.id === modelId)) {
-      throw new AutomationTaskValidationError('所选模型不属于该提供商');
+      throw new AutomationTaskValidationError(nt('automation.error.modelMismatch'));
     }
   }
 

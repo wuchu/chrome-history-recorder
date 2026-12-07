@@ -32,6 +32,12 @@ export default defineConfig(({ command }) => ({
   root: rootDir,
   base: command === 'build' ? './' : '/',
   plugins: [react(), devCspPlugin()],
+  // `i18n` is a linked workspace package built to CommonJS; prebundle it so the
+  // dev server exposes its named exports as ESM (the production build handles
+  // the interop itself).
+  optimizeDeps: {
+    include: ['i18n'],
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

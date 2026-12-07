@@ -1,8 +1,9 @@
 import type { SectionId } from '../window/layout';
+import type { MessageKey } from 'i18n';
 
 interface SectionDefinition {
   id: SectionId;
-  title: string;
+  titleKey: MessageKey;
   /** Navigation order in the rail. */
   order: number;
   /** Trusted preload used to create the section view (Home has none). */
@@ -21,7 +22,7 @@ interface SectionDefinition {
 export const SECTION_DEFINITIONS: Record<SectionId, SectionDefinition> = {
   home: {
     id: 'home',
-    title: '首页',
+    titleKey: 'nav.home',
     order: 0,
     preload: null,
     contextIsolation: true,
@@ -30,7 +31,7 @@ export const SECTION_DEFINITIONS: Record<SectionId, SectionDefinition> = {
   },
   library: {
     id: 'library',
-    title: '媒体库',
+    titleKey: 'nav.library',
     order: 1,
     preload: 'main',
     contextIsolation: true,
@@ -39,7 +40,7 @@ export const SECTION_DEFINITIONS: Record<SectionId, SectionDefinition> = {
   },
   tags: {
     id: 'tags',
-    title: '标签',
+    titleKey: 'nav.tags',
     order: 2,
     preload: 'main',
     contextIsolation: true,
@@ -48,7 +49,7 @@ export const SECTION_DEFINITIONS: Record<SectionId, SectionDefinition> = {
   },
   automations: {
     id: 'automations',
-    title: '自动任务',
+    titleKey: 'nav.automations',
     order: 3,
     preload: 'main',
     contextIsolation: true,
@@ -57,7 +58,7 @@ export const SECTION_DEFINITIONS: Record<SectionId, SectionDefinition> = {
   },
   settings: {
     id: 'settings',
-    title: '设置',
+    titleKey: 'nav.settings',
     order: 4,
     preload: 'main',
     contextIsolation: true,

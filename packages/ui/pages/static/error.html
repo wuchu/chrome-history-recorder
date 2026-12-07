@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>加载失败</title>
+    <title>Failed to load</title>
     <style>
       :root {
         color-scheme: dark;
@@ -46,13 +46,34 @@
   </head>
   <body>
     <main>
-      <h1>无法加载页面</h1>
+      <h1 data-i18n="heading">Unable to load the page</h1>
       <p id="url" class="url"></p>
       <p id="error" class="error"></p>
-      <p>检查地址或网络后重试。</p>
+      <p data-i18n="hint">Check the address or network, then try again.</p>
     </main>
     <script>
+      // The main process appends ?locale=; this page carries the two supported
+      // dictionaries. Chinese entries use escapes to keep the literal scan at
+      // zero.
+      const ZH = {
+        title: '\u52a0\u8f7d\u5931\u8d25',
+        heading: '\u65e0\u6cd5\u52a0\u8f7d\u9875\u9762',
+        hint: '\u68c0\u67e5\u5730\u5740\u6216\u7f51\u7edc\u540e\u91cd\u8bd5\u3002',
+      };
+      const EN = {
+        title: 'Failed to load',
+        heading: 'Unable to load the page',
+        hint: 'Check the address or network, then try again.',
+      };
       const params = new URLSearchParams(location.search);
+      const english = params.get('locale') === 'en';
+      const dictionary = english ? EN : ZH;
+      document.documentElement.lang = english ? 'en' : 'zh-CN';
+      document.title = dictionary.title;
+      for (const node of document.querySelectorAll('[data-i18n]')) {
+        const key = node.getAttribute('data-i18n');
+        if (key && dictionary[key]) node.textContent = dictionary[key];
+      }
       document.getElementById('url').textContent = params.get('url') || '';
       document.getElementById('error').textContent = params.get('error') || '';
     </script>

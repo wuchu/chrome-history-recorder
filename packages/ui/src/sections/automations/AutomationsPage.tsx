@@ -18,6 +18,8 @@ import {
 } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { ConsolePage } from '../../console/ConsolePage';
+import { useI18n } from '../../i18n';
+import type { MessageKey, MessageParams } from 'i18n';
 import type { AutomationTaskView, AutomationTrigger, CopilotModelOption } from '../../bridge/types';
 import './styles.css';
 
@@ -25,32 +27,34 @@ const api = window.desktop;
 
 type TriggerKind = 'interval' | 'daily' | 'event';
 
-const TRIGGER_OPTIONS: Array<{ value: TriggerKind; label: string }> = [
-  { value: 'interval', label: '定时重复' },
-  { value: 'daily', label: '每天定时' },
-  { value: 'event', label: '抓取入库时' },
+type Translate = (key: MessageKey, params?: MessageParams) => string;
+
+const TRIGGER_OPTIONS: Array<{ value: TriggerKind; labelKey: MessageKey }> = [
+  { value: 'interval', labelKey: 'automations.trigger.interval' },
+  { value: 'daily', labelKey: 'automations.trigger.daily' },
+  { value: 'event', labelKey: 'automations.trigger.event' },
 ];
 
-const STATUS_LABELS: Record<string, string> = {
-  queued: '排队中',
-  running: '运行中',
-  paused: '已暂停',
-  waiting_for_user: '等待确认',
-  completed: '已完成',
-  failed: '失败',
-  stopped: '已停止',
-  interrupted: '已中断',
-  answered: '已回答',
-  skipped: '已跳过',
+const STATUS_KEYS: Record<string, MessageKey> = {
+  queued: 'automations.status.queued',
+  running: 'automations.status.running',
+  paused: 'automations.status.paused',
+  waiting_for_user: 'automations.status.waitingForUser',
+  completed: 'automations.status.completed',
+  failed: 'automations.status.failed',
+  stopped: 'automations.status.stopped',
+  interrupted: 'automations.status.interrupted',
+  answered: 'automations.status.answered',
+  skipped: 'automations.status.skipped',
 };
 
-const REASON_LABELS: Record<string, string> = {
-  'not-found': '任务不存在',
-  disabled: '任务已停用',
-  'already-running': '任务正在运行',
-  busy: 'AI 正忙，请稍后重试',
-  'provider-unavailable': 'AI 提供商不可用',
-  skipped: '已跳过',
+const REASON_KEYS: Record<string, MessageKey> = {
+  'not-found': 'automations.reason.notFound',
+  disabled: 'automations.reason.disabled',
+  'already-running': 'automations.reason.alreadyRunning',
+  busy: 'automations.reason.busy',
+  'provider-unavailable': 'automations.reason.providerUnavailable',
+  skipped: 'automations.reason.skipped',
 };
 
 interface FormState {
@@ -75,28 +79,30 @@ const EMPTY_FORM: FormState = {
   enabled: true,
 };
 
-function triggerSummary(triggers: AutomationTrigger[]): string {
-  if (triggers.length === 0) return '未配置触发';
+function triggerSummary(triggers: AutomationTrigger[], t: Translate): string {
+  if (triggers.length === 0) return t('automations.triggerNone');
   return triggers
     .map((trigger) => {
-      if (trigger.kind === 'interval') return `每 ${trigger.minutes} 分钟`;
-      if (trigger.kind === 'daily') return `每天 ${trigger.time}`;
-      return '媒体抓取入库时';
+      if (trigger.kind === 'interval')
+        return t('automations.everyMinutes', { minutes: trigger.minutes });
+      if (trigger.kind === 'daily') return t('automations.everyDay', { time: trigger.time });
+      return t('automations.onMediaCaptured');
     })
     .join(' · ');
 }
 
-function nextRunLabel(task: AutomationTaskView): string {
-  if (!task.enabled) return '已停用';
-  if (!task.nextRunAt) return '仅手动';
+function nextRunLabel(task: AutomationTaskView, t: Translate): string {
+  if (!task.enabled) return t('automations.disabled');
+  if (!task.nextRunAt) return t('automations.manualOnly');
   const date = new Date(task.nextRunAt);
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getMonth() + 1}/${date.getDate()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function lastRunLabel(task: AutomationTaskView): string {
-  if (!task.lastRun) return '尚未运行';
-  const label = STATUS_LABELS[task.lastRun.status] ?? task.lastRun.status;
+function lastRunLabel(task: AutomationTaskView, t: Translate): string {
+  if (!task.lastRun) return t('automations.notRunYet');
+  const statusKey = STATUS_KEYS[task.lastRun.status];
+  const label = statusKey ? t(statusKey) : task.lastRun.status;
   if (!task.lastRun.at) return label;
   const date = new Date(task.lastRun.at);
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -107,13 +113,14 @@ function lastRunLabel(task: AutomationTaskView): string {
 
 export function AutomationsPage() {
   return (
-    <ConsolePage className="automations-page">
+    <ConsolePage className="automations-page" titleKey="page.title.automations">
       <AutomationsSurface />
     </ConsolePage>
   );
 }
 
 function AutomationsSurface() {
+  const { t } = useI18n();
   const [messageApi, contextHolder] = message.useMessage();
   const [tasks, setTasks] = useState<AutomationTaskView[]>([]);
   const [models, setModels] = useState<CopilotModelOption[]>([]);
@@ -127,13 +134,13 @@ function AutomationsSurface() {
     try {
       const result = await api.automationsList();
       if (result.ok) setTasks(result.tasks ?? []);
-      else messageApi.error(result.error ?? '加载自动任务失败');
+      else messageApi.error(result.error ?? t('automations.loadFailed'));
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : '加载自动任务失败');
+      messageApi.error(error instanceof Error ? error.message : t('automations.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [messageApi]);
+  }, [messageApi, t]);
 
   useEffect(() => {
     void refresh();
@@ -200,15 +207,15 @@ function AutomationsSurface() {
 
   const handleSave = async () => {
     if (!form.name.trim() || !form.prompt.trim()) {
-      messageApi.error('请填写任务名称和提示词');
+      messageApi.error(t('automations.namePromptRequired'));
       return;
     }
     if (!form.providerId || !form.modelId) {
-      messageApi.error('请选择提供商和模型');
+      messageApi.error(t('automations.providerModelRequired'));
       return;
     }
     if (form.triggerKind === 'daily' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(form.dailyTime)) {
-      messageApi.error('每天定时需使用 HH:mm 格式');
+      messageApi.error(t('automations.dailyFormat'));
       return;
     }
     setSaving(true);
@@ -225,14 +232,14 @@ function AutomationsSurface() {
         ? await api.automationsUpdate(editing.id, payload)
         : await api.automationsCreate(payload);
       if (!result.ok) {
-        messageApi.error(result.error ?? '保存任务失败');
+        messageApi.error(result.error ?? t('automations.saveFailed'));
         return;
       }
       if (result.tasks) setTasks(result.tasks);
       setModalOpen(false);
-      messageApi.success(editing ? '自动任务已更新' : '自动任务已创建');
+      messageApi.success(editing ? t('automations.updated') : t('automations.created'));
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : '保存任务失败');
+      messageApi.error(error instanceof Error ? error.message : t('automations.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -241,7 +248,7 @@ function AutomationsSurface() {
   const handleToggle = async (task: AutomationTaskView, enabled: boolean) => {
     const result = await api.automationsUpdate(task.id, { enabled });
     if (!result.ok) {
-      messageApi.error(result.error ?? '更新任务失败');
+      messageApi.error(result.error ?? t('automations.updateFailed'));
       return;
     }
     if (result.tasks) setTasks(result.tasks);
@@ -249,15 +256,20 @@ function AutomationsSurface() {
 
   const handleRun = async (task: AutomationTaskView) => {
     const result = await api.automationsRun(task.id);
-    if (result.ok) messageApi.success('已开始运行');
-    else messageApi.warning(REASON_LABELS[result.reason ?? ''] ?? result.error ?? '无法运行');
+    if (result.ok) messageApi.success(t('automations.runStarted'));
+    else {
+      const reasonKey = REASON_KEYS[result.reason ?? ''];
+      messageApi.warning(
+        reasonKey ? t(reasonKey) : (result.error ?? t('automations.runUnavailable'))
+      );
+    }
     void refresh();
   };
 
   const handleOpenConversation = async (task: AutomationTaskView) => {
     const switched = await api.copilotSwitchThread(task.threadId);
     if (!switched.ok) {
-      messageApi.error(switched.error ?? '无法打开会话');
+      messageApi.error(switched.error ?? t('automations.openConversationFailed'));
       return;
     }
     await api.appSetPanelState('chat', true);
@@ -267,12 +279,14 @@ function AutomationsSurface() {
     const result = await api.automationsDelete(task.id);
     if (!result.ok) {
       messageApi.error(
-        result.error === 'protected' ? '默认任务不可删除' : (result.error ?? '删除任务失败')
+        result.error === 'protected'
+          ? t('automations.protectedDelete')
+          : (result.error ?? t('automations.deleteFailed'))
       );
       return;
     }
     if (result.tasks) setTasks(result.tasks);
-    messageApi.success('自动任务已删除');
+    messageApi.success(t('automations.deleted'));
   };
 
   return (
@@ -280,21 +294,21 @@ function AutomationsSurface() {
       {contextHolder}
       <Card
         className="options-card automations-card"
-        title="自动任务"
+        title={t('nav.automations')}
         extra={
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-            新建任务
+            {t('automations.newTask')}
           </Button>
         }
       >
         <Spin spinning={loading}>
           <Typography.Paragraph type="secondary" className="automations-hint">
-            用自然语言描述任务，按时间或媒体抓取事件自动运行。
+            {t('automations.hint')}
           </Typography.Paragraph>
           {tasks.length === 0 && !loading ? (
-            <Empty description="还没有自动任务">
+            <Empty description={t('automations.empty')}>
               <Button type="primary" onClick={openCreate}>
-                创建第一个任务
+                {t('automations.createFirst')}
               </Button>
             </Empty>
           ) : (
@@ -309,8 +323,8 @@ function AutomationsSurface() {
                     <div className="automation-rowHeader">
                       <Space size={6}>
                         <span className="automation-name">{task.name}</span>
-                        {task.seedKey && <Tag color="blue">默认</Tag>}
-                        {!task.enabled && <Tag>已停用</Tag>}
+                        {task.seedKey && <Tag color="blue">{t('automations.defaultTag')}</Tag>}
+                        {!task.enabled && <Tag>{t('automations.disabled')}</Tag>}
                         <Switch
                           size="small"
                           checked={task.enabled}
@@ -323,44 +337,44 @@ function AutomationsSurface() {
                     </Typography.Paragraph>
                     <dl className="automation-meta">
                       <div>
-                        <dt>模型</dt>
+                        <dt>{t('automations.model')}</dt>
                         <dd title={modelLabel}>{modelLabel}</dd>
                       </div>
                       <div>
-                        <dt>触发</dt>
-                        <dd title={triggerSummary(task.triggers)}>
-                          {triggerSummary(task.triggers)}
+                        <dt>{t('automations.trigger')}</dt>
+                        <dd title={triggerSummary(task.triggers, t)}>
+                          {triggerSummary(task.triggers, t)}
                         </dd>
                       </div>
                       <div>
-                        <dt>下次运行</dt>
-                        <dd>{nextRunLabel(task)}</dd>
+                        <dt>{t('automations.nextRun')}</dt>
+                        <dd>{nextRunLabel(task, t)}</dd>
                       </div>
                       <div>
-                        <dt>最近运行</dt>
-                        <dd>{lastRunLabel(task)}</dd>
+                        <dt>{t('automations.lastRun')}</dt>
+                        <dd>{lastRunLabel(task, t)}</dd>
                       </div>
                     </dl>
                     <Space wrap size={8} className="automation-actions">
                       <Button size="small" type="primary" onClick={() => void handleRun(task)}>
-                        立即运行
+                        {t('automations.runNow')}
                       </Button>
                       <Button size="small" onClick={() => void handleOpenConversation(task)}>
-                        打开会话
+                        {t('automations.openConversation')}
                       </Button>
                       <Button size="small" onClick={() => openEdit(task)}>
-                        编辑
+                        {t('automations.edit')}
                       </Button>
                       {!task.seedKey && (
                         <Popconfirm
-                          title="删除自动任务？"
-                          description="任务定义会被删除，会话历史会保留。"
-                          okText="删除"
-                          cancelText="取消"
+                          title={t('automations.deleteTitle')}
+                          description={t('automations.deleteDescription')}
+                          okText={t('common.delete')}
+                          cancelText={t('common.cancel')}
                           onConfirm={() => void handleDelete(task)}
                         >
                           <Button size="small" danger>
-                            删除
+                            {t('common.delete')}
                           </Button>
                         </Popconfirm>
                       )}
@@ -375,9 +389,9 @@ function AutomationsSurface() {
 
       <Modal
         open={modalOpen}
-        title={editing ? '编辑自动任务' : '新建自动任务'}
-        okText="保存"
-        cancelText="取消"
+        title={editing ? t('automations.editTitle') : t('automations.createTitle')}
+        okText={t('common.save')}
+        cancelText={t('common.cancel')}
         confirmLoading={saving}
         onOk={() => void handleSave()}
         onCancel={() => setModalOpen(false)}
@@ -385,26 +399,26 @@ function AutomationsSurface() {
       >
         <Space direction="vertical" size="middle" className="automation-form">
           <label className="automation-field">
-            <span>名称</span>
+            <span>{t('automations.name')}</span>
             <Input
               value={form.name}
               maxLength={80}
-              placeholder="例如：每日媒体摘要"
+              placeholder={t('automations.namePlaceholder')}
               onChange={(event) => setForm({ ...form, name: event.target.value })}
             />
           </label>
           <label className="automation-field">
-            <span>提示词</span>
+            <span>{t('automations.prompt')}</span>
             <Input.TextArea
               value={form.prompt}
               rows={5}
               maxLength={8000}
-              placeholder="用自然语言描述任务目标，可要求使用工作区技能。"
+              placeholder={t('automations.promptPlaceholder')}
               onChange={(event) => setForm({ ...form, prompt: event.target.value })}
             />
           </label>
           <label className="automation-field">
-            <span>模型</span>
+            <span>{t('automations.model')}</span>
             <Select
               value={
                 form.providerId && form.modelId
@@ -412,7 +426,7 @@ function AutomationsSurface() {
                   : undefined
               }
               options={modelOptions}
-              placeholder="选择提供商与模型"
+              placeholder={t('automations.modelPlaceholder')}
               onChange={(value: string) => {
                 const [providerId, modelId] = value.split('\u0000');
                 setForm({ ...form, providerId, modelId });
@@ -423,21 +437,24 @@ function AutomationsSurface() {
             <Alert
               type="warning"
               showIcon
-              message="该模型可能不支持图像输入"
-              description="自动打标签和重命名会失败，请为任务选择支持视觉的模型。"
+              message={t('automations.visionWarningTitle')}
+              description={t('automations.visionWarningDescription')}
             />
           )}
           <label className="automation-field">
-            <span>触发方式</span>
+            <span>{t('automations.triggerKind')}</span>
             <Select
               value={form.triggerKind}
-              options={TRIGGER_OPTIONS}
+              options={TRIGGER_OPTIONS.map((option) => ({
+                value: option.value,
+                label: t(option.labelKey),
+              }))}
               onChange={(value: TriggerKind) => setForm({ ...form, triggerKind: value })}
             />
           </label>
           {form.triggerKind === 'interval' && (
             <label className="automation-field">
-              <span>重复间隔（分钟）</span>
+              <span>{t('automations.intervalMinutes')}</span>
               <InputNumber
                 min={1}
                 max={1440}
@@ -450,7 +467,7 @@ function AutomationsSurface() {
           )}
           {form.triggerKind === 'daily' && (
             <label className="automation-field">
-              <span>每天时间（HH:mm）</span>
+              <span>{t('automations.dailyTime')}</span>
               <Input
                 value={form.dailyTime}
                 placeholder="09:00"
@@ -459,7 +476,7 @@ function AutomationsSurface() {
             </label>
           )}
           <label className="automation-field automation-switch">
-            <span>启用任务</span>
+            <span>{t('automations.enableTask')}</span>
             <Switch
               checked={form.enabled}
               onChange={(checked) => setForm({ ...form, enabled: checked })}

@@ -10,21 +10,6 @@ export interface PromptTemplates {
   rename?: string;
 }
 
-export const DEFAULT_PROMPT_TEMPLATES: Required<PromptTemplates> = {
-  classify: `识别这张图片，生成 3 到 8 个描述图片内容的标签。
-{{vocabulary}}
-
-输出要求：
-- 每行一个标签，不要编号、不要解释、不要标点。
-- 复用已有标签时直接输出标签名。
-- 词表中没有的新概念，输出 NEW:标签名。
-- 标签使用小写，2-6 个字。`.trim(),
-  rename: `观察这张图片，为它生成一个简洁生动的文件名（不含扩展名）。
-风格要求：根据图片内容和氛围，自动选择最合适的描述风格。
-文件名控制在 15-25 个字以内。
-只输出文件名本身，不要引号、扩展名或任何解释。`.trim(),
-};
-
 export type VideoCaptureMode = 'buffer-only' | 're-download';
 
 export const DEFAULT_VIDEO_CAPTURE_MODE: VideoCaptureMode = 're-download';
@@ -75,6 +60,12 @@ export interface ExtensionConfig {
   mediaStoragePath: string;
 }
 
+/** Configuration plus whether it came from a persisted file (locale detection). */
+export interface ConfigStatus {
+  config: ExtensionConfig;
+  hasPersistedConfig: boolean;
+}
+
 export const DEFAULT_EXTENSION_CONFIG: ExtensionConfig = {
   language: 'zh-CN',
   classifyConcurrency: 1,
@@ -102,10 +93,27 @@ export interface WorkspaceConfigInfo {
   pendingPath?: string;
 }
 
+export type WorkspaceErrorCode =
+  | 'invalid-path'
+  | 'forbidden-path'
+  | 'parent-missing'
+  | 'not-writable'
+  | 'not-a-directory'
+  | 'not-a-workspace'
+  | 'volume-missing'
+  | 'override-active'
+  | 'profile-mismatch'
+  | 'profile-containment'
+  | 'missing-data-home';
+
 export interface WorkspacePathUpdateResult {
   success: boolean;
   restartRequired: boolean;
-  pendingPath: string;
+  pendingPath?: string;
+  /** Chinese diagnostic from the app; logs and unknown codes only. */
+  error?: string;
+  code?: WorkspaceErrorCode;
+  params?: Record<string, string>;
 }
 
 export interface MediaStorageInfo {

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type Database from 'better-sqlite3';
 import { isAgentProfile, type AgentProfile } from '../session/profiles';
+import { nt } from '../native-i18n';
 import {
   type AppendChatMessageInput,
   type ChatMessage,
@@ -209,8 +210,8 @@ CREATE INDEX IF NOT EXISTS idx_automation_tasks_thread
 
 const MIGRATION_V7 = `
 ALTER TABLE automation_tasks ADD COLUMN seed_key TEXT;
-UPDATE automation_tasks SET seed_key = 'classify' WHERE seed_key IS NULL AND name = '自动打标签';
-UPDATE automation_tasks SET seed_key = 'rename' WHERE seed_key IS NULL AND name = '自动重命名';
+UPDATE automation_tasks SET seed_key = 'classify' WHERE seed_key IS NULL AND name = '\u81ea\u52a8\u6253\u6807\u7b7e';
+UPDATE automation_tasks SET seed_key = 'rename' WHERE seed_key IS NULL AND name = '\u81ea\u52a8\u91cd\u547d\u540d';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_automation_tasks_seed_key
     ON automation_tasks(seed_key) WHERE seed_key IS NOT NULL;
 `;
@@ -354,11 +355,12 @@ function mapChatTurn(row: ChatTurnRow): ChatTurn {
   };
 }
 
-const DEFAULT_CHAT_TITLES = new Set(['Copilot', '新对话']);
+/** Titles that auto-rename once the first message exists, in every shipped locale. */
+const DEFAULT_CHAT_TITLES = new Set(['Copilot', '\u65b0\u5bf9\u8bdd', 'New chat']);
 
 function deriveChatTitle(content: string): string {
   const line = content.replace(/\s+/g, ' ').trim();
-  return line.slice(0, 80) || '新对话';
+  return line.slice(0, 80) || nt('chat.newThread');
 }
 
 export type DatabaseConstructor = typeof Database;
@@ -1195,7 +1197,7 @@ export class AgentRunStore {
   createChatThread(options: { id?: string; title?: string } = {}): ChatThread {
     const id = options.id ?? this.idFactory();
     if (this.getChatThread(id)) throw new AgentRunValidationError(`chat thread exists: ${id}`);
-    const title = options.title?.trim().slice(0, 80) || '新对话';
+    const title = options.title?.trim().slice(0, 80) || nt('chat.newThread');
     const now = this.now();
     this.db
       .prepare(

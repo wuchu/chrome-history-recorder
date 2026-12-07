@@ -4,13 +4,14 @@ import { READ_ONLY_WORKSPACE_TOOL_MANIFESTS, WORKSPACE_TOOL_MANIFESTS } from '..
 import { BROWSER_TOOL_MANIFESTS } from './browser-tools';
 import { MEDIA_TOOL_MANIFESTS } from './media-tools';
 import { TAB_TOOL_MANIFESTS } from './tab-tools';
+import type { MessageKey } from 'i18n';
 
 export type ToolCategoryId = 'browser' | 'media-library' | 'workspace' | 'capture' | 'runtime';
 
 interface ToolCatalogGroup {
   id: ToolCategoryId;
-  label: string;
-  description: string;
+  labelKey: MessageKey;
+  descriptionKey: MessageKey;
   tools: PiToolManifest[];
 }
 
@@ -72,32 +73,32 @@ function pick(names: string[]): PiToolManifest[] {
 export const PRESET_TOOL_GROUPS: ToolCatalogGroup[] = [
   {
     id: 'browser',
-    label: '浏览器与 CDP',
-    description: '控制当前网页、执行 CDP 观察与标签页操作。',
+    labelKey: 'tools.category.browser.label',
+    descriptionKey: 'tools.category.browser.description',
     tools: pick(BROWSER_NAMES),
   },
   {
     id: 'media-library',
-    label: '媒体库',
-    description: '检索与整理已入库媒体的元数据。',
+    labelKey: 'tools.category.media.label',
+    descriptionKey: 'tools.category.media.description',
     tools: pick(MEDIA_LIBRARY_NAMES),
   },
   {
     id: 'workspace',
-    label: 'AI 工作区',
-    description: '读取和写入 AI 聊天使用的工作目录。',
+    labelKey: 'tools.category.workspace.label',
+    descriptionKey: 'tools.category.workspace.description',
     tools: pick(WORKSPACE_TOOL_MANIFESTS.map((tool) => tool.name)),
   },
   {
     id: 'capture',
-    label: '媒体捕获',
-    description: '扫描页面候选并保存媒体文件。',
+    labelKey: 'tools.category.capture.label',
+    descriptionKey: 'tools.category.capture.description',
     tools: pick(CAPTURE_NAMES),
   },
   {
     id: 'runtime',
-    label: '运行辅助',
-    description: '记录运行进度，供聊天时间线展示。',
+    labelKey: 'tools.category.runtime.label',
+    descriptionKey: 'tools.category.runtime.description',
     tools: pick(RUNTIME_NAMES),
   },
 ];

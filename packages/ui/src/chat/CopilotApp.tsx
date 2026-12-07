@@ -15,7 +15,8 @@ import Composer from './Composer';
 import HistoryDrawer from './HistoryDrawer';
 import { ToolTimeline } from './ToolTimeline';
 import { TurnActivityBubble } from './TurnActivity';
-import { STARTERS, activityOf } from './view-model';
+import { STARTERS, activityOf, type Translate } from './view-model';
+import { useI18n } from '../i18n';
 
 function PlusIcon() {
   return (
@@ -43,6 +44,7 @@ function ChatHeader({
   onNew: () => void;
   onToggleHistory: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <header className="chat-header" data-testid="chat-header">
       <div className="chat-title">Copilot</div>
@@ -51,7 +53,7 @@ function ChatHeader({
           type="button"
           className="chat-icon-button"
           data-testid="chat-new"
-          aria-label="新对话"
+          aria-label={t('chat.newThread')}
           onClick={onNew}
         >
           <PlusIcon />
@@ -60,7 +62,7 @@ function ChatHeader({
           type="button"
           className={drawerOpen ? 'chat-icon-button active' : 'chat-icon-button'}
           data-testid="chat-history"
-          aria-label="对话历史"
+          aria-label={t('chat.history')}
           onClick={onToggleHistory}
         >
           <HistoryIcon />
@@ -71,14 +73,15 @@ function ChatHeader({
 }
 
 function StarterPrompts({ onPick }: { onPick: (text: string) => void }) {
+  const { t } = useI18n();
   return (
     <div className="chat-empty">
-      <div className="chat-empty-title">你好，我是 Copilot</div>
-      <div className="chat-empty-hint">用自然语言告诉我你想做什么，我会在这里回复。</div>
+      <div className="chat-empty-title">{t('chat.emptyTitle')}</div>
+      <div className="chat-empty-hint">{t('chat.emptyHint')}</div>
       <div className="chat-starters">
         {STARTERS.map((starter) => (
-          <button type="button" key={starter.key} onClick={() => onPick(starter.label)}>
-            {starter.label}
+          <button type="button" key={starter.key} onClick={() => onPick(t(starter.labelKey))}>
+            {t(starter.labelKey)}
           </button>
         ))}
       </div>
@@ -103,11 +106,12 @@ function AssistantMessage({
   turn: ChatTurnView | null;
   reasoning: string;
 }) {
+  const { t } = useI18n();
   return (
     <div className="chat-message assistant" data-testid="chat-message" data-role="assistant">
       {reasoning ? (
         <details className="chat-reasoning">
-          <summary>思考过程</summary>
+          <summary>{t('chat.reasoning')}</summary>
           <div>{reasoning}</div>
         </details>
       ) : null}
@@ -117,15 +121,16 @@ function AssistantMessage({
   );
 }
 
-function errorText(code: string | undefined, fallback: string): string {
+function errorText(code: string | undefined, fallback: string, t: Translate): string {
   if (!code) return fallback;
-  if (code === 'chat-unavailable') return 'Copilot 暂不可用，请检查模型配置。';
-  if (code === 'message-required') return '请输入消息。';
-  if (code === 'chat-timeout') return '回复超时，请重试。';
+  if (code === 'chat-unavailable') return t('chat.error.unavailable');
+  if (code === 'message-required') return t('chat.error.messageRequired');
+  if (code === 'chat-timeout') return t('chat.error.timeout');
   return code;
 }
 
 function CopilotSurface() {
+  const { t } = useI18n();
   const [state, setState] = React.useState<CopilotState | null>(null);
   const [loadError, setLoadError] = React.useState('');
   const [localError, setLocalError] = React.useState('');
@@ -267,7 +272,7 @@ function CopilotSurface() {
     setLocalError('');
     try {
       const result = await api.copilotSend(content);
-      if (!result?.ok) setLocalError(errorText(result?.error, '发送失败'));
+      if (!result?.ok) setLocalError(errorText(result?.error, t('chat.error.send'), t));
     } catch (error) {
       setLocalError(String(error));
     } finally {
@@ -280,7 +285,7 @@ function CopilotSurface() {
     try {
       const result = await api.copilotControl('stop');
       if (!result?.ok && result?.error !== 'chat-not-active') {
-        setLocalError(errorText(result?.error, '停止失败'));
+        setLocalError(errorText(result?.error, t('chat.error.stop'), t));
       }
     } catch (error) {
       setLocalError(String(error));
@@ -292,7 +297,7 @@ function CopilotSurface() {
     setDrawerOpen(false);
     try {
       const result = await api.copilotCreateThread();
-      if (!result?.ok) setLocalError(errorText(result?.error, '新建对话失败'));
+      if (!result?.ok) setLocalError(errorText(result?.error, t('chat.error.createThread'), t));
     } catch (error) {
       setLocalError(String(error));
     }
@@ -311,7 +316,7 @@ function CopilotSurface() {
     setReasoningText('');
     try {
       const result = await api.copilotSwitchThread(id);
-      if (!result?.ok) setLocalError(errorText(result?.error, '切换对话失败'));
+      if (!result?.ok) setLocalError(errorText(result?.error, t('chat.error.switchThread'), t));
     } catch (error) {
       setLocalError(String(error));
     }
@@ -320,7 +325,7 @@ function CopilotSurface() {
   async function pinThread(thread: ChatThread, pinned: boolean) {
     try {
       const result = await api.copilotPinThread(thread.id, pinned);
-      if (!result?.ok) setLocalError(errorText(result?.error, '置顶失败'));
+      if (!result?.ok) setLocalError(errorText(result?.error, t('chat.error.pin'), t));
     } catch (error) {
       setLocalError(String(error));
     }
@@ -330,7 +335,7 @@ function CopilotSurface() {
     setLocalError('');
     try {
       const result = await api.copilotSetModel(providerId, modelId);
-      if (!result?.ok) setLocalError(errorText(result?.error, '切换模型失败'));
+      if (!result?.ok) setLocalError(errorText(result?.error, t('chat.error.model'), t));
     } catch (error) {
       setLocalError(String(error));
     }
@@ -340,7 +345,7 @@ function CopilotSurface() {
     setLocalError('');
     try {
       const result = await api.copilotSetPermissionMode(mode);
-      if (!result?.ok) setLocalError(errorText(result?.error, '切换模式失败'));
+      if (!result?.ok) setLocalError(errorText(result?.error, t('chat.error.mode'), t));
     } catch (error) {
       setLocalError(String(error));
     }
@@ -350,7 +355,7 @@ function CopilotSurface() {
     setLocalError('');
     try {
       const result = await api.copilotResolveApproval(id, decision);
-      if (!result?.ok) setLocalError(errorText(result?.error, '审批失败'));
+      if (!result?.ok) setLocalError(errorText(result?.error, t('chat.error.approval'), t));
     } catch (error) {
       setLocalError(String(error));
     }
@@ -388,7 +393,7 @@ function CopilotSurface() {
       >
         <div className="chat-list">
           {state === null && !loadError ? (
-            <div className="chat-initializing">正在连接 Copilot…</div>
+            <div className="chat-initializing">{t('chat.initializing')}</div>
           ) : messages.length === 0 && !sending && !activity ? (
             <StarterPrompts onPick={(text) => void send(text)} />
           ) : (

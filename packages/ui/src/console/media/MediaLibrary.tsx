@@ -67,6 +67,8 @@ import {
   type MediaSearchSuggestionKind,
 } from '../media-search-suggestions';
 import styles from './MediaLibrary.module.css';
+import { useI18n } from '../../i18n';
+import type { MessageKey } from 'i18n';
 
 const { Text } = Typography;
 
@@ -78,27 +80,27 @@ type SortValue =
   | 'confidence:desc'
   | 'ai_filename:asc';
 
-const SORT_OPTIONS: { value: SortValue; label: string }[] = [
-  { value: 'captured_at:desc', label: '最新优先' },
-  { value: 'captured_at:asc', label: '最早优先' },
-  { value: 'size:desc', label: '最大优先' },
-  { value: 'size:asc', label: '最小优先' },
-  { value: 'confidence:desc', label: '置信度最高' },
-  { value: 'ai_filename:asc', label: '文件名 A–Z' },
+const SORT_OPTIONS: { value: SortValue; labelKey: MessageKey }[] = [
+  { value: 'captured_at:desc', labelKey: 'library.sort.newest' },
+  { value: 'captured_at:asc', labelKey: 'library.sort.oldest' },
+  { value: 'size:desc', labelKey: 'library.sort.largest' },
+  { value: 'size:asc', labelKey: 'library.sort.smallest' },
+  { value: 'confidence:desc', labelKey: 'library.sort.confidence' },
+  { value: 'ai_filename:asc', labelKey: 'library.sort.filename' },
 ];
 
 const VIEW_STORAGE_KEY = 'media-library-query-v1';
 const LEGACY_STORAGE_KEY = 'media-library-filters-v1';
 
-const SUGGESTION_GROUP_LABELS: Record<MediaSearchSuggestionKind, string> = {
-  tag: '标签',
-  site: '站点',
-  type: '类型',
-  status: '状态',
-  date: '时间',
-  starred: '筛选',
-  recent: '最近搜索',
-  quick: '快捷筛选',
+const SUGGESTION_GROUP_LABELS: Record<MediaSearchSuggestionKind, MessageKey> = {
+  tag: 'library.group.tag',
+  site: 'library.group.site',
+  type: 'library.group.type',
+  status: 'library.group.status',
+  date: 'library.group.date',
+  starred: 'library.group.starred',
+  recent: 'library.group.recent',
+  quick: 'library.group.quick',
 };
 
 interface StoredView {
@@ -276,6 +278,7 @@ interface TrashStats {
  * and the live session cockpit stay in the Side Panel.
  */
 export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProps) {
+  const { t } = useI18n();
   const isTrash = view === 'trash';
   const [initialView] = useState(loadInitialView);
   const [queryDraft, setQueryDraft] = useState(initialView.rawQuery);
@@ -288,6 +291,11 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
   const [highlighted, setHighlighted] = useState(0);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const inputRef = useRef<InputRef>(null);
+
+  const sortOptions = useMemo(
+    () => SORT_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) })),
+    [t]
+  );
 
   const [selectedItem, setSelectedItem] = useState<CombinedMediaItem | null>(null);
   const [loadedView, setLoadedView] = useState<LibraryView>(view);
@@ -303,7 +311,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
   const trashRefreshTimerRef = useRef<number | null>(null);
   const refreshHistoricalRef = useRef<() => void>(() => {});
   const refreshTrashStatsRef = useRef<() => void>(() => {});
-  const parsed = useMemo(() => parseMediaQuery(rawQuery), [rawQuery]);
+  const parsed = useMemo(() => parseMediaQuery(rawQuery, { t }), [rawQuery, t]);
   const suggestionContext = useMemo(
     () => ({ tags: tagVocabulary, domains: sourceDomains, recentSearches }),
     [tagVocabulary, sourceDomains, recentSearches]
@@ -313,15 +321,15 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
     [queryDraft, cursor]
   );
   const suggestions = useMemo(
-    () => (composing ? [] : getMediaSearchSuggestions(activeToken.text, suggestionContext)),
-    [composing, activeToken.text, suggestionContext]
+    () => (composing ? [] : getMediaSearchSuggestions(activeToken.text, suggestionContext, t)),
+    [composing, activeToken.text, suggestionContext, t]
   );
   const suggestionKey = suggestions.map((suggestion) => suggestion.id).join('|');
   const suggestionsVisible = focused && !dismissed && suggestions.length > 0;
   const safeHighlighted = Math.min(highlighted, Math.max(suggestions.length - 1, 0));
   const noResultActions = useMemo(
-    () => getNoResultActions(parsed, suggestionContext),
-    [parsed, suggestionContext]
+    () => getNoResultActions(parsed, suggestionContext, t),
+    [parsed, suggestionContext, t]
   );
 
   useEffect(() => {
@@ -560,24 +568,24 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
         void loadTrashStats();
       } catch (error) {
         console.error('[MediaLibrary] Failed to move item to trash:', error);
-        message.error('移入回收站失败');
+        message.error(t('library.trashFailed'));
       }
     },
-    [selectedItem, sendMessage, loadTags, loadTrashStats]
+    [selectedItem, sendMessage, loadTags, loadTrashStats, t]
   );
 
   const requestDelete = useCallback(
     (hash: string) => {
       Modal.confirm({
-        title: '移入回收站',
-        content: '删除后将从媒体库移除并移入回收站，可稍后恢复或永久删除。确定继续吗？',
-        okText: '移入回收站',
+        title: t('library.trashTitle'),
+        content: t('library.trashContent'),
+        okText: t('library.trashOk'),
         okType: 'danger',
-        cancelText: '取消',
+        cancelText: t('common.cancel'),
         onOk: () => handleDelete(hash),
       });
     },
-    [handleDelete]
+    [handleDelete, t]
   );
 
   const handleRestore = useCallback(
@@ -585,19 +593,19 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
       try {
         const result = await sendMessage({ type: 'restoreFile', hash });
         if (!rpcSucceeded(result)) {
-          message.error('恢复失败');
+          message.error(t('library.restoreFailed'));
           return;
         }
         if (selectedItem?.hash === hash) setSelectedItem(null);
         refreshHistorical();
         void loadTrashStats();
-        message.success('已恢复');
+        message.success(t('library.restored'));
       } catch (error) {
         console.error('[MediaLibrary] Failed to restore item:', error);
-        message.error('恢复失败');
+        message.error(t('library.restoreFailed'));
       }
     },
-    [selectedItem, sendMessage, refreshHistorical, loadTrashStats]
+    [selectedItem, sendMessage, refreshHistorical, loadTrashStats, t]
   );
 
   const handlePurge = useCallback(
@@ -606,44 +614,44 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
       try {
         const result = await sendMessage({ type: 'purgeFile', hash });
         if (!rpcSucceeded(result)) {
-          message.error('永久删除失败');
+          message.error(t('library.purgeFailed'));
           return;
         }
         if (selectedItem?.hash === hash) setSelectedItem(null);
         refreshHistorical();
         void loadTrashStats();
-        message.success('已永久删除');
+        message.success(t('library.purged'));
       } catch (error) {
         console.error('[MediaLibrary] Failed to purge item:', error);
-        message.error('永久删除失败');
+        message.error(t('library.purgeFailed'));
       } finally {
         setTrashBusy(false);
       }
     },
-    [selectedItem, sendMessage, refreshHistorical, loadTrashStats]
+    [selectedItem, sendMessage, refreshHistorical, loadTrashStats, t]
   );
 
   const requestPurge = useCallback(
     (hash: string) => {
       Modal.confirm({
-        title: '永久删除',
-        content: '该媒体将从磁盘永久删除，归档副本也会被删除，且无法恢复。确定继续吗？',
-        okText: '永久删除',
+        title: t('library.purgeTitle'),
+        content: t('library.purgeContent'),
+        okText: t('library.purgeOk'),
         okType: 'danger',
-        cancelText: '取消',
+        cancelText: t('common.cancel'),
         onOk: () => handlePurge(hash),
       });
     },
-    [handlePurge]
+    [handlePurge, t]
   );
 
   const handleRestoreAll = useCallback(() => {
     if (total === 0) return;
     Modal.confirm({
-      title: '恢复全部',
-      content: `将恢复回收站中的全部 ${total} 个媒体。确定继续吗？`,
-      okText: '恢复全部',
-      cancelText: '取消',
+      title: t('library.restoreAllTitle'),
+      content: t('library.restoreAllContent', { count: total }),
+      okText: t('library.restoreAll'),
+      cancelText: t('common.cancel'),
       onOk: async () => {
         setTrashBusy(true);
         try {
@@ -652,30 +660,30 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
             count?: number;
           } | null;
           if (!result?.success) {
-            message.error('恢复全部失败');
+            message.error(t('library.restoreAllFailed'));
             return;
           }
           refreshHistorical();
           void loadTrashStats();
-          message.success(`已恢复 ${result.count ?? 0} 个媒体`);
+          message.success(t('library.restoredCount', { count: result.count ?? 0 }));
         } catch (error) {
           console.error('[MediaLibrary] Failed to restore all:', error);
-          message.error('恢复全部失败');
+          message.error(t('library.restoreAllFailed'));
         } finally {
           setTrashBusy(false);
         }
       },
     });
-  }, [total, sendMessage, refreshHistorical, loadTrashStats]);
+  }, [total, sendMessage, refreshHistorical, loadTrashStats, t]);
 
   const handleEmptyTrash = useCallback(() => {
     if (total === 0) return;
     Modal.confirm({
-      title: '清空回收站',
-      content: `将永久删除回收站中的全部 ${total} 个媒体，归档副本也会被删除，且无法恢复。确定继续吗？`,
-      okText: '清空回收站',
+      title: t('library.emptyTrashTitle'),
+      content: t('library.emptyTrashContent', { count: total }),
+      okText: t('library.emptyTrash'),
       okType: 'danger',
-      cancelText: '取消',
+      cancelText: t('common.cancel'),
       onOk: async () => {
         setTrashBusy(true);
         try {
@@ -684,21 +692,21 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
             count?: number;
           } | null;
           if (!result?.success) {
-            message.error('清空回收站失败');
+            message.error(t('library.emptyTrashFailed'));
             return;
           }
           refreshHistorical();
           void loadTrashStats();
-          message.success(`已永久删除 ${result.count ?? 0} 个媒体`);
+          message.success(t('library.purgedCount', { count: result.count ?? 0 }));
         } catch (error) {
           console.error('[MediaLibrary] Failed to empty trash:', error);
-          message.error('清空回收站失败');
+          message.error(t('library.emptyTrashFailed'));
         } finally {
           setTrashBusy(false);
         }
       },
     });
-  }, [total, sendMessage, refreshHistorical, loadTrashStats]);
+  }, [total, sendMessage, refreshHistorical, loadTrashStats, t]);
 
   const toggleSelect = useCallback((hash: string) => {
     setSelectedHashes((prev) => {
@@ -717,11 +725,11 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
   const handleBulkTrash = useCallback(() => {
     if (selectedItems.length === 0) return;
     Modal.confirm({
-      title: '批量移入回收站',
-      content: `确定将 ${selectedItems.length} 项移入回收站吗？它们可以稍后恢复。`,
-      okText: '移入回收站',
+      title: t('library.bulkTrashTitle'),
+      content: t('library.bulkTrashContent', { count: selectedItems.length }),
+      okText: t('library.trashOk'),
       okType: 'danger',
-      cancelText: '取消',
+      cancelText: t('common.cancel'),
       onOk: async () => {
         let failed = 0;
         await mapLimit(selectedItems, 4, async (item) => {
@@ -736,21 +744,21 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
         void loadTags();
         void loadTrashStats();
         if (failed > 0) {
-          message.warning(`${failed} 项移入回收站失败`);
+          message.warning(t('library.bulkTrashFailed', { count: failed }));
         } else {
-          message.success(`已移入回收站 ${selectedItems.length} 项`);
+          message.success(t('library.bulkTrashed', { count: selectedItems.length }));
         }
       },
     });
-  }, [selectedItems, sendMessage, loadTags, loadTrashStats]);
+  }, [selectedItems, sendMessage, loadTags, loadTrashStats, t]);
 
   const handleBulkRestore = useCallback(() => {
     if (selectedItems.length === 0) return;
     Modal.confirm({
-      title: '恢复选中的媒体',
-      content: `将恢复选中的 ${selectedItems.length} 个媒体。确定继续吗？`,
-      okText: '恢复',
-      cancelText: '取消',
+      title: t('library.bulkRestoreTitle'),
+      content: t('library.bulkRestoreContent', { count: selectedItems.length }),
+      okText: t('trash.restore'),
+      cancelText: t('common.cancel'),
       onOk: async () => {
         setTrashBusy(true);
         let failed = 0;
@@ -767,23 +775,23 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
           setSelectedHashes(new Set());
           refreshHistorical();
           void loadTrashStats();
-          if (failed > 0) message.warning(`${failed} 个媒体恢复失败`);
-          else message.success(`已恢复 ${selectedItems.length} 个媒体`);
+          if (failed > 0) message.warning(t('library.bulkRestoreFailed', { count: failed }));
+          else message.success(t('library.bulkRestored', { count: selectedItems.length }));
         } finally {
           setTrashBusy(false);
         }
       },
     });
-  }, [selectedItems, sendMessage, refreshHistorical, loadTrashStats]);
+  }, [selectedItems, sendMessage, refreshHistorical, loadTrashStats, t]);
 
   const handleBulkPurge = useCallback(() => {
     if (selectedItems.length === 0) return;
     Modal.confirm({
-      title: '永久删除选中的媒体',
-      content: `将永久删除选中的 ${selectedItems.length} 个媒体及其归档副本，且无法恢复。确定继续吗？`,
-      okText: '永久删除',
+      title: t('library.bulkPurgeTitle'),
+      content: t('library.bulkPurgeContent', { count: selectedItems.length }),
+      okText: t('library.purgeOk'),
       okType: 'danger',
-      cancelText: '取消',
+      cancelText: t('common.cancel'),
       onOk: async () => {
         setTrashBusy(true);
         let failed = 0;
@@ -800,14 +808,14 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
           setSelectedHashes(new Set());
           refreshHistorical();
           void loadTrashStats();
-          if (failed > 0) message.warning(`${failed} 个媒体永久删除失败`);
-          else message.success(`已永久删除 ${selectedItems.length} 个媒体`);
+          if (failed > 0) message.warning(t('library.bulkPurgeFailed', { count: failed }));
+          else message.success(t('library.bulkPurged', { count: selectedItems.length }));
         } finally {
           setTrashBusy(false);
         }
       },
     });
-  }, [selectedItems, sendMessage, refreshHistorical, loadTrashStats]);
+  }, [selectedItems, sendMessage, refreshHistorical, loadTrashStats, t]);
 
   const handleBulkExport = useCallback(async () => {
     if (selectedItems.length === 0) return;
@@ -821,15 +829,17 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
         onProgress: setExportProgress,
       });
       const failureText =
-        result.failures.length > 0 ? `，${result.failures.length} 项读取失败` : '';
-      message.success(`已导出 ${result.exported} 项${failureText}`);
+        result.failures.length > 0
+          ? t('library.exportReadFailed', { count: result.failures.length })
+          : '';
+      message.success(t('library.exported', { count: result.exported }) + failureText);
     } catch (error) {
       if (error instanceof ExportCancelledError) {
-        message.info('已取消导出');
+        message.info(t('library.exportCancelled'));
       } else if (error instanceof ExportLimitError) {
         message.warning(error.message);
       } else {
-        const text = error instanceof Error ? error.message : '导出失败';
+        const text = error instanceof Error ? error.message : t('library.exportFailed');
         message.error(text);
       }
     } finally {
@@ -837,7 +847,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
       setExportProgress(null);
       exportAbortRef.current = null;
     }
-  }, [selectedItems]);
+  }, [selectedItems, t]);
 
   const handleCancelExport = useCallback(() => {
     exportAbortRef.current?.abort();
@@ -851,10 +861,10 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
         void loadTags();
       } catch (error) {
         console.error('[MediaLibrary] Failed to update star state:', error);
-        message.error('更新收藏状态失败');
+        message.error(t('library.starFailed'));
       }
     },
-    [historical, loadTags]
+    [historical, loadTags, t]
   );
 
   const handleNavigate = useCallback(
@@ -1017,7 +1027,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
         <div className={styles.header}>
           <Space wrap>
             <Button size="small" onClick={handleRestoreAll} disabled={trashBusy || total === 0}>
-              恢复全部
+              {t('library.restoreAll')}
             </Button>
             <Button
               size="small"
@@ -1025,7 +1035,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
               onClick={handleEmptyTrash}
               disabled={trashBusy || total === 0}
             >
-              清空回收站
+              {t('library.emptyTrash')}
             </Button>
           </Space>
         </div>
@@ -1036,11 +1046,11 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message="VFS 未连接"
-          description="当前列表可能不是最新数据。请先启动本地服务，然后重连。"
+          message={t('library.vfsDisconnected')}
+          description={t('library.vfsDisconnectedDesc')}
           action={
             <Button size="small" onClick={() => void reconnectVFS()}>
-              重连
+              {t('library.reconnect')}
             </Button>
           }
         />
@@ -1058,8 +1068,8 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
               allowClear
               value={queryDraft}
               disabled={!vfsConnected}
-              placeholder="搜索文件名、标签、站点、备注…"
-              aria-label="搜索媒体"
+              placeholder={t('library.searchPlaceholder')}
+              aria-label={t('library.searchAria')}
               onChange={handleQueryChange}
               onKeyDown={handleSearchKeyDown}
               onKeyUp={handleCursorUpdate}
@@ -1083,19 +1093,19 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
               <div
                 className={styles.suggestions}
                 role="listbox"
-                aria-label="搜索建议"
+                aria-label={t('library.suggestionsAria')}
                 onMouseDown={(event) => event.preventDefault()}
               >
                 {!queryDraft.trim() && (
                   <div className={styles.suggestionHeader}>
-                    <span>推荐</span>
+                    <span>{t('library.recommended')}</span>
                     {recentSearches.length > 0 && (
                       <button
                         type="button"
                         className={styles.suggestionClear}
                         onClick={handleClearRecentSearches}
                       >
-                        清空最近搜索
+                        {t('library.clearRecent')}
                       </button>
                     )}
                   </div>
@@ -1107,7 +1117,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                     <Fragment key={suggestion.id}>
                       {showGroup && (
                         <div className={styles.suggestionGroup}>
-                          {SUGGESTION_GROUP_LABELS[suggestion.kind]}
+                          {t(SUGGESTION_GROUP_LABELS[suggestion.kind])}
                         </div>
                       )}
                       <button
@@ -1131,9 +1141,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                   );
                 })}
 
-                <div className={styles.suggestionFooter}>
-                  ↑↓ 选择 · Enter 应用 · Tab 补全 · Esc 关闭 · 支持 tag: site: type: status: date:
-                </div>
+                <div className={styles.suggestionFooter}>{t('library.suggestionFooter')}</div>
               </div>
             )}
           </div>
@@ -1141,14 +1149,14 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
           {!isTrash && (
             <Select
               value={sort}
-              options={SORT_OPTIONS}
-              aria-label="排序"
+              options={sortOptions}
+              aria-label={t('library.sortLabel')}
               style={{ width: 132, flex: '0 0 132px' }}
               onChange={(value: SortValue) => setSort(value)}
             />
           )}
           <Button onClick={historical.refresh} loading={historical.loading}>
-            刷新
+            {t('common.refresh')}
           </Button>
           <Button
             disabled={!vfsConnected}
@@ -1157,7 +1165,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
               setSelectedHashes(new Set());
             }}
           >
-            {selectionMode ? '退出选择' : '选择'}
+            {selectionMode ? t('library.exitSelection') : t('library.enterSelection')}
           </Button>
         </div>
 
@@ -1168,7 +1176,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                 key={chip.id}
                 type="button"
                 className={styles.chip}
-                title={`移除：${chip.label}`}
+                title={t('library.removeChip', { label: chip.label })}
                 onClick={() => removeChip(chip)}
               >
                 {chip.label}
@@ -1176,25 +1184,25 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
               </button>
             ))}
             <Button size="small" type="link" onClick={clearQuery}>
-              清除全部
+              {t('library.clearAll')}
             </Button>
             <Text type="secondary" className={styles.resultCount}>
-              找到 {total} 项
+              {t('library.foundCount', { count: total })}
             </Text>
           </div>
         )}
 
         {selectionMode && (
           <div className={styles.selectionBar}>
-            <Text strong>已选 {selectedHashes.size} 项</Text>
+            <Text strong>{t('library.selectedCount', { count: selectedHashes.size })}</Text>
             <Button
               size="small"
               onClick={() => setSelectedHashes(new Set(filteredMedia.map((item) => item.hash)))}
             >
-              全选当前 {filteredMedia.length} 项
+              {t('library.selectAllCurrent', { count: filteredMedia.length })}
             </Button>
             <Button size="small" onClick={() => setSelectedHashes(new Set())}>
-              清空
+              {t('library.clearSelection')}
             </Button>
             {isTrash ? (
               <>
@@ -1203,7 +1211,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                   disabled={!selectedHashes.size || trashBusy}
                   onClick={handleBulkRestore}
                 >
-                  恢复选中
+                  {t('library.restoreSelected')}
                 </Button>
                 <Button
                   size="small"
@@ -1211,7 +1219,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                   disabled={!selectedHashes.size || trashBusy}
                   onClick={handleBulkPurge}
                 >
-                  永久删除选中
+                  {t('library.purgeSelected')}
                 </Button>
               </>
             ) : (
@@ -1222,7 +1230,7 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                   disabled={!selectedHashes.size}
                   onClick={handleBulkTrash}
                 >
-                  移入回收站
+                  {t('library.trashOk')}
                 </Button>
                 <Button
                   size="small"
@@ -1231,11 +1239,11 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                   loading={exporting}
                   onClick={() => void handleBulkExport()}
                 >
-                  导出
+                  {t('library.export')}
                 </Button>
                 {exporting && (
                   <Button size="small" onClick={handleCancelExport}>
-                    取消导出
+                    {t('library.cancelExport')}
                   </Button>
                 )}
               </>
@@ -1248,13 +1256,17 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
             type="info"
             showIcon
             style={{ marginBottom: 8 }}
-            message={`正在导出 ${exportProgress.completed}/${exportProgress.total}：${exportProgress.currentName}`}
+            message={t('library.exporting', {
+              completed: exportProgress.completed,
+              total: exportProgress.total,
+              name: exportProgress.currentName,
+            })}
           />
         )}
 
         {showInitialLoading ? (
           <div className={styles.loading}>
-            <Spin tip={isTrash ? '加载回收站中…' : '加载媒体中…'} />
+            <Spin tip={isTrash ? t('library.loadingTrash') : t('library.loadingMedia')} />
           </div>
         ) : (
           <VirtualMasonryGrid
@@ -1268,12 +1280,16 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
             selectedHashes={selectedHashes}
             onToggleSelect={toggleSelect}
             emptyMessage={
-              isTrash ? '回收站是空的' : hasQueryText ? '没有匹配的媒体' : '还没有捕获媒体'
+              isTrash
+                ? t('library.emptyTrashEmpty')
+                : hasQueryText
+                  ? t('library.emptyNoMatch')
+                  : t('library.emptyNoMedia')
             }
             emptyAction={
               hasQueryText ? (
                 <div className={styles.noResults}>
-                  <Text type="secondary">试试去掉一个条件，或换一个关键词。</Text>
+                  <Text type="secondary">{t('library.noMatchHint')}</Text>
                   <Space wrap>
                     {noResultActions.map((action) => (
                       <Button
@@ -1287,9 +1303,9 @@ export function MediaLibrary({ view = 'active', onViewChange }: MediaLibraryProp
                   </Space>
                 </div>
               ) : isTrash ? (
-                <Text type="secondary">移入回收站的媒体会出现在这里。</Text>
+                <Text type="secondary">{t('library.trashEmptyHint')}</Text>
               ) : (
-                <Text type="secondary">在侧边栏开始捕获后，媒体会出现在这里。</Text>
+                <Text type="secondary">{t('library.noMediaHint')}</Text>
               )
             }
           />

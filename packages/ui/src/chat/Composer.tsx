@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ChatPermissionMode, CopilotModelOption } from 'desktop/ipc/contract';
+import { useI18n } from '../i18n';
 import { PERMISSION_LABELS } from './view-model';
 
 const PERMISSION_OPTIONS: ChatPermissionMode[] = ['auto', 'ask', 'full'];
@@ -36,6 +37,7 @@ interface SelectProps {
 }
 
 function UpSelect({ testId, label, items, value, onSelect, disabled, emptyLabel }: SelectProps) {
+  const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
   useClickAway(ref, () => setOpen(false), open);
@@ -59,7 +61,7 @@ function UpSelect({ testId, label, items, value, onSelect, disabled, emptyLabel 
       {open && (
         <div className="chat-select-menu" role="menu">
           {items.length === 0 ? (
-            <div className="chat-select-empty">{emptyLabel ?? '暂无可选项'}</div>
+            <div className="chat-select-empty">{emptyLabel ?? t('chat.composer.noOptions')}</div>
           ) : (
             items.map((item, index) => (
               <React.Fragment key={item.value}>
@@ -142,6 +144,7 @@ export function Composer({
   modelsLoading,
   onModel,
 }: ComposerProps) {
+  const { t } = useI18n();
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
   React.useEffect(() => {
@@ -161,7 +164,7 @@ export function Composer({
           rows={1}
           value={draft}
           disabled={!available}
-          placeholder={available ? '输入消息（Enter 发送，Shift+Enter 换行）' : 'Copilot 不可用'}
+          placeholder={available ? t('chat.composer.placeholder') : t('chat.composer.unavailable')}
           onChange={(event) => onDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -173,10 +176,10 @@ export function Composer({
         <div className="chat-composer-row">
           <UpSelect
             testId="chat-mode"
-            label="模式"
+            label={t('chat.composer.mode')}
             items={PERMISSION_OPTIONS.map((mode) => ({
               value: mode,
-              label: PERMISSION_LABELS[mode],
+              label: PERMISSION_LABELS[mode] ? t(PERMISSION_LABELS[mode]) : mode,
             }))}
             value={permissionMode}
             onSelect={(value) => onPermissionMode(value as ChatPermissionMode)}
@@ -184,7 +187,7 @@ export function Composer({
           <div className="chat-composer-right">
             <UpSelect
               testId="chat-model"
-              label={modelsLoading ? '加载模型…' : '模型'}
+              label={modelsLoading ? t('chat.composer.loadingModels') : t('chat.composer.model')}
               items={models.map((model) => ({
                 value: `${model.providerId}::${model.modelId}`,
                 label: model.label,
@@ -203,14 +206,16 @@ export function Composer({
                 onModel(value.slice(0, separator), value.slice(separator + 2));
               }}
               disabled={!available || modelsLoading || models.length === 0}
-              emptyLabel={modelsLoading ? '加载模型…' : '未配置模型'}
+              emptyLabel={
+                modelsLoading ? t('chat.composer.loadingModels') : t('chat.composer.noModel')
+              }
             />
             {busy ? (
               <button
                 type="button"
                 className="chat-send-button stopping"
                 data-testid="chat-stop"
-                aria-label="停止"
+                aria-label={t('chat.composer.stop')}
                 onClick={onStop}
               >
                 <StopIcon />
@@ -220,7 +225,7 @@ export function Composer({
                 type="button"
                 className="chat-send-button"
                 data-testid="chat-send"
-                aria-label="发送"
+                aria-label={t('chat.composer.send')}
                 disabled={!available || !draft.trim()}
                 onClick={onSend}
               >

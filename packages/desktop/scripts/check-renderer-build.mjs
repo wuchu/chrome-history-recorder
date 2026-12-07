@@ -48,7 +48,7 @@ const result = {
   automationsPage: pages['automations.html'].includes('id="root"'),
   staticPages:
     pages[path.join('static', 'start.html')].includes('Trove') &&
-    pages[path.join('static', 'error.html')].includes('无法加载页面'),
+    pages[path.join('static', 'error.html')].includes('data-i18n="heading"'),
 };
 result.ok = Object.values(result).every(Boolean);
 console.log(JSON.stringify(result, null, 2));

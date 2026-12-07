@@ -26,7 +26,7 @@ export function LibraryPage() {
   }, []);
 
   return (
-    <ConsolePage className="console-pageBleed">
+    <ConsolePage className="console-pageBleed" titleKey="page.title.library">
       <MediaLibrary view={view} onViewChange={handleViewChange} />
     </ConsolePage>
   );

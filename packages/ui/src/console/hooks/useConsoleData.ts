@@ -29,6 +29,8 @@ import {
   type WorkspacePathUpdateResult,
 } from '../types';
 import { useConsoleBackendEvent } from '../events';
+import { workspaceErrorMessage } from '../workspace-errors';
+import { useI18n } from '../../i18n';
 
 const DEFAULT_CONFIG: ExtensionConfig = {
   ...DEFAULT_EXTENSION_CONFIG,
@@ -47,6 +49,7 @@ const DEFAULT_SERVICE_STATUS: ServiceStatus = {
  * React state.
  */
 export function useConsoleData() {
+  const { t } = useI18n();
   const [config, setConfig] = useState<ExtensionConfig>(DEFAULT_CONFIG);
   const [serviceStatus, setServiceStatus] = useState<ServiceStatus>(DEFAULT_SERVICE_STATUS);
   const [tags, setTags] = useState<VFSTagRecord[]>([]);
@@ -107,14 +110,14 @@ export function useConsoleData() {
       setError(null);
       try {
         const result = await setMediaStoragePath(path);
-        if (!result.success) throw new Error(result.error ?? '保存媒体存储目录失败');
+        if (!result.success) throw new Error(result.error ?? t('mediaStorage.saveFailed'));
         await refreshMediaStorageInfo();
         return result;
       } finally {
         setSaving('mediaStorage', false);
       }
     },
-    [refreshMediaStorageInfo, setSaving]
+    [refreshMediaStorageInfo, setSaving, t]
   );
 
   const saveWorkspacePath = useCallback(
@@ -122,6 +125,7 @@ export function useConsoleData() {
       setSaving('workspace', true);
       try {
         const result = await setWorkspacePath(nextPath);
+        if (!result.success) throw new Error(workspaceErrorMessage(result, t));
         const info = await getWorkspaceConfig();
         setWorkspaceInfo(info);
         return result;
@@ -129,7 +133,7 @@ export function useConsoleData() {
         setSaving('workspace', false);
       }
     },
-    [setSaving]
+    [setSaving, t]
   );
 
   const initialize = useCallback(async () => {
@@ -139,7 +143,7 @@ export function useConsoleData() {
       await refreshMediaBaseUrl();
       await Promise.all([refreshConfig(), refreshServiceStatus()]);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : '加载配置失败');
+      setError(loadError instanceof Error ? loadError.message : t('console.error.loadConfig'));
     } finally {
       setLoading(false);
     }
@@ -168,6 +172,7 @@ export function useConsoleData() {
     refreshServiceStatus,
     refreshTags,
     refreshWorkspaceConfig,
+    t,
   ]);
 
   const saveConfig = useCallback(
@@ -182,14 +187,15 @@ export function useConsoleData() {
         await refreshConfig();
       } catch (saveError) {
         setConfig(previousConfig);
-        const message = saveError instanceof Error ? saveError.message : '保存配置失败';
+        const message =
+          saveError instanceof Error ? saveError.message : t('console.error.saveConfig');
         setError(message);
         throw saveError;
       } finally {
         setSaving(key, false);
       }
     },
-    [config, refreshConfig, setSaving]
+    [config, refreshConfig, setSaving, t]
   );
 
   const savePromptTemplate = useCallback(

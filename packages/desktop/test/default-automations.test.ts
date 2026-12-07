@@ -3,6 +3,7 @@ import type { AgentProviderSettings } from '../src/agent/providers/config';
 import {
   DEFAULT_MEDIA_AUTOMATION_TASKS,
   ensureDefaultMediaAutomations,
+  resolvedDefaultMediaTasks,
 } from '../src/automation/defaults';
 import { automationToolApproval } from '../src/automation/approval';
 import type { AutomationTaskStore } from '../src/automation/task-store';
@@ -66,7 +67,7 @@ describe('ensureDefaultMediaAutomations', () => {
     expect(seeded).toBe(true);
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls.map(([input]) => input)).toEqual(
-      DEFAULT_MEDIA_AUTOMATION_TASKS.map((definition) => ({
+      resolvedDefaultMediaTasks().map((definition) => ({
         name: definition.name,
         prompt: definition.prompt,
         providerId: 'local',
@@ -76,6 +77,7 @@ describe('ensureDefaultMediaAutomations', () => {
         seedKey: definition.key,
       }))
     );
+    expect(DEFAULT_MEDIA_AUTOMATION_TASKS).toHaveLength(2);
     expect(markSeeded).toHaveBeenCalledTimes(1);
   });
 

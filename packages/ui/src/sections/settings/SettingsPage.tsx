@@ -23,6 +23,7 @@ import { useDesktopEvent } from '../../bridge/hooks';
 import type { BackendState, SearchEngineId, SessionInfo } from '../../bridge/types';
 import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
+import { useI18n, I18N_COVERAGE_COMPLETE } from '../../i18n';
 import { useDesktopTheme, type ThemeMode } from '../../theme';
 import { AiSettingsPane } from './AiSettingsPane';
 import { SettingsTabs } from './SettingsTabs';
@@ -36,15 +37,16 @@ import {
   type VideoCaptureMode,
   type WorkspaceConfigInfo,
 } from '../../console/types';
+import type { Locale, MessageKey, MessageParams } from 'i18n';
 
 const api = window.desktop;
 const { Text, Paragraph } = Typography;
 
-const WORKSPACE_SOURCE_LABELS: Record<WorkspaceConfigInfo['source'], string> = {
-  cli: '启动参数 (--workspace)',
-  env: '环境变量 (VFS_WORKSPACE)',
-  config: 'launcher 配置',
-  default: '默认值',
+const WORKSPACE_SOURCE_LABELS: Record<WorkspaceConfigInfo['source'], MessageKey> = {
+  cli: 'settings.workspaceSource.cli',
+  env: 'settings.workspaceSource.env',
+  config: 'settings.workspaceSource.config',
+  default: 'settings.workspaceSource.default',
 };
 
 const VIDEO_TYPE_OPTIONS = SUPPORTED_VIDEO_MIME_TYPES.map((type) => ({
@@ -52,41 +54,45 @@ const VIDEO_TYPE_OPTIONS = SUPPORTED_VIDEO_MIME_TYPES.map((type) => ({
   label: type,
 }));
 
-const SEARCH_ENGINE_OPTIONS: Array<{ value: SearchEngineId; label: string }> = [
-  { value: 'google', label: 'Google' },
-  { value: 'bing', label: 'Bing' },
-  { value: 'duckduckgo', label: 'DuckDuckGo' },
-  { value: 'baidu', label: '百度' },
+const SEARCH_ENGINE_OPTIONS: Array<{ value: SearchEngineId; labelKey: MessageKey }> = [
+  { value: 'google', labelKey: 'settings.searchEngine.google' },
+  { value: 'bing', labelKey: 'settings.searchEngine.bing' },
+  { value: 'duckduckgo', labelKey: 'settings.searchEngine.duckduckgo' },
+  { value: 'baidu', labelKey: 'settings.searchEngine.baidu' },
 ];
 
 const MIN_VIDEO_SIZE_MB = MIN_VIDEO_SIZE_LIMIT / (1024 * 1024);
 const MAX_VIDEO_SIZE_MB = MAX_VIDEO_SIZE_LIMIT / (1024 * 1024);
 const DEFAULT_MAX_VIDEO_SIZE_MB = DEFAULT_MAX_VIDEO_SIZE / (1024 * 1024);
 
-const BACKEND_STATUS_LABELS: Record<string, string> = {
-  stopped: '已停止',
-  starting: '启动中…',
-  running: '运行中',
-  unavailable: '不可用',
-  restarting: '重启中…',
+const BACKEND_STATUS_LABELS: Record<string, MessageKey> = {
+  stopped: 'settings.backend.stopped',
+  starting: 'settings.backend.starting',
+  running: 'settings.backend.running',
+  unavailable: 'settings.backend.unavailable',
+  restarting: 'settings.backend.restarting',
 };
 
-function formatBackendState(state: BackendState | null): string {
-  if (!state) return '后端不可用';
-  return [BACKEND_STATUS_LABELS[state.status] || state.status, state.workspacePath, state.error]
+type Translator = (key: MessageKey, params?: MessageParams) => string;
+
+function formatBackendState(state: BackendState | null, t: Translator): string {
+  if (!state) return t('settings.backendUnavailable');
+  const statusKey = BACKEND_STATUS_LABELS[state.status];
+  return [statusKey ? t(statusKey) : state.status, state.workspacePath, state.error]
     .filter(Boolean)
     .join(' · ');
 }
 
 export function SettingsPage() {
   return (
-    <ConsolePage>
+    <ConsolePage titleKey="page.title.settings">
       <SettingsSurface />
     </ConsolePage>
   );
 }
 
 function SettingsSurface() {
+  const { t, locale, changeLocale } = useI18n();
   const [messageApi, contextHolder] = message.useMessage();
   const [modal, modalContextHolder] = Modal.useModal();
   const theme = useDesktopTheme();
@@ -164,9 +170,10 @@ function SettingsSurface() {
   const handleRefreshWorkspace = async () => {
     try {
       await refreshWorkspaceConfig();
-      messageApi.success('工作区信息已刷新');
+      messageApi.success(t('settings.workspaceRefreshed'));
     } catch (refreshError) {
-      const text = refreshError instanceof Error ? refreshError.message : '刷新工作区信息失败';
+      const text =
+        refreshError instanceof Error ? refreshError.message : t('settings.workspaceRefreshFailed');
       messageApi.error(text);
     }
   };
@@ -174,9 +181,9 @@ function SettingsSurface() {
   const handleCopyWorkspacePath = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      messageApi.success('路径已复制');
+      messageApi.success(t('settings.pathCopied'));
     } catch {
-      messageApi.error('复制失败，请手动选择路径');
+      messageApi.error(t('settings.copyFailed'));
     }
   };
 
@@ -186,26 +193,26 @@ function SettingsSurface() {
     if (!nextPath || nextPath === workspaceInfo.path) return;
 
     modal.confirm({
-      title: '更改工作区路径',
+      title: t('settings.changeWorkspaceTitle'),
       content: (
         <Space direction="vertical" size={6}>
-          <Text>保存后需要重启后端进程才会切换工作区。</Text>
+          <Text>{t('settings.changeWorkspaceContent')}</Text>
+          <Text type="secondary">{t('settings.changeWorkspaceEmptyHint')}</Text>
           <Text type="secondary">
-            如果新目录为空，应用会把它初始化为全新的工作区，应用配置回到默认值。
-          </Text>
-          <Text type="secondary">
-            当前工作区 {workspaceInfo.path} 的数据和配置会原地保留，不会被移动或删除。
+            {t('settings.changeWorkspaceKeepHint', { path: workspaceInfo.path })}
           </Text>
         </Space>
       ),
-      okText: '保存',
-      cancelText: '取消',
+      okText: t('common.save'),
+      cancelText: t('common.cancel'),
       onOk: async () => {
         try {
           await saveWorkspacePath(nextPath);
-          messageApi.success('工作区路径已保存，重启后端后生效');
+          messageApi.success(t('settings.workspaceSaved'));
         } catch (saveError) {
-          messageApi.error(saveError instanceof Error ? saveError.message : '保存工作区路径失败');
+          messageApi.error(
+            saveError instanceof Error ? saveError.message : t('settings.workspaceSaveFailed')
+          );
         }
       },
     });
@@ -215,39 +222,49 @@ function SettingsSurface() {
     await saveSetting(
       { captureVideos: checked },
       'videoCapture',
-      checked ? '已开启视频捕获' : '已关闭视频捕获'
+      checked ? t('settings.videoCaptureEnabled') : t('settings.videoCaptureDisabled')
     );
   };
 
   const handleMaxVideoSizeSave = async () => {
     const value = Math.floor(maxVideoSizeMb);
     if (!Number.isFinite(value) || value < MIN_VIDEO_SIZE_MB || value > MAX_VIDEO_SIZE_MB) {
-      messageApi.error(`视频大小上限需在 ${MIN_VIDEO_SIZE_MB}–${MAX_VIDEO_SIZE_MB} MB 之间`);
+      messageApi.error(
+        t('settings.videoSizeRange', { min: MIN_VIDEO_SIZE_MB, max: MAX_VIDEO_SIZE_MB })
+      );
       setMaxVideoSizeMb(Math.round(config.maxVideoSize / (1024 * 1024)));
       return;
     }
 
     if (value * 1024 * 1024 === config.maxVideoSize) return;
-    await saveSetting({ maxVideoSize: value * 1024 * 1024 }, 'videoCapture', '视频大小上限已保存');
+    await saveSetting(
+      { maxVideoSize: value * 1024 * 1024 },
+      'videoCapture',
+      t('settings.videoSizeSaved')
+    );
   };
 
   const handleVideoFormatsChange = async (types: string[]) => {
     if (types.length === 0) {
-      messageApi.warning('至少保留一种视频格式');
+      messageApi.warning(t('settings.keepOneVideoFormat'));
       return;
     }
-    await saveSetting({ enabledVideoTypes: types }, 'videoCapture', '视频格式已保存');
+    await saveSetting(
+      { enabledVideoTypes: types },
+      'videoCapture',
+      t('settings.videoFormatsSaved')
+    );
   };
 
   const handleVideoCaptureModeChange = async (mode: VideoCaptureMode) => {
-    await saveSetting({ videoCaptureMode: mode }, 'videoCaptureMode', '视频捕获模式已保存');
+    await saveSetting({ videoCaptureMode: mode }, 'videoCaptureMode', t('settings.videoModeSaved'));
   };
 
   const handleFillGapsToggle = async (checked: boolean) => {
     await saveSetting(
       { videoAssemblyFillGaps: checked },
       'videoAssemblyFillGaps',
-      checked ? '已开启缺失区间补齐' : '已关闭缺失区间补齐'
+      checked ? t('settings.fillGapsEnabled') : t('settings.fillGapsDisabled')
     );
   };
 
@@ -260,28 +277,36 @@ function SettingsSurface() {
       const [rawHost, rawMode] = line.split('=').map((part) => part.trim());
       const host = (rawHost ?? '').toLowerCase().replace(/^\*?\./, '');
       if (!host) {
-        messageApi.error(`无法解析站点覆盖：${line}`);
+        messageApi.error(t('settings.hostParseFailed', { line }));
         return;
       }
       if (rawMode !== 'buffer-only' && rawMode !== 're-download') {
-        messageApi.error(`站点 ${host} 的模式必须是 buffer-only 或 re-download`);
+        messageApi.error(t('settings.hostModeInvalid', { host }));
         return;
       }
       next[host] = rawMode;
     }
 
-    await saveSetting({ videoCaptureModeByHost: next }, 'videoCaptureModeByHost', '站点覆盖已保存');
+    await saveSetting(
+      { videoCaptureModeByHost: next },
+      'videoCaptureModeByHost',
+      t('settings.hostOverridesSaved')
+    );
   };
 
   const handleSyncMediaIndex = async () => {
     try {
       const result = await syncMediaIndex();
-      const errorText = result.errors.length > 0 ? `，错误 ${result.errors.length} 个` : '';
+      const errorText =
+        result.errors.length > 0 ? t('settings.syncErrors', { count: result.errors.length }) : '';
       messageApi.success(
-        `同步完成：新增 ${result.indexed} 个，跳过已存在 ${result.skippedExisting} 个${errorText}`
+        t('settings.syncDone', {
+          indexed: result.indexed,
+          skipped: result.skippedExisting,
+        }) + errorText
       );
     } catch (syncError) {
-      const text = syncError instanceof Error ? syncError.message : '同步媒体索引失败';
+      const text = syncError instanceof Error ? syncError.message : t('settings.syncFailed');
       messageApi.error(text);
     }
   };
@@ -289,9 +314,10 @@ function SettingsSurface() {
   const handleClearIndex = async () => {
     try {
       await clearMediaIndex();
-      messageApi.success('索引已清空，可以点击"同步原始媒体到索引"重新建立索引');
+      messageApi.success(t('settings.indexCleared'));
     } catch (clearError) {
-      const text = clearError instanceof Error ? clearError.message : '清空索引失败';
+      const text =
+        clearError instanceof Error ? clearError.message : t('settings.clearIndexFailed');
       messageApi.error(text);
     }
   };
@@ -308,62 +334,87 @@ function SettingsSurface() {
           : 'error';
   const markerText =
     workspaceInfo?.markerError != null
-      ? `标记读取失败：${workspaceInfo.markerError}`
+      ? t('settings.markerReadFailed', { error: workspaceInfo.markerError })
       : workspaceInfo?.markerProfile == null
-        ? '未标记（开发/测试工作区必须有标记）'
+        ? t('settings.markerMissing')
         : workspaceInfo.markerProfile === dataProfile
-          ? `已标记为 ${workspaceInfo.markerProfile}`
-          : `标记为 ${workspaceInfo.markerProfile}，与当前 ${dataProfile} 不一致`;
+          ? t('settings.markerMatches', { profile: workspaceInfo.markerProfile })
+          : t('settings.markerMismatch', {
+              marker: workspaceInfo.markerProfile,
+              profile: dataProfile ?? '',
+            });
 
   return (
     <>
       {contextHolder}
       {modalContextHolder}
-      <Spin spinning={loading} tip="加载配置中...">
+      <Spin spinning={loading} tip={t('settings.loadingConfig')}>
         <SettingsTabs
           general={
             <>
               <DesktopSettingsCard notify={(kind, text) => messageApi[kind](text)} />
-              <Card className="options-card" title="外观">
+              <Card className="options-card" title={t('settings.appearance')}>
                 <div className="status-row">
                   <Space direction="vertical" size={2}>
-                    <Text strong>主题</Text>
+                    <Text strong>{t('settings.theme')}</Text>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      跟随系统，或固定为亮色 / 暗色。设置会应用到窗口、媒体库、标签与聊天。
+                      {t('settings.themeDescription')}
                     </Text>
                   </Space>
                   <Select
                     value={theme.mode}
                     onChange={(value: ThemeMode) => theme.changeTheme(value)}
-                    style={{ width: 160 }}
+                    style={{ width: 200 }}
                     options={[
-                      { value: 'system', label: '主题：跟随系统' },
-                      { value: 'light', label: '主题：亮色' },
-                      { value: 'dark', label: '主题：暗色' },
+                      { value: 'system', label: t('settings.theme.system') },
+                      { value: 'light', label: t('settings.theme.light') },
+                      { value: 'dark', label: t('settings.theme.dark') },
                     ]}
                   />
                 </div>
+                {I18N_COVERAGE_COMPLETE && (
+                  <div className="status-row">
+                    <Space direction="vertical" size={2}>
+                      <Text strong>{t('settings.language')}</Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {t('settings.languageDescription')}
+                      </Text>
+                    </Space>
+                    <Select
+                      value={locale}
+                      onChange={(value: Locale) => void changeLocale(value)}
+                      style={{ width: 200 }}
+                      options={[
+                        { value: 'zh-CN', label: t('settings.language.zhCN') },
+                        { value: 'en', label: t('settings.language.en') },
+                      ]}
+                    />
+                  </div>
+                )}
               </Card>
             </>
           }
           ai={<AiSettingsPane />}
           capture={
             <>
-              <Card className="options-card" title="视频捕获">
+              <Card className="options-card" title={t('settings.videoCapture')}>
                 <Form layout="vertical">
-                  <Form.Item label="启用视频捕获">
+                  <Form.Item label={t('settings.enableVideoCapture')}>
                     <Switch
                       checked={config.captureVideos}
                       loading={saving.videoCapture}
                       onChange={handleVideoCaptureToggle}
-                      checkedChildren="开启"
-                      unCheckedChildren="关闭"
+                      checkedChildren={t('settings.on')}
+                      unCheckedChildren={t('settings.off')}
                     />
                   </Form.Item>
 
                   <Form.Item
-                    label="单个视频大小上限"
-                    extra={`范围 ${MIN_VIDEO_SIZE_MB}–${MAX_VIDEO_SIZE_MB} MB。超过上限的视频会被跳过。`}
+                    label={t('settings.maxVideoSize')}
+                    extra={t('settings.maxVideoSizeExtra', {
+                      min: MIN_VIDEO_SIZE_MB,
+                      max: MAX_VIDEO_SIZE_MB,
+                    })}
                   >
                     <InputNumber
                       min={MIN_VIDEO_SIZE_MB}
@@ -383,27 +434,28 @@ function SettingsSurface() {
                   </Form.Item>
                 </Form>
               </Card>
-              <Card className="options-card" title="视频捕获（高级）">
+              <Card className="options-card" title={t('settings.videoCaptureAdvanced')}>
                 <Paragraph type="secondary" style={{ marginBottom: 16 }}>
-                  `re-download` 会识别直链视频后重新下载完整文件；`buffer-only`
-                  只保存浏览器已经完整缓冲的字节（多段 Range
-                  无空洞才算完整），不会二次下载，适合抖音等带签名或防盗链的站点。流媒体分片（MSE/blob）仍不支持。
+                  {t('settings.advancedDescription')}
                 </Paragraph>
                 <Form layout="vertical">
-                  <Form.Item label="捕获格式" extra="仅这些 MIME 类型的视频会被识别为下载候选。">
+                  <Form.Item
+                    label={t('settings.captureFormats')}
+                    extra={t('settings.captureFormatsExtra')}
+                  >
                     <Select
                       mode="multiple"
                       value={config.enabledVideoTypes}
                       options={VIDEO_TYPE_OPTIONS}
                       loading={saving.videoCapture}
                       onChange={(types) => void handleVideoFormatsChange(types)}
-                      placeholder="选择至少一种视频格式"
+                      placeholder={t('settings.chooseOneFormat')}
                     />
                   </Form.Item>
 
                   <Form.Item
-                    label="默认捕获模式"
-                    extra="buffer-only 只接受已完整缓冲的内容，不补洞、不重试、不二次下载。"
+                    label={t('settings.defaultCaptureMode')}
+                    extra={t('settings.defaultCaptureModeExtra')}
                   >
                     <Select
                       value={config.videoCaptureMode}
@@ -412,15 +464,15 @@ function SettingsSurface() {
                         void handleVideoCaptureModeChange(mode as VideoCaptureMode)
                       }
                       options={[
-                        { value: 're-download', label: '重新下载（re-download）' },
-                        { value: 'buffer-only', label: '只收完整缓冲（buffer-only）' },
+                        { value: 're-download', label: t('settings.mode.redownload') },
+                        { value: 'buffer-only', label: t('settings.mode.bufferOnly') },
                       ]}
                     />
                   </Form.Item>
 
                   <Form.Item
-                    label="按站点覆盖"
-                    extra="每行 host=mode，例如 douyin.com=buffer-only。默认已包含抖音相关域名。"
+                    label={t('settings.hostOverrides')}
+                    extra={t('settings.hostOverridesExtra')}
                   >
                     <Input.TextArea
                       rows={3}
@@ -431,16 +483,13 @@ function SettingsSurface() {
                     />
                   </Form.Item>
 
-                  <Form.Item
-                    label="补齐缺失区间"
-                    extra="默认开启。开启后会对缺失区间在页面上下文向同一媒体 URL 发起 Range 请求，可能产生额外网络请求；关闭时只抓取捕获期间实际观察到的字节。"
-                  >
+                  <Form.Item label={t('settings.fillGaps')} extra={t('settings.fillGapsExtra')}>
                     <Switch
                       checked={config.videoAssemblyFillGaps === true}
                       loading={saving.videoCapture}
                       onChange={(checked) => void handleFillGapsToggle(checked)}
-                      checkedChildren="开启"
-                      unCheckedChildren="关闭"
+                      checkedChildren={t('settings.on')}
+                      unCheckedChildren={t('settings.off')}
                     />
                   </Form.Item>
                 </Form>
@@ -456,59 +505,58 @@ function SettingsSurface() {
                 onSave={saveMediaStoragePath}
                 onRestart={() => api.backendRestart()}
               />
-              <Card className="options-card" title="数据与 Profile">
+              <Card className="options-card" title={t('settings.dataProfile')}>
                 {!workspaceInfo ? (
-                  <Text type="secondary">未连接后端，无法读取 profile 信息。</Text>
+                  <Text type="secondary">{t('settings.profileUnavailable')}</Text>
                 ) : (
                   <Space direction="vertical" size={6} className="full-width">
                     <div className="status-row">
-                      <Text strong>Profile</Text>
+                      <Text strong>{t('settings.profile')}</Text>
                       <Tag color={dataProfile === 'production' ? 'green' : 'orange'}>
                         {dataProfile ?? '—'}
                       </Tag>
                     </div>
                     <div className="status-row">
-                      <Text strong>数据目录</Text>
+                      <Text strong>{t('settings.dataDirectory')}</Text>
                       <Text code>{dataHomePath ?? '—'}</Text>
                     </div>
                     <div className="status-row">
-                      <Text strong>工作区</Text>
+                      <Text strong>{t('settings.workspace')}</Text>
                       <Text code>{workspaceInfo.path}</Text>
                     </div>
                     <div className="status-row">
-                      <Text strong>工作区标记</Text>
+                      <Text strong>{t('settings.workspaceMarker')}</Text>
                       <Tag color={markerTone}>{markerText}</Tag>
                     </div>
                     <div className="status-row">
-                      <Text strong>后端端口</Text>
+                      <Text strong>{t('settings.backendPort')}</Text>
                       <Text code>{backendState?.wsUrl ?? '—'}</Text>
                     </div>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      开发与真实数据使用不同的目录、端口和存储命名空间；开发构建只连接 development
-                      后端。
+                      {t('settings.dataNamespaceHint')}
                     </Text>
                   </Space>
                 )}
               </Card>
-              <Card className="options-card" title="工作区">
+              <Card className="options-card" title={t('settings.workspace')}>
                 {!workspaceInfo ? (
-                  <Text type="secondary">未连接后端，无法读取工作区路径。</Text>
+                  <Text type="secondary">{t('settings.workspaceUnavailable')}</Text>
                 ) : (
                   <Space direction="vertical" size={4}>
-                    <Text type="secondary">当前路径</Text>
+                    <Text type="secondary">{t('settings.currentPath')}</Text>
                     <Text code>{workspaceInfo.path}</Text>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      修改路径请使用下方「存储与工作空间」；保存后需要重启后端才会生效。
+                      {t('settings.workspacePathHint')}
                     </Text>
                   </Space>
                 )}
               </Card>
               <Card
                 className="options-card"
-                title="存储与工作空间"
+                title={t('settings.storageWorkspace')}
                 extra={
                   <Button loading={workspaceLoading} onClick={() => void handleRefreshWorkspace()}>
-                    刷新
+                    {t('common.refresh')}
                   </Button>
                 }
               >
@@ -516,16 +564,16 @@ function SettingsSurface() {
                   <Alert
                     type="info"
                     showIcon
-                    message="未连接后端"
-                    description="连接后端后可以查看和修改 VFS 工作区路径。"
+                    message={t('settings.backendNotConnected')}
+                    description={t('settings.backendNotConnectedWorkspaceDesc')}
                   />
                 ) : (
                   <Form layout="vertical">
-                    <Form.Item label="当前路径">
+                    <Form.Item label={t('settings.currentPath')}>
                       <Space.Compact className="full-width">
                         <Input readOnly value={workspaceInfo.path} />
                         <Button onClick={() => void handleCopyWorkspacePath(workspaceInfo.path)}>
-                          复制
+                          {t('settings.copy')}
                         </Button>
                       </Space.Compact>
                     </Form.Item>
@@ -535,28 +583,31 @@ function SettingsSurface() {
                         type="warning"
                         showIcon
                         style={{ marginBottom: 16 }}
-                        message={`待生效路径：${workspaceInfo.pendingPath}`}
-                        description="重启后端进程后才会切换；当前仍写入上面的当前路径。"
+                        message={t('settings.pendingPath', { path: workspaceInfo.pendingPath })}
+                        description={t('settings.pendingPathDesc')}
                       />
                     )}
 
-                    <Form.Item label="路径来源" extra={`默认路径：${workspaceInfo.defaultPath}`}>
-                      <Text>{WORKSPACE_SOURCE_LABELS[workspaceInfo.source]}</Text>
+                    <Form.Item
+                      label={t('settings.pathSource')}
+                      extra={t('settings.defaultPath', { path: workspaceInfo.defaultPath })}
+                    >
+                      <Text>{t(WORKSPACE_SOURCE_LABELS[workspaceInfo.source])}</Text>
                     </Form.Item>
 
                     <Form.Item
-                      label="更改工作区"
+                      label={t('settings.changeWorkspace')}
                       extra={
                         workspaceOverride
-                          ? '当前路径由启动参数或环境变量指定，修改设置不会生效。'
-                          : '输入绝对路径。保存后需要重启后端才会生效；旧工作区的数据不会被移动或删除。'
+                          ? t('settings.workspaceOverrideHint')
+                          : t('settings.workspaceInputHint')
                       }
                     >
                       <Space.Compact className="full-width">
                         <Input
                           value={workspaceDraft}
                           disabled={workspaceOverride}
-                          placeholder="例如 /Volumes/SSD/vfs-workspace"
+                          placeholder={t('settings.workspaceExample')}
                           onChange={(event) => setWorkspaceDraft(event.target.value)}
                           onPressEnter={handleWorkspaceSave}
                         />
@@ -570,7 +621,7 @@ function SettingsSurface() {
                           }
                           onClick={handleWorkspaceSave}
                         >
-                          保存
+                          {t('common.save')}
                         </Button>
                       </Space.Compact>
                     </Form.Item>
@@ -579,36 +630,40 @@ function SettingsSurface() {
                       <Alert
                         type="info"
                         showIcon
-                        message="工作区路径由启动配置决定"
-                        description="请通过 --workspace 参数或 VFS_WORKSPACE 环境变量修改，然后重启后端。"
+                        message={t('settings.workspaceFromStartup')}
+                        description={t('settings.workspaceFromStartupDesc')}
                       />
                     )}
                   </Form>
                 )}
               </Card>
-              <Card className="options-card" title="媒体索引维护">
+              <Card className="options-card" title={t('settings.mediaIndex')}>
                 <div className="status-row">
                   <Space direction="vertical" size={2}>
-                    <Text strong>原始媒体索引</Text>
+                    <Text strong>{t('settings.originalMediaIndex')}</Text>
                     <Badge
                       status={serviceStatus.vfsConnected ? 'success' : 'error'}
-                      text={serviceStatus.vfsConnected ? 'VFS 已连接' : 'VFS 未连接'}
+                      text={
+                        serviceStatus.vfsConnected
+                          ? t('shell.vfsConnected')
+                          : t('shell.vfsDisconnected')
+                      }
                     />
                   </Space>
                   <Space>
                     <Popconfirm
-                      title="清空索引"
-                      description="确定要清空所有索引吗？物理文件不会被删除，你可以随后重新同步。"
+                      title={t('settings.clearIndex')}
+                      description={t('settings.clearIndexContent')}
                       onConfirm={() => void handleClearIndex()}
-                      okText="清空"
-                      cancelText="取消"
+                      okText={t('settings.clear')}
+                      cancelText={t('common.cancel')}
                     >
                       <Button
                         danger
                         loading={saving.clearIndex}
                         disabled={!serviceStatus.vfsConnected}
                       >
-                        清空索引
+                        {t('settings.clearIndexAction')}
                       </Button>
                     </Popconfirm>
                     <Button
@@ -617,7 +672,7 @@ function SettingsSurface() {
                       disabled={!serviceStatus.vfsConnected}
                       onClick={() => void handleSyncMediaIndex()}
                     >
-                      同步原始媒体到索引
+                      {t('settings.syncBlobs')}
                     </Button>
                   </Space>
                 </div>
@@ -628,8 +683,10 @@ function SettingsSurface() {
             <>
               <Card
                 className="options-card"
-                title="服务状态"
-                extra={<Button onClick={() => void refreshAll()}>全部刷新</Button>}
+                title={t('settings.serviceStatus')}
+                extra={
+                  <Button onClick={() => void refreshAll()}>{t('settings.refreshAll')}</Button>
+                }
               >
                 <Row gutter={[16, 16]}>
                   <Col xs={24} md={12}>
@@ -638,14 +695,18 @@ function SettingsSurface() {
                         <Text strong>VFS WebSocket</Text>
                         <Badge
                           status={serviceStatus.vfsConnected ? 'success' : 'error'}
-                          text={serviceStatus.vfsConnected ? '已连接' : '未连接'}
+                          text={
+                            serviceStatus.vfsConnected
+                              ? t('settings.connected')
+                              : t('settings.disconnected')
+                          }
                         />
                       </Space>
                       <Button
                         loading={saving.vfsReconnect}
                         onClick={() => void reconnectVfsService()}
                       >
-                        重连 VFS
+                        {t('settings.reconnectVfs')}
                       </Button>
                     </div>
                   </Col>
@@ -664,6 +725,7 @@ interface DesktopSettingsCardProps {
 }
 
 function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
+  const { t } = useI18n();
   const [profile, setProfile] = useState<'shared' | 'isolated'>('shared');
   const [agentPartition, setAgentPartition] = useState('');
   const [launchAtLogin, setLaunchAtLogin] = useState(false);
@@ -709,9 +771,12 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
       if (result?.ok && result.info) {
         setProfile(result.info.profile);
         setAgentPartition(result.info.agentPartition);
-        notify('success', next === 'shared' ? '已切换到共享登录' : '已切换到独立会话');
+        notify(
+          'success',
+          next === 'shared' ? t('settings.switchedShared') : t('settings.switchedIsolated')
+        );
       } else {
-        notify('error', result?.error || '切换会话失败');
+        notify('error', result?.error || t('settings.sessionSwitchFailed'));
       }
     } catch (error) {
       notify('error', String(error));
@@ -721,12 +786,12 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
   };
 
   const clearLogin = async () => {
-    if (!window.confirm('清除共享登录、Cookie 和站点数据？')) return;
+    if (!window.confirm(t('settings.clearLoginConfirm'))) return;
     setBusy('clear');
     try {
       const result = await api.clearSiteData();
-      if (result?.ok) notify('success', '已清除共享登录');
-      else notify('error', result?.error || '清除失败');
+      if (result?.ok) notify('success', t('settings.sharedLoginCleared'));
+      else notify('error', result?.error || t('settings.clearFailed'));
     } catch (error) {
       notify('error', String(error));
     } finally {
@@ -740,7 +805,7 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
       const result = await api.appSetLaunchAtLogin(enabled);
       if (!result?.ok) {
         setLaunchAtLogin(!enabled);
-        notify('error', result?.error || '更新登录启动失败');
+        notify('error', result?.error || t('settings.launchAtLoginFailed'));
       }
     } catch (error) {
       setLaunchAtLogin(!enabled);
@@ -753,10 +818,10 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
     setSearchEngine(engine);
     try {
       const result = await api.omniboxSetSearchEngine(engine);
-      if (result?.ok) notify('success', '搜索引擎已保存');
+      if (result?.ok) notify('success', t('settings.searchEngineSaved'));
       else {
         setSearchEngine(previous);
-        notify('error', result?.error || '保存搜索引擎失败');
+        notify('error', result?.error || t('settings.searchEngineSaveFailed'));
       }
     } catch (error) {
       setSearchEngine(previous);
@@ -765,12 +830,12 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
   };
 
   const clearBrowsingHistory = async () => {
-    if (!window.confirm('清除全部浏览历史？此操作不可撤销。')) return;
+    if (!window.confirm(t('settings.clearHistoryConfirm'))) return;
     setBusy('history');
     try {
       const result = await api.omniboxClearHistory();
-      if (result?.ok) notify('success', '浏览历史已清除');
-      else notify('error', result?.error || '清除浏览历史失败');
+      if (result?.ok) notify('success', t('settings.historyCleared'));
+      else notify('error', result?.error || t('settings.historyClearFailed'));
     } catch (error) {
       notify('error', String(error));
     } finally {
@@ -783,7 +848,10 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
     try {
       const result = await api.backendRestart();
       setBackend(result?.state ?? null);
-      notify(result?.ok ? 'success' : 'error', result?.ok ? '后端已重启' : '重启后端失败');
+      notify(
+        result?.ok ? 'success' : 'error',
+        result?.ok ? t('settings.backendRestarted') : t('settings.restartFailed')
+      );
     } catch (error) {
       notify('error', String(error));
     } finally {
@@ -792,13 +860,13 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
   };
 
   return (
-    <Card className="options-card" title="桌面">
+    <Card className="options-card" title={t('settings.desktop')}>
       <Space direction="vertical" size="middle" className="full-width">
         <div className="status-row">
           <Space direction="vertical" size={2}>
-            <Text strong>会话</Text>
+            <Text strong>{t('settings.session')}</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              共享：手动页与 Agent 共用 persist:web；独立：每次运行使用临时 partition。
+              {t('settings.sessionDescription')}
             </Text>
           </Space>
           <Space>
@@ -807,25 +875,25 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
               loading={busy === 'profile'}
               onClick={() => void changeProfile('shared')}
             >
-              共享登录
+              {t('settings.sharedLogin')}
             </Button>
             <Button
               type={profile === 'isolated' ? 'primary' : 'default'}
               loading={busy === 'profile'}
               onClick={() => void changeProfile('isolated')}
             >
-              独立会话
+              {t('settings.isolatedSession')}
             </Button>
           </Space>
         </div>
         <div className="status-row">
           <Text code>{agentPartition || '—'}</Text>
           <Button danger loading={busy === 'clear'} onClick={() => void clearLogin()}>
-            清除共享登录
+            {t('settings.clearSharedLogin')}
           </Button>
         </div>
         <div className="status-row">
-          <Text strong>登录时启动 Trove</Text>
+          <Text strong>{t('settings.launchAtLogin')}</Text>
           <Switch
             checked={launchAtLogin}
             onChange={(checked) => void toggleLaunchAtLogin(checked)}
@@ -833,38 +901,41 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
         </div>
         <div className="status-row">
           <Space direction="vertical" size={2}>
-            <Text strong>地址栏搜索引擎</Text>
+            <Text strong>{t('settings.searchEngine')}</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              输入非网址内容时使用该引擎搜索。
+              {t('settings.searchEngineDescription')}
             </Text>
           </Space>
           <Select
             value={searchEngine}
-            options={SEARCH_ENGINE_OPTIONS}
+            options={SEARCH_ENGINE_OPTIONS.map((option) => ({
+              value: option.value,
+              label: t(option.labelKey),
+            }))}
             style={{ width: 140 }}
             onChange={(value) => void changeSearchEngine(value as SearchEngineId)}
           />
         </div>
         <div className="status-row">
           <Space direction="vertical" size={2}>
-            <Text strong>浏览历史</Text>
+            <Text strong>{t('settings.browsingHistory')}</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              仅保存在本机，用于地址栏补全。
+              {t('settings.browsingHistoryDescription')}
             </Text>
           </Space>
           <Button danger loading={busy === 'history'} onClick={() => void clearBrowsingHistory()}>
-            清除浏览历史
+            {t('settings.clearBrowsingHistory')}
           </Button>
         </div>
         <div className="status-row">
           <Space direction="vertical" size={2}>
-            <Text strong>后端</Text>
+            <Text strong>{t('settings.backend')}</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              {formatBackendState(backend)}
+              {formatBackendState(backend, t)}
             </Text>
           </Space>
           <Button loading={busy === 'backend'} onClick={() => void restartBackend()}>
-            重启后端
+            {t('settings.restartBackend')}
           </Button>
         </div>
       </Space>

@@ -1,4 +1,5 @@
 import type { ChatThread } from 'desktop/ipc/contract';
+import { useI18n } from '../i18n';
 import { groupThreads } from './view-model';
 
 function PinIcon({ pinned }: { pinned: boolean }) {
@@ -33,21 +34,27 @@ export function HistoryDrawer({
   onPin,
   onNew,
 }: HistoryDrawerProps) {
+  const { t } = useI18n();
   if (!open) return null;
-  const groups = groupThreads(threads);
+  const groups = groupThreads(threads, t);
   return (
     <div className="chat-drawer-layer" data-testid="chat-drawer">
       <div className="chat-drawer-backdrop" onClick={onClose} />
-      <aside className="chat-drawer" role="dialog" aria-label="对话历史">
+      <aside className="chat-drawer" role="dialog" aria-label={t('chat.history')}>
         <header className="chat-drawer-head">
-          <span>对话</span>
-          <button type="button" className="chat-icon-button" onClick={onNew} aria-label="新对话">
-            新对话
+          <span>{t('chat.drawerTitle')}</span>
+          <button
+            type="button"
+            className="chat-icon-button"
+            onClick={onNew}
+            aria-label={t('chat.newThread')}
+          >
+            {t('chat.newThread')}
           </button>
         </header>
         <div className="chat-drawer-body">
           {groups.length === 0 ? (
-            <div className="chat-drawer-empty">暂无对话</div>
+            <div className="chat-drawer-empty">{t('chat.drawerEmpty')}</div>
           ) : (
             groups.map((group) => (
               <section className="chat-thread-group" key={group.key}>
@@ -72,7 +79,7 @@ export function HistoryDrawer({
                       type="button"
                       className={thread.pinned ? 'chat-thread-pin pinned' : 'chat-thread-pin'}
                       onClick={() => onPin(thread.id, !thread.pinned)}
-                      aria-label={thread.pinned ? '取消置顶' : '置顶'}
+                      aria-label={thread.pinned ? t('chat.thread.unpin') : t('chat.thread.pin')}
                     >
                       <PinIcon pinned={thread.pinned} />
                     </button>

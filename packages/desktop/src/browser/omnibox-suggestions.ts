@@ -2,6 +2,7 @@ import type { OmniboxSuggestion, SearchEngineId } from '../ipc/contract';
 import type { HistoryEntry } from './history-store';
 import { friendlyUrl, hostOf, type OmniboxTarget } from './omnibox';
 import { searchEngineLabel } from './search-engines';
+import { nt } from '../native-i18n';
 
 export interface OmniboxTabCandidate {
   id: string;
@@ -61,7 +62,7 @@ export function rankOmniboxSuggestions(input: RankOmniboxInput): RankedOmniboxRe
       suggestion: {
         id: 'default',
         kind: 'url',
-        title: `打开 ${title}`,
+        title: nt('omnibox.openUrl', { title }),
         url: input.target.url,
         subtitle: friendlyUrl(input.target.url),
       },
@@ -73,7 +74,7 @@ export function rankOmniboxSuggestions(input: RankOmniboxInput): RankedOmniboxRe
       suggestion: {
         id: 'default',
         kind: 'search',
-        title: `搜索 ${searchEngineLabel(input.engine)}: ${query}`,
+        title: nt('omnibox.search', { engine: searchEngineLabel(input.engine), query }),
         url: input.target.url,
       },
       score: Number.POSITIVE_INFINITY,

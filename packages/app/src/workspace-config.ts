@@ -73,13 +73,18 @@ type WorkspaceErrorCode =
   | 'profile-containment'
   | 'missing-data-home';
 
+export type { WorkspaceErrorCode };
+
 export class WorkspaceConfigError extends Error {
   readonly code: WorkspaceErrorCode;
+  /** Values interpolated into the Chinese `message`, for localized rendering. */
+  readonly params?: Record<string, string>;
 
-  constructor(code: WorkspaceErrorCode, messageText: string) {
+  constructor(code: WorkspaceErrorCode, messageText: string, params?: Record<string, string>) {
     super(messageText);
     this.name = 'WorkspaceConfigError';
     this.code = code;
+    this.params = params;
   }
 }
 
@@ -250,11 +255,11 @@ function isSameOrInside(parent: string, child: string, platform: NodeJS.Platform
   return !relative || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
-function assertWritable(target: string, messageText: string): void {
+function assertWritable(target: string, messageText: string, params: Record<string, string>): void {
   try {
     fs.accessSync(target, fs.constants.W_OK);
   } catch {
-    throw new WorkspaceConfigError('not-writable', messageText);
+    throw new WorkspaceConfigError('not-writable', messageText, params);
   }
 }
 
@@ -306,7 +311,9 @@ export function validateWorkspaceTarget(
     const volumeName = resolved.slice('/Volumes/'.length).split('/')[0];
     const volumeRoot = path.join('/Volumes', volumeName);
     if (!fs.existsSync(volumeRoot)) {
-      throw new WorkspaceConfigError('volume-missing', `外置卷 ${volumeRoot} 未挂载`);
+      throw new WorkspaceConfigError('volume-missing', `外置卷 ${volumeRoot} 未挂载`, {
+        volume: volumeRoot,
+      });
     }
   }
 
@@ -318,17 +325,18 @@ export function validateWorkspaceTarget(
     if (code !== 'ENOENT') {
       throw new WorkspaceConfigError(
         'invalid-path',
-        `无法访问目标路径：${error instanceof Error ? error.message : String(error)}`
+        `无法访问目标路径：${error instanceof Error ? error.message : String(error)}`,
+        { path: resolved }
       );
     }
   }
 
   if (stats) {
     if (!stats.isDirectory()) {
-      throw new WorkspaceConfigError('not-a-directory', '目标路径不是目录');
+      throw new WorkspaceConfigError('not-a-directory', '目标路径不是目录', { path: resolved });
     }
 
-    assertWritable(resolved, '目标目录不可写');
+    assertWritable(resolved, '目标目录不可写', { path: resolved });
 
     const entries = fs
       .readdirSync(resolved)
@@ -342,7 +350,9 @@ export function validateWorkspaceTarget(
       try {
         fs.accessSync(dbPath, fs.constants.R_OK);
       } catch {
-        throw new WorkspaceConfigError('not-a-workspace', `工作区数据库不可读：${dbPath}`);
+        throw new WorkspaceConfigError('not-a-workspace', `工作区数据库不可读：${dbPath}`, {
+          path: dbPath,
+        });
       }
       return resolved;
     }
@@ -356,15 +366,18 @@ export function validateWorkspaceTarget(
 
     throw new WorkspaceConfigError(
       'not-a-workspace',
-      '目标目录非空且不是已有工作区（缺少 vfs.db）'
+      '目标目录非空且不是已有工作区（缺少 vfs.db）',
+      { path: resolved }
     );
   }
 
   const parent = path.dirname(resolved);
   if (!fs.existsSync(parent) || !fs.statSync(parent).isDirectory()) {
-    throw new WorkspaceConfigError('parent-missing', `目标目录的父目录不存在：${parent}`);
+    throw new WorkspaceConfigError('parent-missing', `目标目录的父目录不存在：${parent}`, {
+      parent,
+    });
   }
-  assertWritable(parent, `目标目录的父目录不可写：${parent}`);
+  assertWritable(parent, `目标目录的父目录不可写：${parent}`, { path: parent });
 
   return resolved;
 }

@@ -2,10 +2,10 @@
 
 Internal test artifact for the macOS desktop app. Not a public release.
 
-- **Version:** `0.1.5` (desktop package)
+- **Version:** `0.1.6` (desktop package)
 - **Platform:** macOS arm64
-- **Artifacts:** `packages/desktop/release/Trove-0.1.5-arm64.dmg` and
-  `packages/desktop/release/Trove-0.1.5-arm64-mac.zip`
+- **Artifacts:** `packages/desktop/release/Trove-0.1.6-arm64.dmg` and
+  `packages/desktop/release/Trove-0.1.6-arm64-mac.zip`
 - **Signing:** unsigned and not notarized
 
 ## Install
@@ -60,6 +60,12 @@ manually.
 
 ## Verification record
 
+Packaged smoke on 2026-12-07 against the `dist:mac` build (macOS arm64,
+isolated `BMR_HOME=/tmp/trove-smoke-0.1.6`):
+
+- [x] Packaged app launches with the backend ready (WebSocket 18765 / HTTP 18766) and no `MODULE_NOT_FOUND`.
+- [x] `/Applications/Trove.app` reports `0.1.6` after the overwrite install.
+
 Packaged smoke on 2026-12-04 against the `dist:mac:dir` build (macOS arm64,
 isolated `BMR_HOME=/tmp/bmr-internal-smoke`):
 
@@ -71,4 +77,4 @@ isolated `BMR_HOME=/tmp/bmr-internal-smoke`):
 
 ## Rollback
 
-Reinstall the previous `0.1.4` build (its dmg/zip remain in `packages/desktop/release/`); the on-disk data layout is unchanged.
+Reinstall the previous `0.1.5` build (its dmg/zip remain in `packages/desktop/release/`); the on-disk data layout is unchanged.

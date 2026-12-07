@@ -12,6 +12,7 @@ import {
   type AgentProviderTestResult,
   type AgentWorkspacePickResult,
   type AppPreferences,
+  type AppLanguage,
   type AutomationEventPayload,
   type AutomationListResult,
   type AutomationMutationResult,
@@ -164,6 +165,13 @@ export const api = {
       preferences?: AppPreferences;
       error?: string;
     }>,
+  appSetLanguage: (language: AppLanguage | null) =>
+    ipcRenderer.invoke(IPC.appSetLanguage, { language }) as Promise<{
+      ok: boolean;
+      preferences?: AppPreferences;
+      error?: string;
+    }>,
+  appGetHostLocale: () => ipcRenderer.invoke(IPC.appGetHostLocale) as Promise<string | null>,
   appSetPanelState: (panel: 'chat' | 'capture', open: boolean) =>
     ipcRenderer.invoke(IPC.appSetPanelState, { panel, open }) as Promise<{
       ok: boolean;

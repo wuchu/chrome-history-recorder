@@ -1,30 +1,32 @@
 import { isSearchEngineId, type SearchEngineId } from '../ipc/contract';
+import { nt } from '../native-i18n';
+import type { MessageKey } from 'i18n';
 
 interface SearchEngineDefinition {
   id: SearchEngineId;
-  label: string;
+  labelKey: MessageKey;
   template: string;
 }
 
 const SEARCH_ENGINES: Record<SearchEngineId, SearchEngineDefinition> = {
   google: {
     id: 'google',
-    label: 'Google',
+    labelKey: 'settings.searchEngine.google',
     template: 'https://www.google.com/search?q={query}',
   },
   bing: {
     id: 'bing',
-    label: 'Bing',
+    labelKey: 'settings.searchEngine.bing',
     template: 'https://www.bing.com/search?q={query}',
   },
   duckduckgo: {
     id: 'duckduckgo',
-    label: 'DuckDuckGo',
+    labelKey: 'settings.searchEngine.duckduckgo',
     template: 'https://duckduckgo.com/?q={query}',
   },
   baidu: {
     id: 'baidu',
-    label: '百度',
+    labelKey: 'settings.searchEngine.baidu',
     template: 'https://www.baidu.com/s?wd={query}',
   },
 };
@@ -40,5 +42,5 @@ export function searchTemplateFor(engine: SearchEngineId): string {
 }
 
 export function searchEngineLabel(engine: SearchEngineId): string {
-  return SEARCH_ENGINES[engine]?.label ?? SEARCH_ENGINES[DEFAULT_SEARCH_ENGINE].label;
+  return nt((SEARCH_ENGINES[engine] ?? SEARCH_ENGINES[DEFAULT_SEARCH_ENGINE]).labelKey);
 }

@@ -21,7 +21,7 @@ interface RankedCandidate {
 }
 
 function tokenize(goal: string): string[] {
-  const matches = goal.toLowerCase().match(/[a-z0-9]{3,}|[一-鿿]{2,}/gu);
+  const matches = goal.toLowerCase().match(/[a-z0-9]{3,}|[\u4e00-\u9fff]{2,}/gu);
   return Array.from(new Set(matches ?? []));
 }
 

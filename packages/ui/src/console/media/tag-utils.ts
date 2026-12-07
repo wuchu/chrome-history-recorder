@@ -1,41 +1,9 @@
 /**
  * Tag utilities
+ *
+ * System tag labels live with the localized tag sections; this module only
+ * keeps the platform-independent tag helpers.
  */
-import type { TagDefinition } from '../types';
-
-/**
- * System tag definitions
- */
-export const SYSTEM_TAGS: TagDefinition[] = [
-  { id: 'system:image', name: 'image', label: '📷 图片', isSystem: true, sortOrder: 1 },
-  { id: 'system:video', name: 'video', label: '🎬 视频', isSystem: true, sortOrder: 2 },
-  { id: 'system:starred', name: 'starred', label: '⭐ 已收藏', isSystem: true, sortOrder: 100 },
-  {
-    id: 'system:uncategorized',
-    name: 'uncategorized',
-    label: '未分类',
-    isSystem: true,
-    sortOrder: 999,
-  },
-];
-
-/**
- * Special "all" tab
- */
-export const ALL_TAG: TagDefinition = {
-  id: 'all',
-  name: 'all',
-  label: '全部',
-  isSystem: true,
-  sortOrder: 0,
-};
-
-/**
- * Get all system tags
- */
-export function getSystemTags(): TagDefinition[] {
-  return SYSTEM_TAGS;
-}
 
 /**
  * Get system tags for a file based on metadata
@@ -103,11 +71,4 @@ export function splitTags(tags: string[]): { systemTags: string[]; userTags: str
  */
 export function combineTags(systemTags: string[], userTags: string[]): string[] {
   return [...systemTags, ...userTags];
-}
-
-/**
- * Check if a tag is a system tag
- */
-export function isSystemTag(tagIdOrName: string): boolean {
-  return SYSTEM_TAGS.some((t) => t.id === tagIdOrName || t.name === tagIdOrName);
 }

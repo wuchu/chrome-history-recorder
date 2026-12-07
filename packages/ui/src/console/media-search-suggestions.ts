@@ -5,13 +5,19 @@
  * recent searches. They never rewrite the user's text on their own.
  */
 
+import { SOURCE_LOCALE, translate } from 'i18n';
+import type { MessageKey } from 'i18n';
 import {
   applyMediaSearchSuggestion,
   normalizeSearchValue,
   removeMediaSearchChip,
   tokenizeMediaQuery,
   type ParsedMediaQuery,
+  type Translate,
 } from './media-search-query';
+
+/** Suggestion copy falls back to the source catalog when no caller provides `t`. */
+const sourceT: Translate = (key, params) => translate(SOURCE_LOCALE, key, params);
 
 interface TagSuggestionSource {
   name: string;
@@ -70,100 +76,170 @@ type ActiveQualifier =
 
 const ACTIVE_QUALIFIERS: Record<string, ActiveQualifier> = {
   tag: 'tag',
-  标签: 'tag',
+  '\u6807\u7b7e': 'tag',
   site: 'site',
-  站点: 'site',
-  来源: 'site',
+  '\u7ad9\u70b9': 'site',
+  '\u6765\u6e90': 'site',
   type: 'type',
-  类型: 'type',
+  '\u7c7b\u578b': 'type',
   status: 'status',
-  状态: 'status',
+  '\u72b6\u6001': 'status',
   date: 'date',
-  时间: 'date',
+  '\u65f6\u95f4': 'date',
   starred: 'starred',
-  收藏: 'starred',
+  '\u6536\u85cf': 'starred',
   is: 'is',
   after: 'after',
-  之后: 'after',
+  '\u4e4b\u540e': 'after',
   before: 'before',
-  之前: 'before',
+  '\u4e4b\u524d': 'before',
 };
 
-const QUICK_FILTERS: MediaSearchSuggestion[] = [
+interface QuickFilter {
+  id: string;
+  kind: 'quick';
+  labelKey: MessageKey;
+  insertText: string;
+  score: number;
+}
+
+const QUICK_FILTERS: QuickFilter[] = [
   {
     id: 'quick:image',
     kind: 'quick',
-    label: '只看图片',
+    labelKey: 'mediaSearch.quick.images',
     insertText: 'type:image',
     score: 1,
   },
   {
     id: 'quick:video',
     kind: 'quick',
-    label: '只看视频',
+    labelKey: 'mediaSearch.quick.videos',
     insertText: 'type:video',
     score: 1,
   },
   {
     id: 'quick:starred',
     kind: 'quick',
-    label: '仅收藏',
+    labelKey: 'mediaSearch.starredOnly',
     insertText: 'starred',
     score: 1,
   },
   {
     id: 'quick:7d',
     kind: 'quick',
-    label: '最近 7 天',
+    labelKey: 'mediaSearch.date.last7d',
     insertText: 'date:7d',
     score: 1,
   },
   {
     id: 'quick:uncategorized',
     kind: 'quick',
-    label: '未分类',
+    labelKey: 'mediaSearch.quick.uncategorized',
     insertText: 'tag:uncategorized',
     score: 1,
   },
   {
     id: 'quick:failed',
     kind: 'quick',
-    label: '处理失败',
+    labelKey: 'mediaSearch.quick.failed',
     insertText: 'status:failed',
     score: 1,
   },
 ];
 
-const TYPE_SUGGESTIONS: MediaSearchSuggestion[] = [
-  { id: 'type:image', kind: 'type', label: '图片', insertText: 'type:image', score: 1 },
-  { id: 'type:video', kind: 'type', label: '视频', insertText: 'type:video', score: 1 },
+interface StaticSuggestion {
+  id: string;
+  kind: MediaSearchSuggestionKind;
+  labelKey: MessageKey;
+  insertText: string;
+  score: number;
+}
+
+const TYPE_SUGGESTIONS: StaticSuggestion[] = [
+  {
+    id: 'type:image',
+    kind: 'type',
+    labelKey: 'mediaSearch.type.image',
+    insertText: 'type:image',
+    score: 1,
+  },
+  {
+    id: 'type:video',
+    kind: 'type',
+    labelKey: 'mediaSearch.type.video',
+    insertText: 'type:video',
+    score: 1,
+  },
 ];
 
-const STATUS_SUGGESTIONS: MediaSearchSuggestion[] = [
-  { id: 'status:pending', kind: 'status', label: '待分类', insertText: 'status:pending', score: 1 },
+const STATUS_SUGGESTIONS: StaticSuggestion[] = [
+  {
+    id: 'status:pending',
+    kind: 'status',
+    labelKey: 'mediaSearch.status.pending',
+    insertText: 'status:pending',
+    score: 1,
+  },
   {
     id: 'status:processing',
     kind: 'status',
-    label: '分类中',
+    labelKey: 'mediaSearch.status.processing',
     insertText: 'status:processing',
     score: 1,
   },
   {
     id: 'status:completed',
     kind: 'status',
-    label: '已完成',
+    labelKey: 'mediaSearch.status.completed',
     insertText: 'status:completed',
     score: 1,
   },
-  { id: 'status:failed', kind: 'status', label: '失败', insertText: 'status:failed', score: 1 },
-  { id: 'status:skipped', kind: 'status', label: '已跳过', insertText: 'status:skipped', score: 1 },
+  {
+    id: 'status:failed',
+    kind: 'status',
+    labelKey: 'mediaSearch.status.failed',
+    insertText: 'status:failed',
+    score: 1,
+  },
+  {
+    id: 'status:skipped',
+    kind: 'status',
+    labelKey: 'mediaSearch.status.skipped',
+    insertText: 'status:skipped',
+    score: 1,
+  },
 ];
 
-const DATE_SUGGESTIONS: MediaSearchSuggestion[] = [
-  { id: 'date:today', kind: 'date', label: '今天', insertText: 'date:today', score: 1 },
-  { id: 'date:7d', kind: 'date', label: '最近 7 天', insertText: 'date:7d', score: 1 },
-  { id: 'date:30d', kind: 'date', label: '最近 30 天', insertText: 'date:30d', score: 1 },
-  { id: 'date:90d', kind: 'date', label: '最近 90 天', insertText: 'date:90d', score: 1 },
+const DATE_SUGGESTIONS: StaticSuggestion[] = [
+  {
+    id: 'date:today',
+    kind: 'date',
+    labelKey: 'mediaSearch.date.today',
+    insertText: 'date:today',
+    score: 1,
+  },
+  {
+    id: 'date:7d',
+    kind: 'date',
+    labelKey: 'mediaSearch.date.last7d',
+    insertText: 'date:7d',
+    score: 1,
+  },
+  {
+    id: 'date:30d',
+    kind: 'date',
+    labelKey: 'mediaSearch.date.last30d',
+    insertText: 'date:30d',
+    score: 1,
+  },
+  {
+    id: 'date:90d',
+    kind: 'date',
+    labelKey: 'mediaSearch.date.last90d',
+    insertText: 'date:90d',
+    score: 1,
+  },
 ];
 
 function scoreCandidate(query: string, candidate: string): number {
@@ -184,6 +260,7 @@ function usageBonus(count: number | undefined): number {
 function tagSuggestions(
   query: string,
   context: MediaSearchSuggestionContext,
+  t: Translate,
   limit = 5
 ): MediaSearchSuggestion[] {
   return context.tags
@@ -194,7 +271,7 @@ function tagSuggestions(
         id: `tag:${tag.name}`,
         kind: 'tag' as const,
         label,
-        detail: `${tag.usage_count ?? 0} 项`,
+        detail: t('mediaSearch.itemCount', { count: tag.usage_count ?? 0 }),
         insertText: `tag:${tag.name}`,
         score: score + usageBonus(tag.usage_count),
       };
@@ -207,6 +284,7 @@ function tagSuggestions(
 function siteSuggestions(
   query: string,
   context: MediaSearchSuggestionContext,
+  t: Translate,
   limit = 4
 ): MediaSearchSuggestion[] {
   return context.domains
@@ -214,7 +292,7 @@ function siteSuggestions(
       id: `site:${entry.domain}`,
       kind: 'site' as const,
       label: entry.domain,
-      detail: `${entry.count} 项`,
+      detail: t('mediaSearch.itemCount', { count: entry.count }),
       insertText: `site:${entry.domain}`,
       score: scoreCandidate(query, entry.domain) + usageBonus(entry.count),
     }))
@@ -241,17 +319,31 @@ function recentSuggestions(
     .slice(0, limit);
 }
 
-function quickSuggestions(query: string, limit = QUICK_FILTERS.length): MediaSearchSuggestion[] {
-  return QUICK_FILTERS.map((entry) => ({
-    ...entry,
-    score: Math.max(scoreCandidate(query, entry.label), scoreCandidate(query, entry.insertText)),
-  }))
+function quickSuggestions(
+  query: string,
+  t: Translate,
+  limit = QUICK_FILTERS.length
+): MediaSearchSuggestion[] {
+  return QUICK_FILTERS.map((entry) => {
+    const label = t(entry.labelKey);
+    return {
+      id: entry.id,
+      kind: entry.kind,
+      label,
+      insertText: entry.insertText,
+      score: Math.max(scoreCandidate(query, label), scoreCandidate(query, entry.insertText)),
+    };
+  })
     .filter((suggestion) => !query || suggestion.score > 1)
     .slice(0, limit);
 }
 
-function staticSuggestions(qualifier: ActiveQualifier, query: string): MediaSearchSuggestion[] {
-  const source =
+function staticSuggestions(
+  qualifier: ActiveQualifier,
+  query: string,
+  t: Translate
+): MediaSearchSuggestion[] {
+  const source: StaticSuggestion[] =
     qualifier === 'type'
       ? TYPE_SUGGESTIONS
       : qualifier === 'status'
@@ -263,17 +355,23 @@ function staticSuggestions(qualifier: ActiveQualifier, query: string): MediaSear
                 {
                   id: 'starred:only',
                   kind: 'starred' as const,
-                  label: '仅收藏',
+                  labelKey: 'mediaSearch.starredOnly',
                   insertText: 'starred',
                   score: 1,
                 },
               ]
             : [];
   return source
-    .map((entry) => ({
-      ...entry,
-      score: Math.max(scoreCandidate(query, entry.label), scoreCandidate(query, entry.insertText)),
-    }))
+    .map((entry) => {
+      const label = t(entry.labelKey);
+      return {
+        id: entry.id,
+        kind: entry.kind,
+        label,
+        insertText: entry.insertText,
+        score: Math.max(scoreCandidate(query, label), scoreCandidate(query, entry.insertText)),
+      };
+    })
     .filter((entry) => !query || entry.score > 1);
 }
 
@@ -282,7 +380,7 @@ function detectQualifier(activeText: string): { qualifier: ActiveQualifier; valu
   if (trimmed.startsWith('#')) {
     return { qualifier: 'tag', value: trimmed.slice(1) };
   }
-  const colonIndex = trimmed.search(/[:：]/);
+  const colonIndex = trimmed.search(/[:\uFF1A]/);
   if (colonIndex < 0) return null;
   const key = normalizeSearchValue(trimmed.slice(0, colonIndex));
   const qualifier = ACTIVE_QUALIFIERS[key];
@@ -296,22 +394,23 @@ function detectQualifier(activeText: string): { qualifier: ActiveQualifier; valu
  */
 export function getMediaSearchSuggestions(
   activeText: string,
-  context: MediaSearchSuggestionContext
+  context: MediaSearchSuggestionContext,
+  t: Translate = sourceT
 ): MediaSearchSuggestion[] {
   const qualifier = detectQualifier(activeText);
 
   if (qualifier) {
     switch (qualifier.qualifier) {
       case 'tag':
-        return tagSuggestions(qualifier.value, context);
+        return tagSuggestions(qualifier.value, context, t);
       case 'site':
-        return siteSuggestions(qualifier.value, context);
+        return siteSuggestions(qualifier.value, context, t);
       case 'type':
       case 'status':
       case 'date':
       case 'starred':
       case 'is':
-        return staticSuggestions(qualifier.qualifier, qualifier.value);
+        return staticSuggestions(qualifier.qualifier, qualifier.value, t);
       case 'after':
       case 'before':
         return [];
@@ -326,7 +425,7 @@ export function getMediaSearchSuggestions(
         id: `tag:${tag.name}`,
         kind: 'tag' as const,
         label: tag.label || tag.name,
-        detail: `${tag.usage_count ?? 0} 项`,
+        detail: t('mediaSearch.itemCount', { count: tag.usage_count ?? 0 }),
         insertText: `tag:${tag.name}`,
         score: usageBonus(tag.usage_count),
       })),
@@ -334,19 +433,19 @@ export function getMediaSearchSuggestions(
         id: `site:${entry.domain}`,
         kind: 'site' as const,
         label: entry.domain,
-        detail: `${entry.count} 项`,
+        detail: t('mediaSearch.itemCount', { count: entry.count }),
         insertText: `site:${entry.domain}`,
         score: usageBonus(entry.count),
       })),
-      ...quickSuggestions('', 4),
+      ...quickSuggestions('', t, 4),
     ];
   }
 
   return [
-    ...tagSuggestions(query, context),
-    ...siteSuggestions(query, context, 3),
+    ...tagSuggestions(query, context, t),
+    ...siteSuggestions(query, context, t, 3),
     ...recentSuggestions(query, context, 3),
-    ...quickSuggestions(query, 4),
+    ...quickSuggestions(query, t, 4),
   ];
 }
 
@@ -355,29 +454,30 @@ export function getMediaSearchSuggestions(
  */
 export function getNoResultActions(
   parsed: ParsedMediaQuery,
-  context: MediaSearchSuggestionContext
+  context: MediaSearchSuggestionContext,
+  t: Translate = sourceT
 ): NoResultAction[] {
   const actions: NoResultAction[] = parsed.chips.slice(0, 3).map((chip) => ({
     id: `remove:${chip.id}`,
-    label: `去掉「${chip.label}」`,
+    label: t('mediaSearch.removeChip', { label: chip.label }),
     nextQuery: removeMediaSearchChip(parsed.raw, chip),
   }));
 
   if (parsed.raw.trim()) {
-    actions.push({ id: 'clear-all', label: '清除全部条件', nextQuery: '' });
+    actions.push({ id: 'clear-all', label: t('mediaSearch.clearAll'), nextQuery: '' });
   }
 
   const firstTerm = parsed.terms[0];
   if (firstTerm) {
     const token = tokenizeMediaQuery(parsed.raw).find((entry) => entry.text === firstTerm);
     const matches = [
-      ...tagSuggestions(firstTerm, context, 2),
-      ...siteSuggestions(firstTerm, context, 1),
+      ...tagSuggestions(firstTerm, context, t, 2),
+      ...siteSuggestions(firstTerm, context, t, 1),
     ];
     for (const match of matches) {
       actions.push({
         id: `try:${match.id}`,
-        label: `试试 ${match.insertText}`,
+        label: t('mediaSearch.trySuggestion', { query: match.insertText }),
         nextQuery: token
           ? applyMediaSearchSuggestion(parsed.raw, token, match.insertText)
           : match.insertText,

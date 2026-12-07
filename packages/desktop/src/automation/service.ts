@@ -3,6 +3,7 @@ import type { AgentProviderSettings } from '../agent/providers/config';
 import type { CopilotManager } from '../copilot/copilot-manager';
 import type { ChatStore } from '../copilot/chat-store';
 import type { AutomationTaskStore } from './task-store';
+import { nt } from '../native-i18n';
 import type {
   AutomationRunOutcome,
   AutomationTask,
@@ -117,7 +118,7 @@ export class AutomationService {
     this.chat.appendMessage(
       {
         role: 'system',
-        content: `自动任务「${task.name}」已跳过：${reason}`,
+        content: nt('automation.skipped', { name: task.name, reason }),
       },
       task.threadId
     );
@@ -137,8 +138,10 @@ export class AutomationService {
       const latest = this.chat.listTurns(1, task.threadId)[0] ?? null;
       const latestMessage = this.chat.listMessages(1, null, task.threadId)[0] ?? null;
       const turnAt = latest ? (latest.endedAt ?? latest.createdAt ?? null) : null;
+      // A skip is the only system message appended to an automation thread, so
+      // the role is a locale-independent marker (the body is localized text).
       const skipped =
-        latestMessage?.role === 'system' && latestMessage.content.includes('已跳过')
+        latestMessage?.role === 'system'
           ? { status: 'skipped', at: latestMessage.createdAt }
           : null;
       const lastRun =

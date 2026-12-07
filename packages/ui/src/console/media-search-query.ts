@@ -6,8 +6,76 @@
  * chips for the UI.
  */
 
+import { SOURCE_LOCALE, translate } from 'i18n';
+import type { MessageKey, MessageParams } from 'i18n';
 import type { TaskStatus } from './types';
 
+export type Translate = (key: MessageKey, params?: MessageParams) => string;
+
+/** Chip copy falls back to the source catalog when no caller provides `t`. */
+const sourceT: Translate = (key, params) => translate(SOURCE_LOCALE, key, params);
+
+/**
+ * Query grammar is locale-independent: the aliases below accept both English
+ * and Chinese spellings regardless of the interface language. CJK spellings use
+ * escapes so they never read as untranslated interface copy.
+ */
+const QUALIFIER_ALIASES: Record<string, Qualifier> = {
+  tag: 'tag',
+  '\u6807\u7b7e': 'tag',
+  site: 'site',
+  '\u7ad9\u70b9': 'site',
+  '\u6765\u6e90': 'site',
+  type: 'type',
+  '\u7c7b\u578b': 'type',
+  status: 'status',
+  '\u72b6\u6001': 'status',
+  date: 'date',
+  '\u65f6\u95f4': 'date',
+  after: 'after',
+  '\u4e4b\u540e': 'after',
+  '\u665a\u4e8e': 'after',
+  before: 'before',
+  '\u4e4b\u524d': 'before',
+  '\u65e9\u4e8e': 'before',
+  starred: 'starred',
+  '\u6536\u85cf': 'starred',
+  is: 'is',
+};
+
+const TYPE_ALIASES: Record<string, 'image' | 'video'> = {
+  image: 'image',
+  '\u56fe\u7247': 'image',
+  video: 'video',
+  '\u89c6\u9891': 'video',
+};
+
+const STATUS_ALIASES: Record<string, TaskStatus> = {
+  pending: 'pending',
+  '\u5f85\u5206\u7c7b': 'pending',
+  processing: 'processing',
+  '\u5206\u7c7b\u4e2d': 'processing',
+  completed: 'completed',
+  '\u5df2\u5b8c\u6210': 'completed',
+  failed: 'failed',
+  '\u5931\u8d25': 'failed',
+  skipped: 'skipped',
+  '\u5df2\u8df3\u8fc7': 'skipped',
+  '\u8df3\u8fc7': 'skipped',
+};
+
+const RELATIVE_DATE_ALIASES: Record<string, number | 'today' | 'all'> = {
+  today: 'today',
+  '\u4eca\u5929': 'today',
+  all: 'all',
+  '\u5168\u90e8': 'all',
+  '7d': 7,
+  '\u6700\u8fd17\u5929': 7,
+  '30d': 30,
+  '\u6700\u8fd130\u5929': 30,
+  '90d': 90,
+  '\u6700\u8fd190\u5929': 90,
+};
 type MediaSearchChipKind =
   | 'term'
   | 'exclude'
@@ -70,63 +138,6 @@ type Qualifier =
   | 'starred'
   | 'is';
 
-const QUALIFIER_ALIASES: Record<string, Qualifier> = {
-  tag: 'tag',
-  标签: 'tag',
-  site: 'site',
-  站点: 'site',
-  来源: 'site',
-  type: 'type',
-  类型: 'type',
-  status: 'status',
-  状态: 'status',
-  date: 'date',
-  时间: 'date',
-  after: 'after',
-  之后: 'after',
-  晚于: 'after',
-  before: 'before',
-  之前: 'before',
-  早于: 'before',
-  starred: 'starred',
-  收藏: 'starred',
-  is: 'is',
-};
-
-const TYPE_ALIASES: Record<string, 'image' | 'video'> = {
-  image: 'image',
-  图片: 'image',
-  video: 'video',
-  视频: 'video',
-};
-
-const STATUS_ALIASES: Record<string, TaskStatus> = {
-  pending: 'pending',
-  待分类: 'pending',
-  processing: 'processing',
-  分类中: 'processing',
-  completed: 'completed',
-  已完成: 'completed',
-  failed: 'failed',
-  失败: 'failed',
-  skipped: 'skipped',
-  已跳过: 'skipped',
-  跳过: 'skipped',
-};
-
-const RELATIVE_DATE_ALIASES: Record<string, number | 'today' | 'all'> = {
-  today: 'today',
-  今天: 'today',
-  all: 'all',
-  全部: 'all',
-  '7d': 7,
-  最近7天: 7,
-  '30d': 30,
-  最近30天: 30,
-  '90d': 90,
-  最近90天: 90,
-};
-
 export function normalizeSearchValue(value: string): string {
   return value.normalize('NFKC').toLowerCase().trim();
 }
@@ -182,7 +193,7 @@ export function tokenizeMediaQuery(raw: string): MediaQueryToken[] {
 }
 
 function splitQualifier(text: string): { key: string; value: string } | null {
-  const colonIndex = text.search(/[:：]/);
+  const colonIndex = text.search(/[:\uFF1A]/);
   if (colonIndex < 0) return null;
   return {
     key: normalizeSearchValue(text.slice(0, colonIndex)),
@@ -260,6 +271,8 @@ function addChip(
 interface ParseMediaQueryOptions {
   /** Injectable clock for deterministic relative-date parsing. */
   now?: Date;
+  /** Resolves chip copy in the active interface locale. */
+  t?: Translate;
 }
 
 /**
@@ -269,6 +282,7 @@ export function parseMediaQuery(
   raw: string,
   options: ParseMediaQueryOptions = {}
 ): ParsedMediaQuery {
+  const t = options.t ?? sourceT;
   const now = options.now ?? new Date();
   const parsed: ParsedMediaQuery = {
     raw,
@@ -290,10 +304,16 @@ export function parseMediaQuery(
       if (!name) continue;
       if (token.negated) {
         parsed.excludeTerms.push(name);
-        addChip(parsed.chips, 'exclude', `排除: #${name}`, token.start, token.end);
+        addChip(
+          parsed.chips,
+          'exclude',
+          t('mediaSearch.chip.exclude', { value: `#${name}` }),
+          token.start,
+          token.end
+        );
       } else {
         parsed.tags.push(name);
-        addChip(parsed.chips, 'tag', `标签: ${name}`, token.start, token.end);
+        addChip(parsed.chips, 'tag', t('mediaSearch.chip.tag', { name }), token.start, token.end);
       }
       continue;
     }
@@ -310,7 +330,13 @@ export function parseMediaQuery(
 
       if (token.negated) {
         parsed.excludeTerms.push(value);
-        addChip(parsed.chips, 'exclude', `排除: ${value}`, token.start, token.end);
+        addChip(
+          parsed.chips,
+          'exclude',
+          t('mediaSearch.chip.exclude', { value }),
+          token.start,
+          token.end
+        );
         continue;
       }
 
@@ -326,7 +352,11 @@ export function parseMediaQuery(
           addChip(
             parsed.chips,
             'tag',
-            names.length === 1 ? `标签: ${names[0]}` : `标签: ${names.join(' 或 ')}`,
+            names.length === 1
+              ? t('mediaSearch.chip.tag', { name: names[0] })
+              : t('mediaSearch.chip.tagOr', {
+                  names: names.join(` ${t('mediaSearch.or')} `),
+                }),
             token.start,
             token.end
           );
@@ -336,7 +366,13 @@ export function parseMediaQuery(
           const domain = normalizeSiteValue(value);
           if (!domain) break;
           if (!parsed.sourceDomains.includes(domain)) parsed.sourceDomains.push(domain);
-          addChip(parsed.chips, 'site', `站点: ${domain}`, token.start, token.end);
+          addChip(
+            parsed.chips,
+            'site',
+            t('mediaSearch.chip.site', { domain }),
+            token.start,
+            token.end
+          );
           break;
         }
         case 'type': {
@@ -346,7 +382,9 @@ export function parseMediaQuery(
           addChip(
             parsed.chips,
             'type',
-            `类型: ${type === 'image' ? '图片' : '视频'}`,
+            t('mediaSearch.chip.type', {
+              value: type === 'image' ? t('mediaSearch.type.image') : t('mediaSearch.type.video'),
+            }),
             token.start,
             token.end
           );
@@ -356,39 +394,63 @@ export function parseMediaQuery(
           const status = STATUS_ALIASES[normalizeSearchValue(value)];
           if (!status) break;
           parsed.classifyStatus = status;
-          addChip(parsed.chips, 'status', `状态: ${value}`, token.start, token.end);
+          addChip(
+            parsed.chips,
+            'status',
+            t('mediaSearch.chip.status', { value }),
+            token.start,
+            token.end
+          );
           break;
         }
         case 'date': {
           const from = parseRelativeDate(value, now);
           if (!from) break;
           parsed.capturedFrom = from;
-          addChip(parsed.chips, 'date', `时间: ${value}`, token.start, token.end);
+          addChip(
+            parsed.chips,
+            'date',
+            t('mediaSearch.chip.date', { value }),
+            token.start,
+            token.end
+          );
           break;
         }
         case 'after': {
           const from = parseAbsoluteDate(value, false);
           if (!from) break;
           parsed.capturedFrom = from;
-          addChip(parsed.chips, 'date', `时间: ${value} 之后`, token.start, token.end);
+          addChip(
+            parsed.chips,
+            'date',
+            t('mediaSearch.chip.after', { value }),
+            token.start,
+            token.end
+          );
           break;
         }
         case 'before': {
           const to = parseAbsoluteDate(value, true);
           if (!to) break;
           parsed.capturedTo = to;
-          addChip(parsed.chips, 'date', `时间: ${value} 之前`, token.start, token.end);
+          addChip(
+            parsed.chips,
+            'date',
+            t('mediaSearch.chip.before', { value }),
+            token.start,
+            token.end
+          );
           break;
         }
         case 'starred': {
           parsed.starred = true;
-          addChip(parsed.chips, 'starred', '仅收藏', token.start, token.end);
+          addChip(parsed.chips, 'starred', t('mediaSearch.starredOnly'), token.start, token.end);
           break;
         }
         case 'is': {
           if (normalizeSearchValue(value) === 'starred') {
             parsed.starred = true;
-            addChip(parsed.chips, 'starred', '仅收藏', token.start, token.end);
+            addChip(parsed.chips, 'starred', t('mediaSearch.starredOnly'), token.start, token.end);
           }
           break;
         }
@@ -397,15 +459,21 @@ export function parseMediaQuery(
     }
 
     const normalized = normalizeSearchValue(text);
-    if (!token.negated && (normalized === 'starred' || normalized === '收藏')) {
+    if (!token.negated && (normalized === 'starred' || normalized === '\u6536\u85cf')) {
       parsed.starred = true;
-      addChip(parsed.chips, 'starred', '仅收藏', token.start, token.end);
+      addChip(parsed.chips, 'starred', t('mediaSearch.starredOnly'), token.start, token.end);
       continue;
     }
 
     if (token.negated) {
       parsed.excludeTerms.push(text);
-      addChip(parsed.chips, 'exclude', `排除: ${text}`, token.start, token.end);
+      addChip(
+        parsed.chips,
+        'exclude',
+        t('mediaSearch.chip.exclude', { value: text }),
+        token.start,
+        token.end
+      );
     } else {
       parsed.terms.push(text);
       addChip(parsed.chips, 'term', token.quoted ? `"${text}"` : text, token.start, token.end);

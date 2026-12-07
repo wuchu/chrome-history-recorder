@@ -17,6 +17,7 @@ import type {
   AgentRunListResult,
   AgentStartInput,
   AppPreferences,
+  AppLanguage,
   AutomationEventPayload,
   AutomationLastRun,
   AutomationListResult,
@@ -109,6 +110,7 @@ export type {
   AgentRunListResult,
   AgentStartInput,
   AppPreferences,
+  AppLanguage,
   AutomationEventPayload,
   AutomationLastRun,
   AutomationListResult,
@@ -309,6 +311,8 @@ export interface DesktopApi {
   appGetPreferences(): Promise<AppPreferences>;
   setTheme(input: ThemeStateInput): Promise<IpcResult & { resolved?: 'light' | 'dark' }>;
   appSetLaunchAtLogin(enabled: boolean): Promise<LaunchAtLoginResult>;
+  appSetLanguage(language: AppLanguage | null): Promise<LaunchAtLoginResult>;
+  appGetHostLocale(): Promise<string | null>;
   appSetPanelState(panel: 'chat' | 'capture', open: boolean): Promise<PanelActionResult>;
   appGetPanelState(): Promise<PanelStateResult>;
   setChromePopover(open: boolean): Promise<IpcResult>;

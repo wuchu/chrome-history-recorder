@@ -16,7 +16,7 @@ describe('navigation sections', () => {
     for (const id of SECTION_IDS) {
       const definition = SECTION_DEFINITIONS[id];
       expect(definition.id).toBe(id);
-      expect(definition.title.length).toBeGreaterThan(0);
+      expect(definition.titleKey.length).toBeGreaterThan(0);
       if (id === 'home') {
         expect(definition.preload).toBeNull();
         expect(definition.optionsHash).toBeNull();

@@ -4,6 +4,7 @@ import { AgentTerminalError } from '../errors';
 import type { AgentRunManager } from '../run-manager';
 import type { AgentRun, AgentStep, UpdateAgentStepInput } from '../types';
 import { CAPTURE_AGENT_SYSTEM_PROMPT, startPrompt, resumePrompt } from './prompt';
+import { nt } from '../../native-i18n';
 import {
   createDefaultPiToolHandlers,
   DEFAULT_PI_TOOLS,
@@ -510,7 +511,7 @@ export class PiAgentHost {
       }
       if (conn.closed || controller.signal.aborted || !decision.allow) {
         conn.pendingToolCalls.delete(message.callId);
-        const reason = decision.allow ? '审批已取消（运行已停止或连接已关闭）' : decision.reason;
+        const reason = decision.allow ? nt('copilot.approvalAborted') : decision.reason;
         conn.toolErrors.set(message.callId, reason);
         this.sendToolResult(conn, message.callId, false, undefined, reason);
         return;

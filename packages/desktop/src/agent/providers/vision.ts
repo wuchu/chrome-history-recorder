@@ -1,4 +1,5 @@
 import { isLocalBaseUrl, type AgentProvider } from './config';
+import { nt } from '../../native-i18n';
 
 export interface MediaVisionTarget {
   baseUrl: string;
@@ -45,13 +46,13 @@ export function resolveTaskVisionTarget(
   provider: AgentProvider
 ): MediaVisionTarget {
   const model = modelId.trim();
-  if (!model) throw new Error('自动任务未选择模型。');
+  if (!model) throw new Error(nt('automation.error.noModel'));
   if (provider.api !== 'openai-completions') {
-    throw new Error('媒体识别仅支持 OpenAI 兼容（chat completions）的本地提供商。');
+    throw new Error(nt('automation.error.visionApiOnly'));
   }
   const baseUrl = provider.baseUrl.trim();
   if (!/^https?:\/\//i.test(baseUrl) || !isLocalBaseUrl(baseUrl)) {
-    throw new Error('媒体识别仅支持本地模型，请为该任务选择本地提供商。');
+    throw new Error(nt('automation.error.visionLocalOnly'));
   }
   return { baseUrl: baseUrl.replace(/\/+$/, ''), model };
 }

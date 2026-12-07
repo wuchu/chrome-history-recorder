@@ -43,14 +43,27 @@ describe('app workspace handlers', () => {
     expect(workspace.setPath).toHaveBeenCalledWith('/next/workspace');
   });
 
-  it('propagates validation failures', async () => {
+  it('returns structured validation failures with code and params', async () => {
     const { handler } = createHandler(() => {
-      throw new WorkspaceConfigError('not-a-workspace', '目标目录非空且不是已有工作区');
+      throw new WorkspaceConfigError('not-a-workspace', '目标目录非空且不是已有工作区', {
+        path: '/bad',
+      });
     });
 
-    await expect(handler('setWorkspacePath', { path: '/bad' })).rejects.toThrow(
-      '目标目录非空且不是已有工作区'
-    );
+    await expect(handler('setWorkspacePath', { path: '/bad' })).resolves.toEqual({
+      success: false,
+      error: '目标目录非空且不是已有工作区',
+      code: 'not-a-workspace',
+      params: { path: '/bad' },
+    });
+  });
+
+  it('rethrows errors that are not workspace rejections', async () => {
+    const { handler } = createHandler(() => {
+      throw new Error('disk on fire');
+    });
+
+    await expect(handler('setWorkspacePath', { path: '/bad' })).rejects.toThrow('disk on fire');
   });
 
   it('falls through for methods owned by the storage layer', async () => {

@@ -1,5 +1,6 @@
 import { Menu } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
+import type { MessageKey } from 'i18n';
 
 interface MenuActions {
   focusAddressBar: () => void;
@@ -13,7 +14,7 @@ interface MenuActions {
   zoomReset: () => void;
 }
 
-export function installApplicationMenu(actions: MenuActions): void {
+export function installApplicationMenu(actions: MenuActions, t: (key: MessageKey) => string): void {
   const isMac = process.platform === 'darwin';
   const template: MenuItemConstructorOptions[] = [];
 
@@ -23,10 +24,10 @@ export function installApplicationMenu(actions: MenuActions): void {
 
   template.push(
     {
-      label: 'File',
+      label: t('native.menu.file'),
       submenu: [
         {
-          label: 'Focus Address Bar',
+          label: t('native.menu.focusAddressBar'),
           accelerator: 'CmdOrCtrl+L',
           click: actions.focusAddressBar,
         },
@@ -35,7 +36,7 @@ export function installApplicationMenu(actions: MenuActions): void {
       ],
     },
     {
-      label: 'Edit',
+      label: t('native.menu.edit'),
       submenu: [
         { role: 'undo' },
         { role: 'redo' },
@@ -47,27 +48,35 @@ export function installApplicationMenu(actions: MenuActions): void {
       ],
     },
     {
-      label: 'View',
+      label: t('native.menu.view'),
       submenu: [
-        { label: 'Back', accelerator: 'CmdOrCtrl+[', click: actions.back },
-        { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: actions.forward },
-        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: actions.reload },
-        { label: 'Stop', accelerator: 'CmdOrCtrl+.', click: actions.stop },
+        { label: t('native.menu.back'), accelerator: 'CmdOrCtrl+[', click: actions.back },
+        {
+          label: t('native.menu.forward'),
+          accelerator: 'CmdOrCtrl+]',
+          click: actions.forward,
+        },
+        { label: t('native.menu.reload'), accelerator: 'CmdOrCtrl+R', click: actions.reload },
+        { label: t('native.menu.stop'), accelerator: 'CmdOrCtrl+.', click: actions.stop },
         { type: 'separator' },
         {
-          label: 'Toggle Developer Tools',
+          label: t('native.menu.toggleDevTools'),
           accelerator: 'CmdOrCtrl+Shift+I',
           click: actions.toggleDevTools,
         },
         { type: 'separator' },
-        { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: actions.zoomIn },
-        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: actions.zoomOut },
-        { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: actions.zoomReset },
+        { label: t('native.menu.zoomIn'), accelerator: 'CmdOrCtrl+Plus', click: actions.zoomIn },
+        { label: t('native.menu.zoomOut'), accelerator: 'CmdOrCtrl+-', click: actions.zoomOut },
+        {
+          label: t('native.menu.actualSize'),
+          accelerator: 'CmdOrCtrl+0',
+          click: actions.zoomReset,
+        },
         { type: 'separator' },
         { role: 'togglefullscreen' },
       ],
     },
-    { role: 'windowMenu' }
+    { role: 'windowMenu', label: t('native.menu.window') }
   );
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

@@ -124,6 +124,8 @@ export const IPC = {
   appGetPreferences: 'desktop:app-get-preferences',
   appSetTheme: 'desktop:app-set-theme',
   appSetLaunchAtLogin: 'desktop:app-set-launch-at-login',
+  appSetLanguage: 'desktop:app-set-language',
+  appGetHostLocale: 'desktop:app-get-host-locale',
   sectionGetState: 'desktop:section-get-state',
   sectionActivate: 'desktop:section-activate',
   libraryToolbarGet: 'desktop:library-toolbar-get',
@@ -294,6 +296,9 @@ export type SearchEngineId = 'google' | 'bing' | 'duckduckgo' | 'baidu';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+/** Interface language persisted through the renderer; `null` means host detection. */
+export type AppLanguage = 'zh-CN' | 'en';
+
 export interface ThemeStateInput {
   mode: ThemeMode;
   resolved: 'light' | 'dark';
@@ -315,6 +320,7 @@ export interface AppPreferences {
   navCollapsed: boolean;
   searchEngine: SearchEngineId;
   themeMode: ThemeMode;
+  language: AppLanguage | null;
   disabledTools: string[];
   disabledSkills: string[];
   automationSeedVersion: number;
@@ -464,12 +470,31 @@ export interface AgentProviderDraft {
   consentGranted?: boolean;
 }
 
+/** Stable code explaining why a provider cannot be used; the renderer localizes it. */
+export type AgentProviderUnavailableReason =
+  | 'consent-required'
+  | 'secret-missing'
+  | 'local-unreachable'
+  | 'runtime-not-ready'
+  | 'no-provider'
+  | 'no-usable-provider'
+  | 'provider-missing'
+  | 'model-mismatch';
+
+/** Stable outcome code for a provider connection test; the renderer localizes it. */
+export type AgentProviderTestCode =
+  | 'connected'
+  | 'secret-missing'
+  | 'unauthorized'
+  | 'http-error'
+  | 'unreachable';
+
 export interface AgentProviderSummary extends AgentProviderDraft {
   active: boolean;
   local: boolean;
   hasSecret: boolean;
   available: boolean;
-  reason: string | null;
+  reason: AgentProviderUnavailableReason | null;
 }
 
 export interface AgentPersonalityState {
@@ -499,7 +524,7 @@ export interface AgentProviderTestResult extends IpcResult {
   reachable?: boolean;
   status?: number | null;
   models?: string[];
-  message?: string;
+  code?: AgentProviderTestCode;
 }
 
 export interface AgentWorkspacePickResult extends IpcResult {
@@ -661,7 +686,7 @@ export interface AgentProviderStatus {
   local: boolean;
   available: boolean;
   degraded: boolean;
-  reason: string | null;
+  reason: AgentProviderUnavailableReason | null;
   checkedAt: number;
 }
 

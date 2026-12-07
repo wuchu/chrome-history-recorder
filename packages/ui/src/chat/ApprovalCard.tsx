@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ChatApprovalDecision, ChatApprovalState } from 'desktop/ipc/contract';
+import { useI18n } from '../i18n';
 
 interface ApprovalCardProps {
   approval: ChatApprovalState | null;
@@ -11,6 +12,7 @@ interface ApprovalCardProps {
  * allow/deny actions resolve the request through the desktop bridge.
  */
 export function ApprovalCard({ approval, onResolve }: ApprovalCardProps) {
+  const { t } = useI18n();
   const [resolving, setResolving] = React.useState(false);
 
   React.useEffect(() => {
@@ -37,7 +39,7 @@ export function ApprovalCard({ approval, onResolve }: ApprovalCardProps) {
         <span className="chat-approval-tool">{approval.toolName}</span>
       </div>
       <details className="chat-approval-args">
-        <summary>参数</summary>
+        <summary>{t('chat.tool.params')}</summary>
         <pre>{approval.arguments}</pre>
       </details>
       <div className="chat-approval-actions">
@@ -48,7 +50,7 @@ export function ApprovalCard({ approval, onResolve }: ApprovalCardProps) {
           disabled={resolving}
           onClick={() => void resolve('allow')}
         >
-          允许
+          {t('chat.approval.allow')}
         </button>
         <button
           type="button"
@@ -57,7 +59,7 @@ export function ApprovalCard({ approval, onResolve }: ApprovalCardProps) {
           disabled={resolving}
           onClick={() => void resolve('deny')}
         >
-          拒绝
+          {t('chat.approval.deny')}
         </button>
       </div>
     </div>

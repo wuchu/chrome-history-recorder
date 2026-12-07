@@ -1,0 +1,5 @@
+{
+  "$comment": "Baseline for scripts/check-i18n-literals.mjs. Counts may fall; an increase fails. Regenerate with: node scripts/check-i18n-literals.mjs --write",
+  "total": 0,
+  "files": {}
+}

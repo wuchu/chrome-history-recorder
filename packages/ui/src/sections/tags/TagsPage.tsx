@@ -16,17 +16,41 @@ import {
 import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
 import type { TagDefinition, VFSTagRecord } from '../../console/types';
+import { useI18n } from '../../i18n';
+import type { MessageKey } from 'i18n';
 
 const { Text, Paragraph } = Typography;
 
-const SYSTEM_TAGS: TagDefinition[] = [
-  { id: 'system:image', name: 'image', label: '📷 图片', isSystem: true, sortOrder: 1 },
-  { id: 'system:video', name: 'video', label: '🎬 视频', isSystem: true, sortOrder: 2 },
-  { id: 'system:starred', name: 'starred', label: '⭐ 已收藏', isSystem: true, sortOrder: 100 },
+interface SystemTagDefinition extends Omit<TagDefinition, 'label'> {
+  labelKey: MessageKey;
+}
+
+const SYSTEM_TAGS: SystemTagDefinition[] = [
+  {
+    id: 'system:image',
+    name: 'image',
+    labelKey: 'tags.system.image',
+    isSystem: true,
+    sortOrder: 1,
+  },
+  {
+    id: 'system:video',
+    name: 'video',
+    labelKey: 'tags.system.video',
+    isSystem: true,
+    sortOrder: 2,
+  },
+  {
+    id: 'system:starred',
+    name: 'starred',
+    labelKey: 'tags.system.starred',
+    isSystem: true,
+    sortOrder: 100,
+  },
   {
     id: 'system:uncategorized',
     name: 'uncategorized',
-    label: '未分类',
+    labelKey: 'tags.system.uncategorized',
     isSystem: true,
     sortOrder: 999,
   },
@@ -34,13 +58,14 @@ const SYSTEM_TAGS: TagDefinition[] = [
 
 export function TagsPage() {
   return (
-    <ConsolePage>
+    <ConsolePage titleKey="page.title.tags">
       <TagsSurface />
     </ConsolePage>
   );
 }
 
 function TagsSurface() {
+  const { t } = useI18n();
   const [messageApi, contextHolder] = message.useMessage();
   const [modal, modalContextHolder] = Modal.useModal();
   const {
@@ -70,10 +95,10 @@ function TagsSurface() {
     try {
       const values = await tagForm.validateFields();
       await renameTag(renamingTag.id, values.name.trim(), values.label?.trim() || undefined);
-      messageApi.success('标签已重命名');
+      messageApi.success(t('tags.renamed'));
       setRenamingTag(null);
     } catch (formError) {
-      console.error('标签重命名失败:', formError);
+      console.error(t('tags.renameFailed'), formError);
     }
   };
 
@@ -87,23 +112,23 @@ function TagsSurface() {
     try {
       const values = await mergeForm.validateFields();
       if (values.targetId === mergingTag.id) {
-        messageApi.warning('请选择不同的目标标签');
+        messageApi.warning(t('tags.chooseDifferentTarget'));
         return;
       }
       await mergeTags(mergingTag.id, values.targetId);
-      messageApi.success('标签已合并');
+      messageApi.success(t('tags.merged'));
       setMergingTag(null);
     } catch (formError) {
-      console.error('标签合并失败:', formError);
+      console.error(t('tags.mergeFailed'), formError);
     }
   };
 
   const handleDeleteTag = async (tag: VFSTagRecord) => {
     try {
       await deleteTag(tag.id);
-      messageApi.success('标签已删除');
+      messageApi.success(t('tags.deleted'));
     } catch (deleteError) {
-      const text = deleteError instanceof Error ? deleteError.message : '删除标签失败';
+      const text = deleteError instanceof Error ? deleteError.message : t('tags.deleteFailed');
       messageApi.error(text);
     }
   };
@@ -112,18 +137,18 @@ function TagsSurface() {
     try {
       await setTagPinned(tag.id, pinned);
     } catch (pinError) {
-      const text = pinError instanceof Error ? pinError.message : '置顶标签失败';
+      const text = pinError instanceof Error ? pinError.message : t('tags.pinFailed');
       messageApi.error(text);
     }
   };
 
   const confirmDeleteTag = (tag: VFSTagRecord) => {
     modal.confirm({
-      title: '删除标签',
-      content: '确定要删除这个标签吗？已分类文件上的同名标签会被移除。',
-      okText: '删除',
+      title: t('tags.deleteTitle'),
+      content: t('tags.deleteDescription'),
+      okText: t('common.delete'),
       okType: 'danger',
-      cancelText: '取消',
+      cancelText: t('common.cancel'),
       onOk: () => handleDeleteTag(tag),
     });
   };
@@ -131,9 +156,9 @@ function TagsSurface() {
   const handleRefreshTags = async () => {
     try {
       await refreshTags();
-      messageApi.success('标签词表已刷新');
+      messageApi.success(t('tags.refreshed'));
     } catch (refreshError) {
-      const text = refreshError instanceof Error ? refreshError.message : '刷新标签失败';
+      const text = refreshError instanceof Error ? refreshError.message : t('tags.refreshFailed');
       messageApi.error(text);
     }
   };
@@ -143,13 +168,13 @@ function TagsSurface() {
       {contextHolder}
       {modalContextHolder}
       {error ? <Text type="danger">{error}</Text> : null}
-      <Spin spinning={loading} tip="加载标签中...">
+      <Spin spinning={loading} tip={t('tags.loading')}>
         <Space direction="vertical" size="large" className="full-width">
-          <Card className="options-card" title="系统标签">
+          <Card className="options-card" title={t('tags.systemTitle')}>
             <Space wrap>
               {SYSTEM_TAGS.map((tag) => (
                 <Tag key={tag.id} color="blue">
-                  {tag.label}
+                  {t(tag.labelKey)}
                 </Tag>
               ))}
             </Space>
@@ -157,14 +182,14 @@ function TagsSurface() {
 
           <Card
             className="options-card"
-            title="AI 标签词表"
-            extra={<Button onClick={() => void handleRefreshTags()}>刷新标签</Button>}
+            title={t('tags.vocabularyTitle')}
+            extra={<Button onClick={() => void handleRefreshTags()}>{t('tags.refresh')}</Button>}
           >
             <Paragraph type="secondary" style={{ marginBottom: 8 }}>
-              标签由 AI 分类时自动创建和归并。点击标签可置顶、重命名或合并；点击 × 删除。
+              {t('tags.hint')}
             </Paragraph>
             {tags.length === 0 ? (
-              <Text type="secondary">暂无标签。运行 AI 分类后，标签会自动出现在这里。</Text>
+              <Text type="secondary">{t('tags.empty')}</Text>
             ) : (
               <Space wrap size={[8, 8]}>
                 {tags.map((tag) => {
@@ -177,13 +202,13 @@ function TagsSurface() {
                         items: [
                           {
                             key: 'pin',
-                            label: tag.is_pinned ? '取消置顶' : '置顶',
+                            label: tag.is_pinned ? t('tags.unpin') : t('tags.pin'),
                             disabled: saving.tags,
                           },
-                          { key: 'rename', label: '重命名', disabled: saving.tags },
+                          { key: 'rename', label: t('tags.rename'), disabled: saving.tags },
                           {
                             key: 'merge',
-                            label: '合并到…',
+                            label: t('tags.merge'),
                             disabled: saving.tags || tags.length < 2,
                           },
                         ],
@@ -202,7 +227,7 @@ function TagsSurface() {
                         className="tag-chip"
                         color={tag.is_pinned ? 'gold' : 'cyan'}
                         closable
-                        title={`${tag.name} · 使用 ${tag.usage_count} 次`}
+                        title={t('tags.chipTitle', { name: tag.name, count: tag.usage_count })}
                         onClose={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
@@ -221,49 +246,51 @@ function TagsSurface() {
       </Spin>
 
       <Modal
-        title="重命名标签"
+        title={t('tags.renameTitle')}
         open={renamingTag !== null}
         onOk={() => void handleRenameTagOk()}
         onCancel={() => setRenamingTag(null)}
-        okText="保存"
-        cancelText="取消"
+        okText={t('common.save')}
+        cancelText={t('common.cancel')}
         confirmLoading={saving.tags}
       >
         <Form form={tagForm} layout="vertical">
           <Form.Item
             name="name"
-            label="标签名"
-            rules={[{ required: true, message: '请输入标签名' }]}
-            extra="用于 AI 分类匹配与入库，建议使用小写英文或拼音"
+            label={t('tags.name')}
+            rules={[{ required: true, message: t('tags.nameRequired') }]}
+            extra={t('tags.nameHint')}
           >
-            <Input placeholder="例如：cat, game, screenshot" />
+            <Input placeholder={t('tags.namePlaceholder')} />
           </Form.Item>
-          <Form.Item name="label" label="显示名称">
-            <Input placeholder="例如：🐱 猫咪, 🎮 游戏" />
+          <Form.Item name="label" label={t('tags.label')}>
+            <Input placeholder={t('tags.labelPlaceholder')} />
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
-        title={mergingTag ? `合并「${mergingTag.label || mergingTag.name}」` : '合并标签'}
+        title={
+          mergingTag
+            ? t('tags.mergeNamed', { name: mergingTag.label || mergingTag.name })
+            : t('tags.mergeTitle')
+        }
         open={mergingTag !== null}
         onOk={() => void handleMergeTagOk()}
         onCancel={() => setMergingTag(null)}
-        okText="合并"
-        cancelText="取消"
+        okText={t('tags.mergeAction')}
+        cancelText={t('common.cancel')}
         confirmLoading={saving.tags}
       >
-        <Paragraph type="secondary">
-          源标签的别名与使用记录会合并到目标标签，源标签随后删除。
-        </Paragraph>
+        <Paragraph type="secondary">{t('tags.mergeDescription')}</Paragraph>
         <Form form={mergeForm} layout="vertical">
           <Form.Item
             name="targetId"
-            label="合并到"
-            rules={[{ required: true, message: '请选择目标标签' }]}
+            label={t('tags.mergeInto')}
+            rules={[{ required: true, message: t('tags.mergeTargetRequired') }]}
           >
             <Select
-              placeholder="选择目标标签"
+              placeholder={t('tags.mergeTargetPlaceholder')}
               showSearch
               optionFilterProp="label"
               options={tags

@@ -64,6 +64,7 @@ import {
   type AgentProviderStatus,
   type AgentProviderSummary,
   type AgentProviderTestResult,
+  type AgentProviderUnavailableReason,
   type AgentWorkspacePickResult,
   type AppPreferences,
   type AutomationEventPayload,
@@ -212,6 +213,8 @@ import {
 import { ChatWindowHost, type ChatPresentation } from './chat-host/chat-window';
 import { windowOrderBackend } from './window/window-order';
 import { installApplicationMenu } from './menu';
+import { getNativeLocale, nt, setNativeLocale } from './native-i18n';
+import { localeFromHost, type MessageKey } from 'i18n';
 import { prepareDesktopUserData, resolveDesktopProfile } from './profile';
 
 const DESKTOP_PROFILE = resolveDesktopProfile({ env: process.env, isPackaged: app.isPackaged });
@@ -293,19 +296,26 @@ async function loadDevErrorPage(
     .catch(() => undefined);
 }
 
+/** Static HTML pages cannot import the catalog, so they receive the locale. */
+function staticPageLocale(relative: string): string | null {
+  return relative === START_PAGE ? getNativeLocale() : null;
+}
+
 function uiPageUrl(relative: string): string {
   const dev = uiDevServerUrl();
-  if (dev) return `${dev}/pages/${relative}`;
-  return pathToFileURL(uiPageFile(relative)).href;
+  const base = dev ? `${dev}/pages/${relative}` : pathToFileURL(uiPageFile(relative)).href;
+  const locale = staticPageLocale(relative);
+  return locale ? `${base}?locale=${encodeURIComponent(locale)}` : base;
 }
 
 async function loadUiPage(contents: WebContents, relative: string): Promise<void> {
   const dev = uiDevServerUrl();
+  const locale = staticPageLocale(relative);
   if (!dev) {
-    await contents.loadFile(uiPageFile(relative));
+    await contents.loadFile(uiPageFile(relative), locale ? { query: { locale } } : undefined);
     return;
   }
-  const target = `${dev}/pages/${relative}`;
+  const target = uiPageUrl(relative);
   try {
     await contents.loadURL(target);
   } catch (error) {
@@ -315,15 +325,17 @@ async function loadUiPage(contents: WebContents, relative: string): Promise<void
 }
 
 async function loadErrorPage(contents: WebContents, url: string, error: string): Promise<void> {
+  const locale = getNativeLocale();
   const dev = uiDevServerUrl();
   if (dev) {
     const target = new URL(`${dev}/pages/${ERROR_PAGE}`);
     target.searchParams.set('url', url);
     target.searchParams.set('error', error);
+    target.searchParams.set('locale', locale);
     await contents.loadURL(target.href);
     return;
   }
-  await contents.loadFile(uiPageFile(ERROR_PAGE), { query: { url, error } });
+  await contents.loadFile(uiPageFile(ERROR_PAGE), { query: { url, error, locale } });
 }
 
 protocol.registerSchemesAsPrivileged([
@@ -340,7 +352,9 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-app.commandLine.appendSwitch('lang', 'zh-CN');
+// Chromium's own UI language follows the host. Interface copy is resolved from
+// persisted configuration in the renderer, which pushes the result back here.
+app.commandLine.appendSwitch('lang', localeFromHost(app.getLocale()) === 'en' ? 'en-US' : 'zh-CN');
 
 let win: BaseWindow | null = null;
 let backdropView: View | null = null;
@@ -450,6 +464,7 @@ let appPreferences: AppPreferences = {
   navCollapsed: true,
   searchEngine: DEFAULT_SEARCH_ENGINE,
   themeMode: 'system',
+  language: null,
   disabledTools: [],
   disabledSkills: [],
   automationSeedVersion: 0,
@@ -546,7 +561,9 @@ function resolveToolTab(tabId?: string | null): TabRuntime | null {
 function tabToolInfo(tab: TabRuntime): TabToolInfo {
   return {
     id: tab.id,
-    title: tab.view.webContents.getTitle() || (tab.lastUrl ? '新标签页' : '空白页'),
+    title:
+      tab.view.webContents.getTitle() ||
+      (tab.lastUrl ? nt('native.tab.newTab') : nt('native.tab.blank')),
     url: tab.loadingErrorPage ? tab.lastFailedUrl : tab.view.webContents.getURL(),
     active: isActiveTab(tab),
     owner: tab.owner,
@@ -584,7 +601,7 @@ function tabState(): TabsState {
     const contents = runtime.view.webContents;
     tabs.push({
       id: record.id,
-      title: contents.getTitle() || '新标签页',
+      title: contents.getTitle() || nt('native.tab.newTab'),
       url: runtime.loadingErrorPage ? runtime.lastFailedUrl : displayUrl(contents),
       loading: contents.isLoading(),
       canGoBack: contents.navigationHistory.canGoBack(),
@@ -603,7 +620,7 @@ function sectionState(): SectionState {
   return {
     activeSection,
     navCollapsed,
-    sections: NAV_SECTION_IDS.map((id) => ({ id, title: SECTION_DEFINITIONS[id].title })),
+    sections: NAV_SECTION_IDS.map((id) => ({ id, title: nt(SECTION_DEFINITIONS[id].titleKey) })),
   };
 }
 
@@ -731,6 +748,10 @@ function broadcastToUi(channel: string, payload: unknown): void {
       runtime.view.webContents.send(channel, payload);
     }
   }
+  const chatContents = chatSidecar?.view?.webContents;
+  if (chatContents && !chatContents.isDestroyed()) {
+    chatContents.send(channel, payload);
+  }
 }
 
 function windowChromeState(): WindowChromeState {
@@ -806,18 +827,29 @@ function providerHasSecret(provider: AgentProvider): boolean {
   return isLocalBaseUrl(provider.baseUrl) || providerSecretCache.has(provider.id);
 }
 
+const PROVIDER_REASON_KEYS: Record<AgentProviderUnavailableReason, MessageKey> = {
+  'consent-required': 'settings.providerReason.consentRequired',
+  'secret-missing': 'settings.providerReason.secretMissing',
+  'local-unreachable': 'settings.providerReason.localUnreachable',
+  'runtime-not-ready': 'settings.providerReason.runtimeNotReady',
+  'no-provider': 'settings.providerReason.noProvider',
+  'no-usable-provider': 'settings.providerReason.noUsableProvider',
+  'provider-missing': 'settings.providerReason.providerMissing',
+  'model-mismatch': 'settings.providerReason.modelMismatch',
+};
+
 function providerAvailability(provider: AgentProvider): {
   available: boolean;
-  reason: string | null;
+  reason: AgentProviderUnavailableReason | null;
 } {
   if (providerRequiresConsent(provider) && !provider.consent?.granted) {
-    return { available: false, reason: '需要在设置中确认云端数据共享' };
+    return { available: false, reason: 'consent-required' };
   }
   if (!providerHasSecret(provider)) {
-    return { available: false, reason: '未配置 API Key' };
+    return { available: false, reason: 'secret-missing' };
   }
   if (isLocalBaseUrl(provider.baseUrl) && localProviderReachable.get(provider.id) === false) {
-    return { available: false, reason: '本地模型端点不可达' };
+    return { available: false, reason: 'local-unreachable' };
   }
   return { available: true, reason: null };
 }
@@ -826,7 +858,7 @@ interface ChatSelectionStatus {
   selection: ChatSelection | null;
   provider: AgentProvider | null;
   available: boolean;
-  reason: string | null;
+  reason: AgentProviderUnavailableReason | null;
 }
 
 function chatSelectionStatus(): ChatSelectionStatus {
@@ -835,17 +867,17 @@ function chatSelectionStatus(): ChatSelectionStatus {
       selection: effectiveChatSelection(),
       provider: null,
       available: false,
-      reason: 'AI 运行时未就绪',
+      reason: 'runtime-not-ready',
     };
   }
   const selection = effectiveChatSelection();
   if (!selection || !agentProviderSettings) {
-    return { selection: null, provider: null, available: false, reason: '未配置 AI 提供商' };
+    return { selection: null, provider: null, available: false, reason: 'no-provider' };
   }
   const provider =
     agentProviderSettings.providers.find((entry) => entry.id === selection.providerId) ?? null;
   if (!provider) {
-    return { selection, provider: null, available: false, reason: '所选 AI 提供商不存在' };
+    return { selection, provider: null, available: false, reason: 'provider-missing' };
   }
   const availability = providerAvailability(provider);
   return {
@@ -923,7 +955,7 @@ function refreshAgentProviderStatus(): void {
       local: fallback ? isLocalBaseUrl(fallback.baseUrl) : false,
       available: false,
       degraded: true,
-      reason: agentHost ? '没有可用的 AI 提供商' : 'AI 运行时未就绪',
+      reason: agentHost ? 'no-usable-provider' : 'runtime-not-ready',
       checkedAt: Date.now(),
     });
     return;
@@ -1011,7 +1043,7 @@ async function testProviderConnection(provider: AgentProvider): Promise<AgentPro
   const local = isLocalBaseUrl(provider.baseUrl);
   const secret = local ? null : providerSecretCache.get(provider.id);
   if (!local && !secret) {
-    return { ok: false, reachable: false, status: null, message: '未配置 API Key' };
+    return { ok: false, reachable: false, status: null, code: 'secret-missing' };
   }
 
   const base = provider.baseUrl.replace(/\/+$/, '');
@@ -1037,7 +1069,7 @@ async function testProviderConnection(provider: AgentProvider): Promise<AgentPro
         ok: false,
         reachable: false,
         status: response.status,
-        message: '认证失败，请检查 API Key',
+        code: 'unauthorized',
       };
     }
     if (!response.ok) {
@@ -1045,7 +1077,7 @@ async function testProviderConnection(provider: AgentProvider): Promise<AgentPro
         ok: false,
         reachable: false,
         status: response.status,
-        message: `请求失败（HTTP ${response.status}）`,
+        code: 'http-error',
       };
     }
     const models: string[] = [];
@@ -1069,11 +1101,11 @@ async function testProviderConnection(provider: AgentProvider): Promise<AgentPro
       reachable: true,
       status: response.status,
       models: [...new Set(models)].sort((a, b) => a.localeCompare(b)),
-      message: '连接成功',
+      code: 'connected',
     };
   } catch {
     if (local) localProviderReachable.set(provider.id, false);
-    return { ok: false, reachable: false, status: null, message: '网络不可达' };
+    return { ok: false, reachable: false, status: null, code: 'unreachable' };
   } finally {
     clearTimeout(timer);
   }
@@ -1188,6 +1220,7 @@ function loadAppPreferences(): AppPreferences {
       navCollapsed: raw.navCollapsed !== false,
       searchEngine: normalizeSearchEngine(raw.searchEngine),
       themeMode: normalizeThemeMode(raw.themeMode),
+      language: raw.language === 'en' || raw.language === 'zh-CN' ? raw.language : null,
       disabledTools: normalizeDisabledTools(raw.disabledTools),
       disabledSkills: sanitizeDisabledSkillNames(raw.disabledSkills),
       automationSeedVersion:
@@ -1210,6 +1243,7 @@ function loadAppPreferences(): AppPreferences {
       navCollapsed: true,
       searchEngine: DEFAULT_SEARCH_ENGINE,
       themeMode: 'system',
+      language: null,
       disabledTools: [],
       disabledSkills: [],
       automationSeedVersion: 0,
@@ -1435,27 +1469,32 @@ function updateTrayMenu(): void {
   if (!tray) return;
   const active = agentRunManager?.getActiveRun() ?? null;
   const statusLabels: Record<string, string> = {
-    queued: '准备中',
-    running: '运行中',
-    paused: '已暂停',
-    waiting_for_user: '等待接管',
-    interrupted: '已中断',
+    queued: nt('native.agentStatus.queued'),
+    running: nt('native.agentStatus.running'),
+    paused: nt('native.agentStatus.paused'),
+    waiting_for_user: nt('native.agentStatus.waitingForUser'),
+    interrupted: nt('native.agentStatus.interrupted'),
   };
-  const statusLabel = active ? statusLabels[active.status] || active.status : '未运行';
+  const statusLabel = active
+    ? statusLabels[active.status] || active.status
+    : nt('native.tray.notRunning');
   const items: MenuItemConstructorOptions[] = [
-    { label: `显示 ${APP_DISPLAY_NAME}`, click: showMainWindow },
     {
-      label: '新建标签页',
+      label: nt('native.tray.showApp', { app: APP_DISPLAY_NAME }),
+      click: showMainWindow,
+    },
+    {
+      label: nt('native.tray.newTab'),
       click: () => {
         void createPageTab(null).then(showMainWindow);
       },
     },
     { type: 'separator' },
-    { label: `Agent：${statusLabel}`, enabled: false },
+    { label: nt('native.tray.agent', { status: statusLabel }), enabled: false },
   ];
   if (active && active.status === 'running') {
     items.push({
-      label: '暂停 Agent',
+      label: nt('native.tray.pause'),
       click: () => {
         void agentRunManager?.pause(active.id).catch(() => undefined);
       },
@@ -1468,7 +1507,7 @@ function updateTrayMenu(): void {
       active.status === 'interrupted')
   ) {
     items.push({
-      label: '恢复 Agent',
+      label: nt('native.tray.resume'),
       click: () => {
         void agentRunManager?.resume(active.id).catch(() => undefined);
       },
@@ -1476,15 +1515,15 @@ function updateTrayMenu(): void {
   }
   if (active) {
     items.push({
-      label: '停止 Agent',
+      label: nt('native.tray.stop'),
       click: () => {
         void agentRunManager?.stop(active.id).catch(() => undefined);
       },
     });
   }
-  items.push({ type: 'separator' }, { label: '退出', role: 'quit' });
+  items.push({ type: 'separator' }, { label: nt('native.tray.quit'), role: 'quit' });
   tray.setContextMenu(Menu.buildFromTemplate(items));
-  tray.setToolTip(`${APP_DISPLAY_NAME} · Agent ${statusLabel}`);
+  tray.setToolTip(nt('native.tray.tooltip', { app: APP_DISPLAY_NAME, status: statusLabel }));
 }
 
 function setupTray(): void {
@@ -1588,8 +1627,8 @@ function resolvePermission(id: string, allowed: boolean): boolean {
 function requestConfirmation(
   title: string,
   message: string,
-  confirmLabel = '允许',
-  denyLabel = '拒绝'
+  confirmLabel = nt('native.dialog.allow'),
+  denyLabel = nt('native.dialog.deny')
 ): Promise<boolean> {
   if (!chromeView || !win) return Promise.resolve(false);
   return new Promise((resolve) => {
@@ -2273,6 +2312,24 @@ function zoomReset(): void {
   applyZoom(null);
 }
 
+/** (Re)build the application menu so it follows the current interface locale. */
+function installMenu(): void {
+  installApplicationMenu(
+    {
+      focusAddressBar,
+      back,
+      forward,
+      reload,
+      stop,
+      toggleDevTools,
+      zoomIn,
+      zoomOut,
+      zoomReset,
+    },
+    nt
+  );
+}
+
 function showPageContextMenu(tab: TabRuntime, params: ContextMenuParams): void {
   const contents = tab.view.webContents;
   const template: MenuItemConstructorOptions[] = [];
@@ -2280,11 +2337,11 @@ function showPageContextMenu(tab: TabRuntime, params: ContextMenuParams): void {
   if (params.linkURL) {
     template.push(
       {
-        label: '在新位置打开链接',
+        label: nt('native.context.openLink'),
         click: () => void navigateTab(tab, params.linkURL),
       },
       {
-        label: '复制链接',
+        label: nt('native.context.copyLink'),
         click: () => clipboard.writeText(params.linkURL),
       },
       { type: 'separator' }
@@ -2293,45 +2350,48 @@ function showPageContextMenu(tab: TabRuntime, params: ContextMenuParams): void {
 
   if (params.srcURL) {
     template.push({
-      label: params.mediaType === 'image' ? '保存图片' : '保存媒体',
+      label:
+        params.mediaType === 'image'
+          ? nt('native.context.saveImage')
+          : nt('native.context.saveMedia'),
       click: () => contents.downloadURL(params.srcURL),
     });
   }
 
   if (params.isEditable) {
     template.push(
-      { label: '剪切', click: () => contents.cut() },
-      { label: '复制', click: () => contents.copy() },
-      { label: '粘贴', click: () => contents.paste() },
-      { label: '全选', click: () => contents.selectAll() }
+      { label: nt('native.context.cut'), click: () => contents.cut() },
+      { label: nt('native.context.copy'), click: () => contents.copy() },
+      { label: nt('native.context.paste'), click: () => contents.paste() },
+      { label: nt('native.context.selectAll'), click: () => contents.selectAll() }
     );
   } else if (params.selectionText) {
-    template.push({ label: '复制', click: () => contents.copy() });
+    template.push({ label: nt('native.context.copy'), click: () => contents.copy() });
   }
   if (template.length > 0) template.push({ type: 'separator' });
 
   template.push(
     {
-      label: '后退',
+      label: nt('native.context.back'),
       enabled: contents.navigationHistory.canGoBack(),
       click: () => contents.navigationHistory.goBack(),
     },
     {
-      label: '前进',
+      label: nt('native.context.forward'),
       enabled: contents.navigationHistory.canGoForward(),
       click: () => contents.navigationHistory.goForward(),
     },
-    { label: '刷新', click: () => contents.reload() },
+    { label: nt('native.context.reload'), click: () => contents.reload() },
     { type: 'separator' },
     {
-      label: '检查元素',
+      label: nt('native.context.inspect'),
       click: () => {
         if (!contents.isDevToolsOpened()) contents.openDevTools({ mode: 'detach' });
         contents.inspectElement(params.x, params.y);
       },
     },
     {
-      label: '开发者工具',
+      label: nt('native.context.devtools'),
       click: () => {
         if (contents.isDevToolsOpened()) contents.closeDevTools();
         else contents.openDevTools({ mode: 'detach' });
@@ -2785,10 +2845,10 @@ async function confirmUserTabClose(tab: TabRuntime): Promise<boolean> {
   if (!win) return false;
   const title = tab.view.webContents.getTitle() || tab.lastUrl || tab.id;
   return requestConfirmation(
-    'AI 请求关闭用户标签',
-    `关闭“${title}”？这个标签由你打开；只有明确允许时 AI 才能关闭它。`,
-    '关闭标签',
-    '保留标签'
+    nt('native.dialog.agentCloseTitle'),
+    nt('native.dialog.agentCloseMessage', { title }),
+    nt('native.dialog.agentCloseAllow'),
+    nt('native.dialog.agentCloseDeny')
   );
 }
 
@@ -3523,6 +3583,7 @@ function registerIpc(): void {
         navCollapsed: true,
         searchEngine: DEFAULT_SEARCH_ENGINE,
         themeMode: 'system',
+        language: null,
         disabledTools: [],
         disabledSkills: [],
         automationSeedVersion: 0,
@@ -3547,6 +3608,35 @@ function registerIpc(): void {
       return { ok: true, preferences: setLaunchAtLogin(enabled) };
     } catch (error) {
       return { ok: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle(IPC.appSetLanguage, (event, raw: unknown) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, error: 'invalid-input' };
+    }
+    const value = (raw as Record<string, unknown>).language;
+    const language = value === 'en' || value === 'zh-CN' ? value : null;
+    try {
+      appPreferences = { ...appPreferences, language };
+      setNativeLocale(language);
+      persistAppPreferences();
+      installMenu();
+      updateTrayMenu();
+      publishSection();
+      return { ok: true, preferences: appPreferences };
+    } catch (error) {
+      return { ok: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle(IPC.appGetHostLocale, (event) => {
+    if (!isTrusted(event)) return null;
+    try {
+      return app.getLocale();
+    } catch {
+      return null;
     }
   });
 
@@ -3748,13 +3838,15 @@ function registerIpc(): void {
         workingDir = null;
       } else if (typeof workingDirRaw === 'string') {
         const trimmed = workingDirRaw.trim();
-        if (!path.isAbsolute(trimmed)) return { ok: false, error: '工作目录必须是绝对路径' };
+        if (!path.isAbsolute(trimmed)) {
+          return { ok: false, error: nt('settings.workingDirAbsolute') };
+        }
         try {
           if (!fs.statSync(trimmed).isDirectory()) {
-            return { ok: false, error: '工作目录不是一个文件夹' };
+            return { ok: false, error: nt('settings.workingDirNotDir') };
           }
         } catch {
-          return { ok: false, error: '工作目录不存在' };
+          return { ok: false, error: nt('settings.workingDirMissing') };
         }
         workingDir = trimmed;
       } else {
@@ -3836,7 +3928,7 @@ function registerIpc(): void {
       else if (action === 'stop') await copilotManager.stop();
       else await copilotManager.takeover();
       if (action === 'stop' || action === 'takeover') {
-        approvalBroker?.dropAll('运行已停止，审批已取消');
+        approvalBroker?.dropAll(nt('copilot.droppedRunning'));
       }
       broadcastCopilot();
       return { ok: true, state: copilotState() };
@@ -4336,17 +4428,7 @@ async function createWindow(): Promise<void> {
   });
 
   registerIpc();
-  installApplicationMenu({
-    focusAddressBar,
-    back,
-    forward,
-    reload,
-    stop,
-    toggleDevTools,
-    zoomIn,
-    zoomOut,
-    zoomReset,
-  });
+  installMenu();
 
   attachActiveContent(false);
   prepareOmniboxOverlay();
@@ -4475,6 +4557,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(async () => {
     appPreferences = loadAppPreferences();
+    setNativeLocale(appPreferences.language);
     rememberedWindowState = loadWindowState(windowStatePath());
     bootThemeResolved = applyNativeTheme(appPreferences.themeMode);
     historyStore = openHistoryStore();
@@ -4531,7 +4614,7 @@ if (!app.requestSingleInstanceLock()) {
         prepareRun: async () => {
           const chat = chatSelectionStatus();
           if (!chat.available) {
-            return { error: chat.reason ?? 'AI 对话不可用' };
+            return { error: chat.reason ?? nt('copilot.unavailable') };
           }
           const tab = activePageTab();
           let targetUrl: string | null = null;
@@ -4625,14 +4708,14 @@ if (!app.requestSingleInstanceLock()) {
           const run = agentRunManager?.getRun(runId);
           const taskId = run?.metadata?.taskId;
           if (typeof taskId !== 'string' || !taskId) {
-            throw new Error('process_media 只能由自动任务调用。');
+            throw new Error(nt('automation.error.processMediaOnly'));
           }
           const task = automationTaskStore?.get(taskId);
-          if (!task) throw new Error('自动任务不存在，可能已被删除。');
+          if (!task) throw new Error(nt('automation.error.taskMissing'));
           const provider = agentProviderSettings?.providers.find(
             (entry) => entry.id === task.providerId
           );
-          if (!provider) throw new Error('自动任务所选的 AI 提供商不存在。');
+          if (!provider) throw new Error(nt('automation.error.taskProviderMissing'));
           return resolveTaskVisionTarget(task.modelId, provider);
         },
       });
@@ -4702,16 +4785,16 @@ if (!app.requestSingleInstanceLock()) {
           copilot,
           getSettings: () => agentProviderSettings,
           checkProvider: (task: AutomationTask) => {
-            if (!agentHost) return 'AI 运行时未就绪';
+            if (!agentHost) return nt('settings.providerReason.runtimeNotReady');
             const current = agentProviderSettings;
-            if (!current) return '未配置 AI 提供商';
+            if (!current) return nt('settings.providerReason.noProvider');
             const provider = current.providers.find((entry) => entry.id === task.providerId);
-            if (!provider) return '所选 AI 提供商不存在';
+            if (!provider) return nt('settings.providerReason.providerMissing');
             if (!provider.models.some((model) => model.id === task.modelId)) {
-              return '所选模型不属于该提供商';
+              return nt('settings.providerReason.modelMismatch');
             }
             const availability = providerAvailability(provider);
-            return availability.available ? null : availability.reason;
+            return availability.reason ? nt(PROVIDER_REASON_KEYS[availability.reason]) : null;
           },
           onChanged: () => {
             broadcastAutomations();
@@ -4772,22 +4855,23 @@ if (!app.requestSingleInstanceLock()) {
           resolveRunConfig: (run) => {
             if (run.metadata?.origin === 'automation') {
               const taskId = run.metadata.taskId;
-              if (typeof taskId !== 'string' || !taskId) throw new Error('自动任务标识缺失');
+              if (typeof taskId !== 'string' || !taskId)
+                throw new Error(nt('automation.error.taskIdMissing'));
               const task = automationTaskStore?.get(taskId);
-              if (!task) throw new Error('自动任务不存在，可能已被删除');
+              if (!task) throw new Error(nt('automation.error.taskMissing'));
               const current = agentProviderSettings;
-              if (!current) throw new Error('未配置可用的 AI 提供商');
+              if (!current) throw new Error(nt('automation.error.noUsableProvider'));
               const provider = current.providers.find((entry) => entry.id === task.providerId);
-              if (!provider) throw new Error('自动任务的 AI 提供商不存在');
+              if (!provider) throw new Error(nt('automation.error.taskProviderMissing'));
               if (!provider.models.some((model) => model.id === task.modelId)) {
-                throw new Error('自动任务的模型不存在');
+                throw new Error(nt('automation.error.taskModelMissing'));
               }
               if (providerRequiresConsent(provider) && !provider.consent?.granted) {
-                throw new Error('所选 AI 提供商需要先确认云端数据共享');
+                throw new Error(nt('automation.error.consentRequired'));
               }
               const local = isLocalBaseUrl(provider.baseUrl);
               const secret = local ? null : providerSecretCache.get(provider.id);
-              if (!local && !secret) throw new Error('所选 AI 提供商未配置 API Key');
+              if (!local && !secret) throw new Error(nt('automation.error.secretMissing'));
               const root = resolveChatWorkspaceRoot();
               let workspaceContext = null;
               let skills: WorkspaceSkill[] | null = null;
@@ -4831,15 +4915,15 @@ if (!app.requestSingleInstanceLock()) {
             }
             const current = agentProviderSettings;
             const selection = effectiveChatSelection();
-            if (!current || !selection) throw new Error('未配置可用的 AI 提供商');
+            if (!current || !selection) throw new Error(nt('automation.error.noUsableProvider'));
             const provider = current.providers.find((entry) => entry.id === selection.providerId);
-            if (!provider) throw new Error('所选 AI 提供商不存在');
+            if (!provider) throw new Error(nt('settings.providerReason.providerMissing'));
             if (providerRequiresConsent(provider) && !provider.consent?.granted) {
-              throw new Error('所选 AI 提供商需要先确认云端数据共享');
+              throw new Error(nt('automation.error.consentRequired'));
             }
             const local = isLocalBaseUrl(provider.baseUrl);
             const secret = local ? null : providerSecretCache.get(provider.id);
-            if (!local && !secret) throw new Error('所选 AI 提供商未配置 API Key');
+            if (!local && !secret) throw new Error(nt('automation.error.secretMissing'));
             const root = resolveChatWorkspaceRoot();
             let workspaceContext = null;
             let skills: WorkspaceSkill[] | null = null;
@@ -5020,7 +5104,7 @@ app.on('will-quit', () => {
   dockIndicator = null;
   signInMonitor?.dispose();
   signInMonitor = null;
-  approvalBroker?.dropAll('应用正在退出，审批已取消');
+  approvalBroker?.dropAll(nt('copilot.droppedExit'));
   approvalBroker = null;
   automationScheduler?.stop();
   automationScheduler = null;

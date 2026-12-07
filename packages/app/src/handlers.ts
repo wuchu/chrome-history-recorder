@@ -11,7 +11,11 @@ import type { VisionClient } from './vision/client';
 import type { ConfigStore } from './config-store';
 import type { EventBus } from './event-bus';
 import type { AppConfig } from './types';
-import type { WorkspaceInfo, WorkspaceUpdateResult } from './workspace-config';
+import {
+  WorkspaceConfigError,
+  type WorkspaceInfo,
+  type WorkspaceUpdateResult,
+} from './workspace-config';
 import { processMediaBatch, type ProcessMediaParams } from './media-processing';
 import {
   defaultMediaStoragePath,
@@ -40,6 +44,9 @@ export function createAppExternalHandler(dependencies: AppHandlerDependencies): 
     switch (method) {
       case 'getConfig':
         return store.get();
+
+      case 'getConfigStatus':
+        return { config: store.get(), hasPersistedConfig: store.hasPersistedConfig() };
 
       case 'trashFile': {
         const hash = typeof params.hash === 'string' ? params.hash : '';
@@ -85,8 +92,22 @@ export function createAppExternalHandler(dependencies: AppHandlerDependencies): 
 
       case 'setWorkspacePath': {
         const target = typeof params.path === 'string' ? params.path.trim() : '';
-        const { pendingPath } = workspace.setPath(target);
-        return { success: true, restartRequired: true, pendingPath };
+        try {
+          const { pendingPath } = workspace.setPath(target);
+          return { success: true, restartRequired: true, pendingPath };
+        } catch (error) {
+          // Keep the Chinese message for logs, and carry the structured code
+          // so the renderer can produce the same rejection in its own locale.
+          if (error instanceof WorkspaceConfigError) {
+            return {
+              success: false,
+              error: error.message,
+              code: error.code,
+              params: error.params,
+            };
+          }
+          throw error;
+        }
       }
 
       case 'getMediaStorageInfo':

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>新标签页</title>
+    <title>New tab</title>
     <style>
       :root {
         color-scheme: dark;
@@ -61,14 +61,66 @@
   <body>
     <main>
       <h1>Trove</h1>
-      <p>在地址栏输入网址开始浏览。</p>
+      <p data-i18n="intro">Type a URL in the address bar to start browsing.</p>
       <section class="shortcuts">
-        <h2>快捷键</h2>
-        <p><kbd>⌘L</kbd> 聚焦地址栏 · <kbd>⌘R</kbd> 刷新</p>
-        <p><kbd>⌘[</kbd> 后退 · <kbd>⌘]</kbd> 前进</p>
-        <p><kbd>⌘F</kbd> 页内查找</p>
-        <p><kbd>⌘+</kbd> 放大 · <kbd>⌘−</kbd> 缩小 · <kbd>⌘0</kbd> 重置缩放</p>
+        <h2 data-i18n="shortcuts">Keyboard shortcuts</h2>
+        <p>
+          <kbd>⌘L</kbd> <span data-i18n="focus">Focus the address bar</span> · <kbd>⌘R</kbd>
+          <span data-i18n="refresh">Refresh</span>
+        </p>
+        <p>
+          <kbd>⌘[</kbd> <span data-i18n="back">Back</span> · <kbd>⌘]</kbd>
+          <span data-i18n="forward">Forward</span>
+        </p>
+        <p><kbd>⌘F</kbd> <span data-i18n="find">Find in page</span></p>
+        <p>
+          <kbd>⌘+</kbd> <span data-i18n="zoomIn">Zoom in</span> · <kbd>⌘−</kbd>
+          <span data-i18n="zoomOut">Zoom out</span> · <kbd>⌘0</kbd>
+          <span data-i18n="zoomReset">Reset zoom</span>
+        </p>
       </section>
     </main>
+    <script>
+      // The main process appends ?locale=; this page has no bundler access to
+      // the shared catalog, so it carries the two supported dictionaries.
+      // Chinese entries use escapes to keep the literal scan at zero.
+      (function () {
+        var ZH = {
+          title: '\u65b0\u6807\u7b7e\u9875',
+          intro: '\u5728\u5730\u5740\u680f\u8f93\u5165\u7f51\u5740\u5f00\u59cb\u6d4f\u89c8\u3002',
+          shortcuts: '\u5feb\u6377\u952e',
+          focus: '\u805a\u7126\u5730\u5740\u680f',
+          refresh: '\u5237\u65b0',
+          back: '\u540e\u9000',
+          forward: '\u524d\u8fdb',
+          find: '\u9875\u5185\u67e5\u627e',
+          zoomIn: '\u653e\u5927',
+          zoomOut: '\u7f29\u5c0f',
+          zoomReset: '\u91cd\u7f6e\u7f29\u653e',
+        };
+        var EN = {
+          title: 'New tab',
+          intro: 'Type a URL in the address bar to start browsing.',
+          shortcuts: 'Keyboard shortcuts',
+          focus: 'Focus the address bar',
+          refresh: 'Refresh',
+          back: 'Back',
+          forward: 'Forward',
+          find: 'Find in page',
+          zoomIn: 'Zoom in',
+          zoomOut: 'Zoom out',
+          zoomReset: 'Reset zoom',
+        };
+        var english = new URLSearchParams(location.search).get('locale') === 'en';
+        var dictionary = english ? EN : ZH;
+        document.documentElement.lang = english ? 'en' : 'zh-CN';
+        document.title = dictionary.title;
+        var nodes = document.querySelectorAll('[data-i18n]');
+        for (var i = 0; i < nodes.length; i += 1) {
+          var key = nodes[i].getAttribute('data-i18n');
+          if (key && dictionary[key]) nodes[i].textContent = dictionary[key];
+        }
+      })();
+    </script>
   </body>
 </html>

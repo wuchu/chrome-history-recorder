@@ -1,3 +1,4 @@
+import { isLocale, SOURCE_LOCALE, translate } from 'i18n';
 import type {
   BackendEvent,
   BackendInfo,
@@ -7,6 +8,7 @@ import type {
   LibraryToolbarState,
 } from '../bridge/types';
 import type {
+  ConfigStatus,
   ExtensionConfig,
   MediaStorageInfo,
   MediaStorageUpdateResult,
@@ -21,9 +23,22 @@ import type {
   WorkspaceConfigInfo,
   WorkspacePathUpdateResult,
 } from './types';
+import { readLocal } from './preferences';
 
 const DEFAULT_MEDIA_BASE_URL = 'http://localhost:18766';
 let mediaBaseUrl = DEFAULT_MEDIA_BASE_URL;
+
+// Keep in sync with `LOCALE_STORAGE_KEY` in the locale provider. This module
+// sits below React, so it reads the cached locale instead of the context.
+const LOCALE_CACHE_KEY = 'trove.locale';
+
+type TransportErrorKey = 'console.error.backendUnavailable' | 'console.error.backendRequestFailed';
+
+/** Interim: transport errors follow the cached interface locale. */
+function transportError(key: TransportErrorKey): string {
+  const cached = readLocal(LOCALE_CACHE_KEY);
+  return translate(isLocale(cached) ? cached : SOURCE_LOCALE, key);
+}
 
 /**
  * Resolve the desktop bridge lazily so modules stay importable in tests and
@@ -49,12 +64,12 @@ interface BackendEnvelope<T> {
 async function request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   const response = await api().backendRequest(method, params);
   if (!response || !response.ok || !response.result) {
-    throw new Error(response?.error || '后端不可用');
+    throw new Error(response?.error || transportError('console.error.backendUnavailable'));
   }
 
   const result = response.result as BackendEnvelope<T>;
   if (result.success === false) {
-    throw new Error(result.error || '后端请求失败');
+    throw new Error(result.error || transportError('console.error.backendRequestFailed'));
   }
 
   return result.data as T;
@@ -102,6 +117,11 @@ export function onLibraryToolbarCommand(
 
 export function getConfig(): Promise<ExtensionConfig> {
   return request<ExtensionConfig>('getConfig');
+}
+
+/** Configuration plus whether a config file exists, for one-time locale detection. */
+export function getConfigStatus(): Promise<ConfigStatus> {
+  return request<ConfigStatus>('getConfigStatus');
 }
 
 export async function updateConfig(updates: Partial<ExtensionConfig>): Promise<void> {

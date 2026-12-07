@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SOURCE_LOCALE, translate, type MessageKey, type MessageParams } from 'i18n';
 import {
   activeTurnOf,
   activityLabel,
@@ -10,6 +11,8 @@ import {
   turnStatusLine,
 } from '../src/chat/view-model';
 import type { ChatThread, ChatToolCard, ChatTurnView, CopilotState } from 'desktop/ipc/contract';
+
+const t = (key: MessageKey, params?: MessageParams) => translate(SOURCE_LOCALE, key, params);
 
 function tool(status: string): ChatToolCard {
   return {
@@ -90,6 +93,7 @@ describe('groupThreads', () => {
         thread('today', local(2026, 0, 15, 9)),
         thread('pinned-old', local(2025, 9, 1), true),
       ],
+      t,
       local(2026, 0, 15, 12)
     );
 
@@ -109,6 +113,7 @@ describe('groupThreads', () => {
   it('treats the seven-day boundary as the first day of the week bucket', () => {
     const groups = groupThreads(
       [thread('edge', local(2026, 0, 9)), thread('just-outside', local(2026, 0, 8))],
+      t,
       local(2026, 0, 15, 12)
     );
 
@@ -121,7 +126,7 @@ describe('groupThreads', () => {
   });
 
   it('returns no groups without threads', () => {
-    expect(groupThreads([], Date.now())).toEqual([]);
+    expect(groupThreads([], t, Date.now())).toEqual([]);
   });
 });
 
@@ -155,8 +160,8 @@ describe('copilot view model', () => {
     expect(toolStatus(tool('started'))).toBe('loading');
     expect(toolStatus(tool('completed'))).toBe('success');
     expect(toolStatus(tool('skipped'))).toBe('abort');
-    expect(toolDescription(tool('completed'))).toContain('matches goal');
-    expect(toolDescription(tool('completed'))).toContain('0.9');
+    expect(toolDescription(tool('completed'), t)).toContain('matches goal');
+    expect(toolDescription(tool('completed'), t)).toContain('0.9');
   });
 
   it('selects the active turn or the latest non-terminal run', () => {
@@ -182,13 +187,13 @@ describe('copilot view model', () => {
 
   it('builds context and status text', () => {
     const base = state();
-    expect(contextText(base)).toContain('Example');
-    expect(contextText(base)).toContain('Ollama');
+    expect(contextText(base, t)).toContain('Example');
+    expect(contextText(base, t)).toContain('Ollama');
     const backgroundState = state({
       activeTab: { ...base.activeTab!, id: 'tab-2', title: '媒体库' },
       agentTargetTab: { ...base.activeTab!, title: 'Example' },
     });
-    expect(contextText(backgroundState)).toContain('AI 目标：Example');
+    expect(contextText(backgroundState, t)).toContain('AI 目标：Example');
 
     const turn = {
       id: 'turn-1',
@@ -206,9 +211,9 @@ describe('copilot view model', () => {
       },
       tools: [],
     } as unknown as ChatTurnView;
-    expect(turnStatusLine(turn, 2)).toContain('运行中');
-    expect(turnStatusLine(turn, 2)).toContain('保存 3');
-    expect(turnStatusLine(turn, 2)).toContain('排队 2');
+    expect(turnStatusLine(turn, 2, t)).toContain('运行中');
+    expect(turnStatusLine(turn, 2, t)).toContain('保存 3');
+    expect(turnStatusLine(turn, 2, t)).toContain('排队 2');
   });
 
   it('derives live activity from the active or newest live turn', () => {
@@ -256,15 +261,15 @@ describe('copilot view model', () => {
   });
 
   it('labels queued and live activity', () => {
-    expect(activityLabel({ kind: 'queued', turn: chatTurn(), count: 1 })).toBe(
+    expect(activityLabel({ kind: 'queued', turn: chatTurn(), count: 1 }, t)).toBe(
       '已排队，等待当前任务完成…'
     );
-    expect(activityLabel({ kind: 'queued', turn: chatTurn(), count: 3 })).toContain('排队 3');
-    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'paused' }) })).toBe('已暂停');
-    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'waiting_for_user' }) })).toBe(
+    expect(activityLabel({ kind: 'queued', turn: chatTurn(), count: 3 }, t)).toContain('排队 3');
+    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'paused' }) }, t)).toBe('已暂停');
+    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'waiting_for_user' }) }, t)).toBe(
       '等待你接管页面…'
     );
-    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'running' }) })).toBe(
+    expect(activityLabel({ kind: 'live', turn: chatTurn({ status: 'running' }) }, t)).toBe(
       '正在思考…'
     );
   });

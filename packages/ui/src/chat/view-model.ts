@@ -1,27 +1,31 @@
 import type { ChatThread, ChatToolCard, ChatTurnView, CopilotState } from 'desktop/ipc/contract';
+import type { MessageKey, MessageParams } from 'i18n';
+import { PROVIDER_REASON_KEYS } from '../i18n/provider-reason';
 
-const TURN_LABELS: Record<string, string> = {
-  queued: '排队中',
-  running: '运行中',
-  paused: '已暂停',
-  waiting_for_user: '等待接管',
-  completed: '已完成',
-  failed: '失败',
-  stopped: '已停止',
-  interrupted: '已中断',
-  answered: '已回复',
+export type Translate = (key: MessageKey, params?: MessageParams) => string;
+
+const TURN_LABELS: Record<string, MessageKey> = {
+  queued: 'chat.turn.queued',
+  running: 'chat.turn.running',
+  paused: 'chat.turn.paused',
+  waiting_for_user: 'chat.turn.waitingForUser',
+  completed: 'chat.turn.completed',
+  failed: 'chat.turn.failed',
+  stopped: 'chat.turn.stopped',
+  interrupted: 'chat.turn.interrupted',
+  answered: 'chat.turn.answered',
 };
 
-export const PERMISSION_LABELS: Record<string, string> = {
-  auto: '自动（只读）',
-  ask: '每次询问',
-  full: '完全放行',
+export const PERMISSION_LABELS: Record<string, MessageKey> = {
+  auto: 'chat.permission.auto',
+  ask: 'chat.permission.ask',
+  full: 'chat.permission.full',
 };
 
-export const STARTERS = [
-  { key: 'observe', label: '总结当前页面' },
-  { key: 'media', label: '找出并保存当前页面的媒体' },
-  { key: 'tabs', label: '列出所有页面标签' },
+export const STARTERS: Array<{ key: string; labelKey: MessageKey }> = [
+  { key: 'observe', labelKey: 'chat.starter.observe' },
+  { key: 'media', labelKey: 'chat.starter.media' },
+  { key: 'tabs', labelKey: 'chat.starter.tabs' },
 ];
 
 type ThreadGroupKey = 'pinned' | 'today' | 'yesterday' | 'week' | 'earlier';
@@ -32,12 +36,12 @@ interface ThreadGroup {
   threads: ChatThread[];
 }
 
-const THREAD_GROUP_LABELS: Record<ThreadGroupKey, string> = {
-  pinned: '置顶',
-  today: '今天',
-  yesterday: '昨天',
-  week: '7 天',
-  earlier: '更早',
+const THREAD_GROUP_LABELS: Record<ThreadGroupKey, MessageKey> = {
+  pinned: 'chat.group.pinned',
+  today: 'chat.group.today',
+  yesterday: 'chat.group.yesterday',
+  week: 'chat.group.week',
+  earlier: 'chat.group.earlier',
 };
 
 function startOfDay(timestamp: number): number {
@@ -50,7 +54,7 @@ function startOfDay(timestamp: number): number {
  * Group threads for the history drawer: pinned first, then local-calendar
  * recency buckets. Pinned threads never appear in a recency bucket.
  */
-export function groupThreads(threads: ChatThread[], now = Date.now()): ThreadGroup[] {
+export function groupThreads(threads: ChatThread[], t: Translate, now = Date.now()): ThreadGroup[] {
   const today = startOfDay(now);
   const yesterday = startOfDay(today - 24 * 60 * 60 * 1000);
   const week = startOfDay(today - 6 * 24 * 60 * 60 * 1000);
@@ -74,7 +78,7 @@ export function groupThreads(threads: ChatThread[], now = Date.now()): ThreadGro
   const order: ThreadGroupKey[] = ['pinned', 'today', 'yesterday', 'week', 'earlier'];
   return order
     .filter((key) => buckets[key].length > 0)
-    .map((key) => ({ key, label: THREAD_GROUP_LABELS[key], threads: buckets[key] }));
+    .map((key) => ({ key, label: t(THREAD_GROUP_LABELS[key]), threads: buckets[key] }));
 }
 
 export function activeTurnOf(state: CopilotState | null): ChatTurnView | null {
@@ -125,33 +129,48 @@ export function activityOf(state: CopilotState | null): TurnActivity | null {
   return null;
 }
 
-export function activityLabel(activity: TurnActivity): string {
+export function activityLabel(activity: TurnActivity, t: Translate): string {
   if (activity.kind === 'queued') {
     return activity.count > 1
-      ? `已排队，等待当前任务完成… · 排队 ${activity.count}`
-      : '已排队，等待当前任务完成…';
+      ? `${t('chat.activity.queued')} · ${t('chat.status.queued', { count: activity.count })}`
+      : t('chat.activity.queued');
   }
-  if (activity.turn.status === 'paused') return '已暂停';
-  if (activity.turn.status === 'waiting_for_user') return '等待你接管页面…';
-  return '正在思考…';
+  if (activity.turn.status === 'paused') return t('chat.activity.paused');
+  if (activity.turn.status === 'waiting_for_user') return t('chat.activity.waiting');
+  return t('chat.activity.thinking');
 }
 
-export function contextText(state: CopilotState | null): string {
-  if (!state) return '正在连接 Copilot…';
+export function contextText(state: CopilotState | null, t: Translate): string {
+  if (!state) return t('chat.context.connecting');
   const active = state.activeTab;
   const provider = state.provider;
   const providerName = state.providerName ?? provider?.providerName ?? 'AI';
   const providerText = provider
     ? provider.degraded
-      ? `AI 降级：${provider.reason || '模型不可用'}`
+      ? t('chat.context.degraded', {
+          reason: provider.reason
+            ? t(PROVIDER_REASON_KEYS[provider.reason])
+            : t('chat.context.modelUnavailable'),
+        })
       : `${providerName}${state.modelId ? ` · ${state.modelId}` : ''}`
     : '';
-  if (!active) return providerText ? `无页面 · ${providerText}` : '无页面';
-  const target =
-    state.agentTargetTab && state.agentTargetTab.id !== active.id
-      ? ` · AI 目标：${state.agentTargetTab.title || '页面标签'}`
-      : '';
-  return `上下文：${active.title || '新标签页'}${active.owner === 'agent' ? ' · AI 控制中' : ''} · ${state.tabs.length} 个标签${target}${providerText ? ` · ${providerText}` : ''}`;
+  const parts: string[] = [];
+  if (!active) {
+    parts.push(t('chat.context.noPage'));
+  } else {
+    parts.push(t('chat.context.active', { title: active.title || t('chat.context.newTab') }));
+    if (active.owner === 'agent') parts.push(t('chat.context.controlling'));
+    parts.push(t('chat.context.tabCount', { count: state.tabs.length }));
+    if (state.agentTargetTab && state.agentTargetTab.id !== active.id) {
+      parts.push(
+        t('chat.context.agentTarget', {
+          title: state.agentTargetTab.title || t('chat.context.pageFallback'),
+        })
+      );
+    }
+  }
+  if (providerText) parts.push(providerText);
+  return parts.join(' · ');
 }
 
 export function toolStatus(tool: ChatToolCard): 'success' | 'error' | 'loading' | 'abort' {
@@ -161,26 +180,41 @@ export function toolStatus(tool: ChatToolCard): 'success' | 'error' | 'loading' 
   return 'abort';
 }
 
-export function toolDescription(tool: ChatToolCard): string {
+export function toolDescription(tool: ChatToolCard, t: Translate): string {
   return [
-    tool.decision ? `决策 ${tool.decision}` : '',
-    tool.reason ? `理由：${tool.reason}` : '',
-    typeof tool.confidence === 'number' ? `置信度 ${tool.confidence}` : '',
-    tool.url ? `URL：${tool.url}` : '',
+    tool.decision ? t('chat.tool.decision', { decision: tool.decision }) : '',
+    tool.reason ? t('chat.tool.reason', { reason: tool.reason }) : '',
+    typeof tool.confidence === 'number'
+      ? t('chat.tool.confidence', { confidence: tool.confidence })
+      : '',
+    tool.url ? t('chat.tool.url', { url: tool.url }) : '',
   ]
     .filter(Boolean)
     .join(' · ');
 }
 
-export function turnStatusLine(turn: ChatTurnView | null, queuedCount: number): string {
+export function turnStatusLine(
+  turn: ChatTurnView | null,
+  queuedCount: number,
+  t: Translate
+): string {
   if (!turn && queuedCount === 0) return '';
   const run = turn?.run ?? null;
-  const label = turn ? TURN_LABELS[turn.status] || turn.status : '排队中';
-  const counts = run
-    ? ` · 保存 ${run.savedCount} · 跳过 ${run.skippedCount} · 失败 ${run.failedCount}`
-    : '';
-  const takeover = run?.status === 'waiting_for_user' ? ' · 请在当前页面完成登录/验证后恢复' : '';
-  return `${label}${counts}${queuedCount ? ` · 排队 ${queuedCount}` : ''}${takeover}`;
+  const labelKey = turn ? TURN_LABELS[turn.status] : undefined;
+  const label = labelKey ? t(labelKey) : turn ? turn.status : t('chat.turn.queued');
+  const parts = [label];
+  if (run) {
+    parts.push(
+      t('chat.status.counts', {
+        saved: run.savedCount,
+        skipped: run.skippedCount,
+        failed: run.failedCount,
+      })
+    );
+  }
+  if (queuedCount) parts.push(t('chat.status.queued', { count: queuedCount }));
+  if (run?.status === 'waiting_for_user') parts.push(t('chat.status.takeover'));
+  return parts.join(' · ');
 }
 
 function readRecord(value: unknown): Record<string, unknown> | null {

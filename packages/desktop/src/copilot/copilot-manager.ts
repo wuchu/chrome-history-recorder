@@ -3,6 +3,7 @@ import type { AgentRunEvent, AgentRunManager } from '../agent/run-manager';
 import { isTerminalRunStatus, type AgentRun } from '../agent/types';
 import type { ChatMessage, ChatSnapshot, ChatTurn } from './types';
 import type { ChatStore } from './chat-store';
+import { nt } from '../native-i18n';
 
 interface CopilotPrepareRun {
   targetUrl: string | null;
@@ -24,7 +25,7 @@ interface QueuedMessage {
   threadId: string;
 }
 
-const NEUTRAL_COMPLETION = '已完成。';
+const NEUTRAL_COMPLETION = (): string => nt('copilot.neutralCompletion');
 
 /**
  * Chat-first orchestration above AgentRunManager. One global thread, one
@@ -71,7 +72,7 @@ export class CopilotManager {
     // Interrupted and paused runs stay resumable but do not occupy the agent.
     const blocking = this.manager.getBlockingRun();
     if (options.interrupt && blocking) {
-      this.cancelQueued('被新消息打断，排队消息未执行。');
+      this.cancelQueued(nt('copilot.interruptedQueue'));
       await this.manager.stop(blocking.id, 'user-interrupt');
     }
 
@@ -151,17 +152,21 @@ export class CopilotManager {
     }
 
     if (event.type === 'run-completed') {
-      this.finishTurn(run, 'completed', this.assistantTexts.get(run.id) ?? NEUTRAL_COMPLETION);
+      this.finishTurn(run, 'completed', this.assistantTexts.get(run.id) ?? NEUTRAL_COMPLETION());
     } else if (event.type === 'run-failed') {
-      this.finishTurn(run, 'failed', `运行失败：${event.error}`);
+      this.finishTurn(run, 'failed', nt('copilot.runFailed', { error: event.error }));
     } else if (event.type === 'run-stopped') {
-      this.finishTurn(run, 'stopped', '运行已停止。');
-      this.cancelQueued('运行已停止，排队消息未执行。');
+      this.finishTurn(run, 'stopped', nt('copilot.runStopped'));
+      this.cancelQueued(nt('copilot.queuedNotRun'));
     } else if (event.type === 'run-limit') {
       this.finishTurn(
         run,
         'completed',
-        `已达到运行上限（${event.limit}）；结果：保存 ${run.savedCount}，跳过 ${run.skippedCount}。`
+        nt('copilot.runLimit', {
+          limit: event.limit,
+          saved: run.savedCount,
+          skipped: run.skippedCount,
+        })
       );
     }
     this.emit();
@@ -195,7 +200,7 @@ export class CopilotManager {
         this.chat.appendMessage(
           {
             role: 'assistant',
-            content: `无法开始运行：${prepared.error}`,
+            content: nt('copilot.startFailed', { error: prepared.error }),
             turnId: turn.id,
           },
           threadId
@@ -237,7 +242,7 @@ export class CopilotManager {
       this.chat.appendMessage(
         {
           role: 'assistant',
-          content: `无法开始运行：${text}`,
+          content: nt('copilot.startFailed', { error: text }),
           turnId: turn.id,
         },
         threadId

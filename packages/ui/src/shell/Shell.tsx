@@ -47,39 +47,45 @@ import type {
   WindowChromeState,
 } from '../bridge/types';
 import { useDesktopEvent } from '../bridge/hooks';
+import { useI18n } from '../i18n';
 import { shouldApplyInlineCompletion, shouldKeepAddressDraft } from './omnibox-state';
 import { elideUrl } from './url-display';
+import type { MessageKey } from 'i18n';
 
 const api = window.desktop;
 
-const SECTION_TITLES: Record<string, string> = {
-  home: '首页',
-  library: '媒体库',
-  tags: '标签',
-  automations: '自动任务',
-  settings: '设置',
+const SECTION_TITLES: Record<string, MessageKey> = {
+  home: 'nav.home',
+  library: 'nav.library',
+  tags: 'nav.tags',
+  automations: 'nav.automations',
+  settings: 'nav.settings',
 };
 
-const NAV_ITEMS: Array<{ id: string; icon: ReactNode; label: string }> = [
-  { id: 'home', icon: <HomeOutlined aria-hidden="true" />, label: '首页' },
-  { id: 'library', icon: <PictureOutlined aria-hidden="true" />, label: '媒体库' },
-  { id: 'tags', icon: <TagsOutlined aria-hidden="true" />, label: '标签' },
-  { id: 'automations', icon: <ScheduleOutlined aria-hidden="true" />, label: '自动任务' },
-  { id: 'settings', icon: <SettingOutlined aria-hidden="true" />, label: '设置' },
+const NAV_ITEMS: Array<{ id: string; icon: ReactNode; labelKey: MessageKey }> = [
+  { id: 'home', icon: <HomeOutlined aria-hidden="true" />, labelKey: 'nav.home' },
+  { id: 'library', icon: <PictureOutlined aria-hidden="true" />, labelKey: 'nav.library' },
+  { id: 'tags', icon: <TagsOutlined aria-hidden="true" />, labelKey: 'nav.tags' },
+  {
+    id: 'automations',
+    icon: <ScheduleOutlined aria-hidden="true" />,
+    labelKey: 'nav.automations',
+  },
+  { id: 'settings', icon: <SettingOutlined aria-hidden="true" />, labelKey: 'nav.settings' },
 ];
 
-const PERMISSION_LABELS: Record<string, string> = {
-  media: '使用摄像头/麦克风',
-  geolocation: '获取位置',
-  notifications: '发送通知',
-  'clipboard-read': '读取剪贴板',
-  'clipboard-sanitized-write': '写入剪贴板',
-  fullscreen: '进入全屏',
-  'display-capture': '录制屏幕',
-  'media-key-system': '使用媒体按键',
-  pointerLock: '锁定鼠标指针',
-  midi: '访问 MIDI 设备',
-  openExternal: '打开外部应用',
+const PERMISSION_LABELS: Record<string, MessageKey> = {
+  media: 'permission.media',
+  geolocation: 'permission.geolocation',
+  notifications: 'permission.notifications',
+  'clipboard-read': 'permission.clipboardRead',
+  'clipboard-sanitized-write': 'permission.clipboardWrite',
+  fullscreen: 'permission.fullscreen',
+  'display-capture': 'permission.displayCapture',
+  'media-key-system': 'permission.mediaKeySystem',
+  pointerLock: 'permission.pointerLock',
+  midi: 'permission.midi',
+  openExternal: 'permission.openExternal',
 };
 
 const INITIAL_SECTION: SectionState = {
@@ -92,19 +98,8 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function formatSize(bytes: number): string {
-  if (!bytes) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
-}
-
 export function Shell() {
+  const { t, format } = useI18n();
   const [nav, setNav] = useState<NavigationState | null>(null);
   const [tabs, setTabs] = useState<TabsState>({ tabs: [], activeTabId: null });
   const [panels, setPanels] = useState<PanelState>({
@@ -173,7 +168,8 @@ export function Shell() {
 
   function sectionTitleFor(id: string): string {
     const entry = (section.sections || []).find((item) => item.id === id);
-    return entry?.title || SECTION_TITLES[id] || id;
+    const fallbackKey = SECTION_TITLES[id];
+    return entry?.title || (fallbackKey ? t(fallbackKey) : id);
   }
 
   useEffect(() => {
@@ -182,7 +178,7 @@ export function Shell() {
     document.body.classList.toggle('nav-collapsed', section.navCollapsed);
     document.body.classList.toggle('nav-expanded', !section.navCollapsed);
     document.title = `Trove · ${sectionTitleFor(section.activeSection)}`;
-  }, [section]);
+  }, [section, t]);
 
   useEffect(() => {
     document.body.classList.toggle('chat-docked', panels.chatDock === 'docked');
@@ -389,11 +385,11 @@ export function Shell() {
       const action = start ? api.findStart : api.findNext;
       action(query)
         .then((result) => {
-          if (!result?.ok) showError(result?.error || '查找失败');
+          if (!result?.ok) showError(result?.error || t('shell.findFailed'));
         })
         .catch((err) => showError(errorText(err)));
     },
-    [showError]
+    [showError, t]
   );
 
   const activateSection = useCallback(
@@ -401,13 +397,13 @@ export function Shell() {
       setShellError('');
       try {
         const result = await api.sectionActivate(target as SectionState['activeSection']);
-        if (!result?.ok) setShellError(result?.error || '切换页面失败');
+        if (!result?.ok) setShellError(result?.error || t('shell.sectionSwitchFailed'));
         else applySectionState(result.section ?? null);
       } catch (err) {
         setShellError(errorText(err));
       }
     },
-    [applySectionState]
+    [applySectionState, t]
   );
 
   const openCaptureFromBadge = useCallback(async () => {
@@ -415,11 +411,11 @@ export function Shell() {
     try {
       const result = await api.appSetPanelState('capture', true);
       if (result?.panels) applyPanelState(result.panels);
-      else if (!result?.ok) showError(result?.error || '打开捕获面板失败');
+      else if (!result?.ok) showError(result?.error || t('shell.capturePanelOpenFailed'));
     } catch (err) {
       showError(errorText(err));
     }
-  }, [activateSection, applyPanelState, showError]);
+  }, [activateSection, applyPanelState, showError, t]);
 
   const changeLibraryView = useCallback(
     (view: LibraryToolbarState['view']) => {
@@ -427,11 +423,11 @@ export function Shell() {
       api
         .libraryToolbarCommand({ type: 'set-view', view })
         .then((result) => {
-          if (!result?.ok) showError(result?.error || '切换视图失败');
+          if (!result?.ok) showError(result?.error || t('shell.libraryViewSwitchFailed'));
         })
         .catch((err) => showError(errorText(err)));
     },
-    [showError]
+    [showError, t]
   );
 
   const createBrowserTab = useCallback(async () => {
@@ -439,7 +435,7 @@ export function Shell() {
     try {
       const result = await api.tabCreate();
       if (!result?.ok) {
-        setShellError(result?.error || '新建标签页失败');
+        setShellError(result?.error || t('shell.tabCreateFailed'));
         return;
       }
       if (result.state) setTabs(result.state);
@@ -448,52 +444,58 @@ export function Shell() {
     } catch (err) {
       setShellError(errorText(err));
     }
-  }, []);
+  }, [t]);
 
-  const activateBrowserTab = useCallback(async (tabId: string) => {
-    setShellError('');
-    try {
-      const result = await api.tabActivate(tabId);
-      if (!result?.ok) {
-        setShellError(result?.error || '切换标签页失败');
-        return;
+  const activateBrowserTab = useCallback(
+    async (tabId: string) => {
+      setShellError('');
+      try {
+        const result = await api.tabActivate(tabId);
+        if (!result?.ok) {
+          setShellError(result?.error || t('shell.tabActivateFailed'));
+          return;
+        }
+        if (result.state) setTabs(result.state);
+        const state = await api.getState();
+        setNav(state);
+      } catch (err) {
+        setShellError(errorText(err));
       }
-      if (result.state) setTabs(result.state);
-      const state = await api.getState();
-      setNav(state);
-    } catch (err) {
-      setShellError(errorText(err));
-    }
-  }, []);
+    },
+    [t]
+  );
 
-  const closeBrowserTab = useCallback(async (tabId: string) => {
-    setShellError('');
-    try {
-      const result = await api.tabClose(tabId);
-      if (!result?.ok) {
-        setShellError(result?.error || '关闭标签页失败');
-        return;
+  const closeBrowserTab = useCallback(
+    async (tabId: string) => {
+      setShellError('');
+      try {
+        const result = await api.tabClose(tabId);
+        if (!result?.ok) {
+          setShellError(result?.error || t('shell.tabCloseFailed'));
+          return;
+        }
+        if (result.state) setTabs(result.state);
+        const state = await api.getState();
+        setNav(state);
+      } catch (err) {
+        setShellError(errorText(err));
       }
-      if (result.state) setTabs(result.state);
-      const state = await api.getState();
-      setNav(state);
-    } catch (err) {
-      setShellError(errorText(err));
-    }
-  }, []);
+    },
+    [t]
+  );
 
   const togglePanel = useCallback(
     async (panel: 'chat' | 'capture') => {
       const open = panel === 'chat' ? !panels.chatOpen : !panels.captureOpen;
       try {
         const result = await api.appSetPanelState(panel, open);
-        if (!result?.ok) setShellError(result?.error || '切换面板失败');
+        if (!result?.ok) setShellError(result?.error || t('shell.panelToggleFailed'));
         else if (result.panels) applyPanelState(result.panels);
       } catch (err) {
         setShellError(errorText(err));
       }
     },
-    [applyPanelState, panels.chatOpen, panels.captureOpen]
+    [applyPanelState, panels.chatOpen, panels.captureOpen, t]
   );
 
   const setChromePopover = useCallback(
@@ -535,12 +537,12 @@ export function Shell() {
         const result = confirm
           ? await api.confirmRespond(request.id, allowed)
           : await api.permissionRespond(request.id, allowed);
-        if (!result?.ok) setShellError(result?.error || '响应失败');
+        if (!result?.ok) setShellError(result?.error || t('shell.responseFailed'));
       } catch (err) {
         setShellError(errorText(err));
       }
     },
-    [confirm, permission]
+    [confirm, permission, t]
   );
 
   useEffect(() => {
@@ -749,7 +751,7 @@ export function Shell() {
     void api
       .omniboxAccept({ id: suggestion.id, newTab })
       .then((result) => {
-        if (result && !result.ok) showError(result.error || '打开失败');
+        if (result && !result.ok) showError(result.error || t('shell.openFailed'));
       })
       .catch((error) => showError(errorText(error)));
   }
@@ -768,7 +770,9 @@ export function Shell() {
       } | null;
       if (result && result.ok === false) {
         showError(
-          result.error === 'blocked-scheme' ? '不支持的地址格式' : result.error || '无法打开该地址'
+          result.error === 'blocked-scheme'
+            ? t('shell.unsupportedAddress')
+            : result.error || t('shell.cannotOpenAddress')
         );
         return;
       }
@@ -906,31 +910,41 @@ export function Shell() {
 
   const modal = confirm
     ? {
-        title: confirm.title || '确认',
+        title: confirm.title || t('shell.confirmTitle'),
         body: confirm.message || '',
-        allow: confirm.confirmLabel || '允许',
-        deny: confirm.denyLabel || '拒绝',
+        allow: confirm.confirmLabel || t('shell.allow'),
+        deny: confirm.denyLabel || t('shell.deny'),
       }
     : permission
       ? {
-          title: '权限请求',
+          title: t('shell.permissionRequest'),
           body: [
-            `来源：${permission.origin || '未知来源'}`,
-            `权限：${PERMISSION_LABELS[permission.permission] || permission.permission}`,
+            t('shell.permissionOrigin', {
+              origin: permission.origin || t('shell.unknownOrigin'),
+            }),
+            t('shell.permissionName', {
+              name: PERMISSION_LABELS[permission.permission]
+                ? t(PERMISSION_LABELS[permission.permission]!)
+                : permission.permission,
+            }),
             permission.requestingUrl && permission.requestingUrl !== permission.origin
-              ? `页面：${permission.requestingUrl}`
+              ? t('shell.permissionPage', { url: permission.requestingUrl })
               : '',
           ]
             .filter(Boolean)
             .join('\n'),
-          allow: '允许',
-          deny: '拒绝',
+          allow: t('shell.allow'),
+          deny: t('shell.deny'),
         }
       : null;
 
   return (
     <>
-      <header id="titleband" aria-label="窗口标题栏" onDoubleClick={onTitleBandDoubleClick}>
+      <header
+        id="titleband"
+        aria-label={t('shell.windowTitleBar')}
+        onDoubleClick={onTitleBandDoubleClick}
+      >
         <div id="titleband-reserve" aria-hidden="true" />
         {isHome ? (
           <div id="tab-strip" className="tab-strip">
@@ -964,21 +978,21 @@ export function Shell() {
                     {tab.owner === 'agent' && (
                       <RobotOutlined className="tab-agent" aria-hidden="true" />
                     )}
-                    {tab.title || '新标签页'}
+                    {tab.title || t('shell.newTab')}
                   </span>
                   {tab.capturing && (
                     <span
                       className="tab-capture-dot"
-                      title="正在捕获此标签"
-                      aria-label="正在捕获此标签"
+                      title={t('shell.capturingThisTab')}
+                      aria-label={t('shell.capturingThisTab')}
                     />
                   )}
                   {tab.closable && (
                     <button
                       type="button"
                       className="tab-close"
-                      title="关闭标签页"
-                      aria-label="关闭标签页"
+                      title={t('shell.closeTab')}
+                      aria-label={t('shell.closeTab')}
                       onClick={(event) => {
                         event.stopPropagation();
                         void closeBrowserTab(tab.id);
@@ -993,8 +1007,8 @@ export function Shell() {
             <button
               id="tab-new"
               type="button"
-              title="新建标签页"
-              aria-label="新建标签页"
+              title={t('shell.newTab')}
+              aria-label={t('shell.newTab')}
               onClick={() => void createBrowserTab()}
             >
               <PlusOutlined aria-hidden="true" />
@@ -1004,15 +1018,18 @@ export function Shell() {
           <div id="titleband-title">
             <h1 id="section-title">{sectionTitleFor(section.activeSection)}</h1>
             {dataProfile && dataProfile !== 'production' && (
-              <span className={`profile-badge profile-${dataProfile}`} title="当前数据 profile">
+              <span
+                className={`profile-badge profile-${dataProfile}`}
+                title={t('shell.currentProfile')}
+              >
                 {dataProfile.toUpperCase()}
               </span>
             )}
           </div>
         )}
         {section.activeSection === 'library' && libraryToolbar?.ready && (
-          <div id="library-toolbar" aria-label="媒体库状态">
-            <div className="library-view-switch" role="tablist" aria-label="媒体库视图">
+          <div id="library-toolbar" aria-label={t('shell.libraryStatus')}>
+            <div className="library-view-switch" role="tablist" aria-label={t('shell.libraryView')}>
               <button
                 type="button"
                 role="tab"
@@ -1020,7 +1037,7 @@ export function Shell() {
                 className={libraryToolbar.view === 'active' ? 'active' : undefined}
                 onClick={() => changeLibraryView('active')}
               >
-                媒体库
+                {t('nav.library')}
               </button>
               <button
                 type="button"
@@ -1029,20 +1046,26 @@ export function Shell() {
                 className={libraryToolbar.view === 'trash' ? 'active' : undefined}
                 onClick={() => changeLibraryView('trash')}
               >
-                回收站
+                {t('shell.trash')}
                 {libraryToolbar.trashCount > 0 ? ` (${libraryToolbar.trashCount})` : ''}
               </button>
             </div>
-            <span className="library-meta">共 {libraryToolbar.total} 个</span>
+            <span className="library-meta">
+              {t('shell.totalCount', { count: libraryToolbar.total })}
+            </span>
             {libraryToolbar.view === 'trash' && libraryToolbar.trashSize > 0 && (
-              <span className="library-meta">占用 {formatSize(libraryToolbar.trashSize)}</span>
+              <span className="library-meta">
+                {t('shell.trashSize', { size: format.bytes(libraryToolbar.trashSize) })}
+              </span>
             )}
             <span
               className={`library-vfs ${libraryToolbar.vfsConnected ? 'ok' : 'off'}`}
-              title={libraryToolbar.vfsConnected ? 'VFS 已连接' : 'VFS 未连接'}
+              title={
+                libraryToolbar.vfsConnected ? t('shell.vfsConnected') : t('shell.vfsDisconnected')
+              }
             >
               <span className="library-vfs-dot" aria-hidden="true" />
-              VFS {libraryToolbar.vfsConnected ? '已连接' : '未连接'}
+              VFS {libraryToolbar.vfsConnected ? t('shell.connected') : t('shell.disconnected')}
             </span>
           </div>
         )}
@@ -1050,8 +1073,8 @@ export function Shell() {
           <button
             id="toggle-chat"
             type="button"
-            title="显示/收起 Chat"
-            aria-label="显示或收起 Chat"
+            title={t('shell.toggleChat')}
+            aria-label={t('shell.toggleChatAria')}
             aria-pressed={panels.chatOpen}
             className={panels.chatOpen ? 'active' : undefined}
             onClick={() => void togglePanel('chat')}
@@ -1061,7 +1084,7 @@ export function Shell() {
         </div>
       </header>
 
-      <nav id="nav-rail" aria-label="主导航">
+      <nav id="nav-rail" aria-label={t('shell.mainNav')}>
         <div id="nav-items" role="tablist" aria-orientation="vertical">
           {NAV_ITEMS.map((item) => {
             const active = section.activeSection === item.id;
@@ -1072,19 +1095,19 @@ export function Shell() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                aria-label={item.label}
+                aria-label={t(item.labelKey)}
                 data-section={item.id}
                 onClick={() => void activateSection(item.id)}
               >
                 <span className="nav-icon" aria-hidden="true">
                   {item.icon}
                 </span>
-                <span className="nav-label">{item.label}</span>
+                <span className="nav-label">{t(item.labelKey)}</span>
                 {item.id === 'home' && capturingCount > 0 && section.activeSection !== 'home' && (
                   <span
                     className="nav-capture-badge"
-                    title={`${capturingCount} 个标签正在捕获`}
-                    aria-label={`${capturingCount} 个标签正在捕获`}
+                    title={t('shell.capturingTabs', { count: capturingCount })}
+                    aria-label={t('shell.capturingTabs', { count: capturingCount })}
                     onClick={(event) => {
                       event.stopPropagation();
                       void openCaptureFromBadge();
@@ -1100,8 +1123,8 @@ export function Shell() {
         <button
           id="nav-toggle"
           type="button"
-          title={section.navCollapsed ? '展开导航' : '收起导航'}
-          aria-label="收起或展开导航"
+          title={section.navCollapsed ? t('shell.expandNav') : t('shell.collapseNav')}
+          aria-label={t('shell.toggleNavAria')}
           onClick={() => {
             api
               .navSetCollapsed(!section.navCollapsed)
@@ -1124,8 +1147,8 @@ export function Shell() {
           <div className="nav">
             <button
               id="back"
-              title="后退"
-              aria-label="后退"
+              title={t('shell.back')}
+              aria-label={t('shell.back')}
               disabled={!nav?.canGoBack}
               onClick={() => void api.back()}
             >
@@ -1133,8 +1156,8 @@ export function Shell() {
             </button>
             <button
               id="forward"
-              title="前进"
-              aria-label="前进"
+              title={t('shell.forward')}
+              aria-label={t('shell.forward')}
               disabled={!nav?.canGoForward}
               onClick={() => void api.forward()}
             >
@@ -1142,8 +1165,8 @@ export function Shell() {
             </button>
             <button
               id="reload"
-              title={nav?.loading ? '停止' : '刷新'}
-              aria-label={nav?.loading ? '停止' : '刷新'}
+              title={nav?.loading ? t('shell.stop') : t('shell.reload')}
+              aria-label={nav?.loading ? t('shell.stop') : t('shell.reload')}
               onClick={() => {
                 if (nav?.loading) void api.stop();
                 else void api.reload();
@@ -1165,7 +1188,7 @@ export function Shell() {
             aria-autocomplete="list"
             aria-expanded={suggestions.length > 0}
             aria-controls="omnibox-overlay"
-            placeholder="搜索或输入网址…"
+            placeholder={t('shell.addressPlaceholder')}
             value={address}
             onChange={(event) =>
               changeAddress(
@@ -1187,7 +1210,7 @@ export function Shell() {
                 id="find-input"
                 ref={findInputRef}
                 spellCheck={false}
-                placeholder="页内查找"
+                placeholder={t('shell.findPlaceholder')}
                 value={findQuery}
                 onChange={(event) => changeFind(event.target.value)}
                 onKeyDown={onFindKeyDown}
@@ -1197,8 +1220,8 @@ export function Shell() {
               </span>
               <button
                 id="find-prev"
-                title="上一个"
-                aria-label="上一个"
+                title={t('shell.previous')}
+                aria-label={t('shell.previous')}
                 onClick={() => {
                   if (findQuery) {
                     api.findPrevious(findQuery).catch((err) => showError(errorText(err)));
@@ -1209,13 +1232,18 @@ export function Shell() {
               </button>
               <button
                 id="find-next"
-                title="下一个"
-                aria-label="下一个"
+                title={t('shell.next')}
+                aria-label={t('shell.next')}
                 onClick={() => runFind(false, findQuery)}
               >
                 <DownOutlined aria-hidden="true" />
               </button>
-              <button id="find-close" title="关闭" aria-label="关闭查找" onClick={closeFindBar}>
+              <button
+                id="find-close"
+                title={t('common.close')}
+                aria-label={t('shell.findClose')}
+                onClick={closeFindBar}
+              >
                 <CloseOutlined aria-hidden="true" />
               </button>
             </div>
@@ -1224,8 +1252,10 @@ export function Shell() {
             <button
               id="toggle-capture"
               type="button"
-              title={capturingActiveTab ? '正在捕获 · 显示/收起捕获面板' : '显示/收起捕获面板'}
-              aria-label="显示或收起捕获面板"
+              title={
+                capturingActiveTab ? t('shell.capturingPanelToggle') : t('shell.toggleCapturePanel')
+              }
+              aria-label={t('shell.toggleCaptureAria')}
               aria-pressed={panels.captureOpen}
               className={
                 [panels.captureOpen ? 'active' : '', capturingActiveTab ? 'capturing' : '']
@@ -1249,7 +1279,8 @@ export function Shell() {
                   icon: <SearchOutlined aria-hidden="true" />,
                   label: (
                     <span className="menu-item-label">
-                      页内查找<span className="menu-shortcut">⌘F</span>
+                      {t('shell.findPlaceholder')}
+                      <span className="menu-shortcut">⌘F</span>
                     </span>
                   ),
                 },
@@ -1259,7 +1290,8 @@ export function Shell() {
                   icon: <ZoomOutOutlined aria-hidden="true" />,
                   label: (
                     <span className="menu-item-label">
-                      缩小<span className="menu-shortcut">⌘−</span>
+                      {t('shell.menuZoomOut')}
+                      <span className="menu-shortcut">⌘−</span>
                     </span>
                   ),
                 },
@@ -1267,7 +1299,7 @@ export function Shell() {
                   key: 'zoom-reset',
                   label: (
                     <span className="menu-item-label">
-                      重置缩放 ({zoom ? zoom.percent : 100}%)
+                      {t('shell.menuZoomReset', { percent: zoom ? zoom.percent : 100 })}
                       <span className="menu-shortcut">⌘0</span>
                     </span>
                   ),
@@ -1277,7 +1309,8 @@ export function Shell() {
                   icon: <ZoomInOutlined aria-hidden="true" />,
                   label: (
                     <span className="menu-item-label">
-                      放大<span className="menu-shortcut">⌘+</span>
+                      {t('shell.menuZoomIn')}
+                      <span className="menu-shortcut">⌘+</span>
                     </span>
                   ),
                 },
@@ -1290,7 +1323,12 @@ export function Shell() {
               },
             }}
           >
-            <button id="more" type="button" title="更多工具" aria-label="更多工具">
+            <button
+              id="more"
+              type="button"
+              title={t('shell.moreTools')}
+              aria-label={t('shell.moreTools')}
+            >
               <MoreOutlined aria-hidden="true" />
             </button>
           </Dropdown>

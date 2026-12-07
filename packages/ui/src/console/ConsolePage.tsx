@@ -1,20 +1,24 @@
 import type { ReactNode } from 'react';
-import { DesktopThemeProvider } from '../theme';
+import type { MessageKey } from 'i18n';
+import { AppProviders, DocumentTitle } from '../i18n';
 import '../styles/console.css';
 
 interface ConsolePageProps {
   children: ReactNode;
   className?: string;
+  /** Catalog key for this page document's title, when it has one. */
+  titleKey?: MessageKey;
 }
 
 /**
  * Shared shell for every ported desktop console section. Applies the desktop
- * theme (including Ant Design's algorithm) and the console page surface.
+ * theme, the interface locale, and the console page surface.
  */
-export function ConsolePage({ children, className }: ConsolePageProps) {
+export function ConsolePage({ children, className, titleKey }: ConsolePageProps) {
   return (
-    <DesktopThemeProvider>
+    <AppProviders>
+      {titleKey ? <DocumentTitle titleKey={titleKey} /> : null}
       <div className={className ? `console-page ${className}` : 'console-page'}>{children}</div>
-    </DesktopThemeProvider>
+    </AppProviders>
   );
 }

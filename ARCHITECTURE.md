@@ -506,6 +506,52 @@ packages/app（长驻 Node 进程）:
 - 用异步复制维护远端副本：需要额外的游标、对账与换目标 requeue，收益不及"把写入目标直接指到外置卷"。
 - 新的存储根方案把选择权交还给用户，并且不引入第二条状态机。
 
+### Decision 7: 界面本地化（中文 / English）
+
+**选择**: 界面文案集中在独立的 `packages/i18n` 包中，`zh-CN` 为源、`en` 为镜像；渲染进程与 Electron 主进程读取同一份目录。默认语言仍是 `zh-CN`，只有用户显式切换或全新 profile 才使用其他语言。
+
+```
+packages/i18n/src/locales/zh.ts   ← 真源，类型由它推导（MessageKey）
+packages/i18n/src/locales/en.ts   ← Record<MessageKey, string>，漏译即编译错误
+        │
+        ├── packages/ui      Provider 注入 t()、antd locale、dayjs locale、<html lang>
+        └── packages/desktop 菜单、托盘、右键菜单、弹窗、状态文字（无 React context）
+```
+
+**四类文案表面**（一个设置同时驱动全部）:
+
+| 表面            | 位置                      | 约束                                                          |
+| --------------- | ------------------------- | ------------------------------------------------------------- |
+| React 渲染层    | `packages/ui/src`         | Provider 可达，文案走 `t()`                                   |
+| Electron 原生层 | `packages/desktop/src`    | 无 React，同步读同一目录；语言变更后重建菜单                  |
+| 跨进程错误      | `packages/app` → RPC → UI | 后端返回 `code + params`，UI 侧再本地化；`message` 保留供日志 |
+| 静态页面        | `pages/static/*.html`     | 无 React，主进程以查询参数传入 locale，页面内联两份小词典     |
+
+**为什么不是 react-i18next**: 只有两份随包发布的词典、无服务端加载、Vite 与 Node 测试都要能直接消费；一个运行时换不来这些能力，历史上的移除决定仍然成立。
+
+**为什么不翻译**: AI 提示词（沿用单模板、与界面语言无关的既有决策）、macOS 权限用途说明（由系统在代码运行前读取）、启动期工作区恢复指引（开发者控制台输出）。
+
+**术语表**（同一名词只允许一种英文写法）:
+
+| 中文           | English        |
+| -------------- | -------------- |
+| 首页           | Home           |
+| 媒体库         | Library        |
+| 标签           | Tags           |
+| 自动任务       | Automations    |
+| 捕获           | Capture        |
+| 回收站         | Trash          |
+| 置信度         | Confidence     |
+| 工作区         | Workspace      |
+| 数据主页       | Data home      |
+| 外观           | Appearance     |
+| 设置           | Settings       |
+| 聊天 / Copilot | Chat / Copilot |
+
+**解析顺序**: 渲染层以持久化的 `language` 为准；该 profile 从未写过配置时才参考主机语言（`app.getLocale()`），仍不受支持则回到 `zh-CN`。`localStorage` 中的 `trove.locale` 只用于首屏防闪烁，不参与最终决定。Electron 原生层先使用渲染层通过 `appSetLanguage` 推送的值，未收到时同样回退到主机语言。日期、相对时间与文件大小经 `packages/i18n` 的格式化函数按当前 locale 交给 `Intl`；每个页面文档的 `<title>` 由入口挂载的 `DocumentTitle` 从目录设置。
+
+**防回归**: `scripts/check-i18n-literals.mjs` 以 `i18n-baseline.json` 做棘轮，新增硬编码中文即失败；`scripts/check-i18n-parity.mjs` 校验两份词典的键集合；CI 单独运行 `pnpm i18n:scan` 让棘轮结果独立可见。设置页的语言选择器读取 baseline 总数，只有残余硬编码归零时才展示，避免在未完成本地化的界面上暴露切换项。
+
 ## 数据流
 
 ### 捕获流程
@@ -663,9 +709,9 @@ packages/app（长驻 Node 进程）:
 
 ## 未来扩展
 
-### 多语言分类提示
+### 分类提示词与界面语言
 
-分类/重命名的提示模板集中在 `src/vision/prompt-templates.ts`，可按语言扩展而无需改动客户端逻辑。
+提示模板集中在 `packages/app/src/vision/prompt-templates.ts`，每个提示词只有一份模板，且与界面语言无关：切换界面语言不会改变分类/重命名提示词，也不会改变生成的标签或文件名。界面本地化见 Decision 7。
 
 ### 文件名风格配置
 

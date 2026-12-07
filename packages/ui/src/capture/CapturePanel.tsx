@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Select } from 'antd';
+import type { MessageKey } from 'i18n';
 import type { CaptureSessionSnapshot, MediaCandidate, TabsState } from '../bridge/types';
 import { useDesktopEvent } from '../bridge/hooks';
+import { useI18n } from '../i18n';
 
 const api = window.desktop;
 
@@ -44,6 +46,7 @@ function hasAppTab(state: TabsState | null): boolean {
 }
 
 export function CapturePanel() {
+  const { t } = useI18n();
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [records, setRecords] = useState<Record<string, TabPanelState>>({});
   const [activeTabIsApp, setActiveTabIsApp] = useState(false);
@@ -127,7 +130,7 @@ export function CapturePanel() {
     const tabId = activeTabId;
     const result = await api.captureScan(tabId);
     if (!result || result.ok === false) {
-      appendLocal('ui-error', result?.error || '扫描失败');
+      appendLocal('ui-error', result?.error || t('capture.scanFailed'));
       return;
     }
     const found = result.result?.candidates || [];
@@ -146,7 +149,7 @@ export function CapturePanel() {
     const tabId = activeTabId;
     const result = await api.captureSaveCandidates(picked, tabId);
     if (!result || result.ok === false) {
-      appendLocal('ui-error', result?.error || '保存失败');
+      appendLocal('ui-error', result?.error || t('capture.saveFailed'));
       return;
     }
     appendLocal('one-shot', JSON.stringify(result.result));
@@ -160,31 +163,33 @@ export function CapturePanel() {
   const disabledByTab = activeTabIsApp || !activeTabId;
   const sessionActive = capture?.status === 'active';
   const counters = capture?.counters;
-  const counterEntries: Array<[string, number]> = [
-    ['保存', counters?.saved ?? 0],
-    ['重复', counters?.duplicate ?? 0],
-    ['跳过', counters?.skipped ?? 0],
-    ['失败', counters?.failed ?? 0],
-    ['图片', counters?.imagesSaved ?? 0],
-    ['视频', counters?.videosSaved ?? 0],
-    ['合并', counters?.videosMuxed ?? 0],
+  const counterEntries: Array<[MessageKey, number]> = [
+    ['capture.counter.saved', counters?.saved ?? 0],
+    ['capture.counter.duplicate', counters?.duplicate ?? 0],
+    ['capture.counter.skipped', counters?.skipped ?? 0],
+    ['capture.counter.failed', counters?.failed ?? 0],
+    ['capture.counter.images', counters?.imagesSaved ?? 0],
+    ['capture.counter.videos', counters?.videosSaved ?? 0],
+    ['capture.counter.muxed', counters?.videosMuxed ?? 0],
   ];
   const events = Array.isArray(capture?.events) ? capture.events.slice(0, 60) : [];
   const statusText = disabledByTab
-    ? '当前标签不是网页'
+    ? t('capture.notWebPage')
     : !capture
-      ? '未开始'
+      ? t('capture.notStarted')
       : sessionActive
-        ? `捕获中 · ${capture.targetLabel || capture.pageUrl || ''}`
+        ? t('capture.active', { target: capture.targetLabel || capture.pageUrl || '' })
         : capture.status === 'error'
-          ? `已中断 · ${capture.errorReason || '未知原因'}`
+          ? t('capture.interrupted', {
+              reason: capture.errorReason || t('capture.unknownReason'),
+            })
           : capture.status === 'stopped'
-            ? '已停止'
-            : '未开始';
+            ? t('capture.stopped')
+            : t('capture.notStarted');
 
   return (
     <section id="capture">
-      <h2>捕获</h2>
+      <h2>{t('capture.title')}</h2>
       <div className="capture-controls">
         <Button
           type="primary"
@@ -195,7 +200,7 @@ export function CapturePanel() {
             });
           }}
         >
-          开始捕获
+          {t('capture.start')}
         </Button>
         <Button
           disabled={disabledByTab || !sessionActive}
@@ -205,18 +210,18 @@ export function CapturePanel() {
             });
           }}
         >
-          停止
+          {t('capture.stop')}
         </Button>
       </div>
       <label className="field">
-        <span>视频模式</span>
+        <span>{t('capture.videoMode')}</span>
         <Select
           size="small"
           value={capture?.videoMode || 'off'}
           disabled={disabledByTab}
           onChange={(value) => void api.captureSetVideoMode(value, activeTabId ?? undefined)}
           options={[
-            { value: 'off', label: '关闭' },
+            { value: 'off', label: t('capture.videoMode.off') },
             { value: 're-download', label: 're-download' },
             { value: 'buffer-only', label: 'buffer-only' },
           ]}
@@ -230,29 +235,29 @@ export function CapturePanel() {
             void api.captureSetGapFill(event.target.checked, activeTabId ?? undefined)
           }
         />
-        <span>补齐缺失区间</span>
+        <span>{t('capture.gapFill')}</span>
       </label>
       <div className="muted">{statusText}</div>
       <div className="counters">
         {!disabledByTab &&
           counterEntries.map(([label, value]) => (
-            <span key={label} className="counter">{`${label} ${value}`}</span>
+            <span key={label} className="counter">{`${t(label)} ${value}`}</span>
           ))}
       </div>
       <div className="capture-actions">
         <Button disabled={disabledByTab} onClick={() => void scanPage()}>
-          抓取本页
+          {t('capture.scanPage')}
         </Button>
         <Button
           disabled={disabledByTab || selected.size === 0}
           onClick={() => void saveSelectedCandidates()}
         >
-          保存选中
+          {t('capture.saveSelected')}
         </Button>
       </div>
       <div className="candidates">
         {disabledByTab ? null : candidates.length === 0 ? (
-          <div className="muted">未扫描</div>
+          <div className="muted">{t('capture.notScanned')}</div>
         ) : (
           candidates.map((candidate, index) => {
             const size =

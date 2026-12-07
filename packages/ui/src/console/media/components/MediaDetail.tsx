@@ -16,6 +16,7 @@ import {
   StarOutlined,
 } from '@ant-design/icons';
 import { Dropdown } from 'antd';
+import { useI18n } from '../../../i18n';
 import { downloadMedia } from '../../runtime';
 import { buildVfsDownloadUrl, buildVfsFileUrl, buildVfsThumbnailUrl } from '../utils/media';
 import styles from './MediaDetail.module.css';
@@ -58,18 +59,6 @@ interface MediaDetailProps {
   hasNext?: boolean;
 }
 
-function formatSize(bytes: number): string {
-  if (!bytes) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  return `${value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
-}
-
 function normalizeTagList(tags: string | string[] | undefined): string[] {
   if (!tags) return [];
   if (Array.isArray(tags)) return tags;
@@ -84,15 +73,6 @@ function normalizeTagList(tags: string | string[] | undefined): string[] {
 /**
  * MediaDetail modal component
  */
-const FALLBACK_TEXT: Record<string, string> = {
-  'delete.confirm': '确定删除吗？',
-  'delete.title': '删除',
-};
-
-function t(key: string, fallback?: string): string {
-  return fallback ?? FALLBACK_TEXT[key] ?? key;
-}
-
 const MediaDetail = memo(function MediaDetail({
   item,
   onClose,
@@ -107,6 +87,7 @@ const MediaDetail = memo(function MediaDetail({
   hasPrev = false,
   hasNext = false,
 }: MediaDetailProps) {
+  const { t, format } = useI18n();
   const modalRef = useRef<HTMLDivElement>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
@@ -181,7 +162,7 @@ const MediaDetail = memo(function MediaDetail({
       onDeleteRequest(item.hash);
       return;
     }
-    if (window.confirm(t('delete.confirm'))) {
+    if (window.confirm(t('common.confirmDelete'))) {
       onDelete?.(item.hash);
       onClose();
     }
@@ -202,7 +183,7 @@ const MediaDetail = memo(function MediaDetail({
 
   const secondaryActions: Array<{ key: string; label: string }> = [];
   if (mode === 'trash' && onRestore) {
-    secondaryActions.push({ key: 'restore', label: t('trash.restore', '恢复') });
+    secondaryActions.push({ key: 'restore', label: t('trash.restore') });
   }
 
   const handleSecondaryAction = (key: string) => {
@@ -222,11 +203,9 @@ const MediaDetail = memo(function MediaDetail({
           {isImage ? (
             <>
               {!imageLoaded && !imageError && (
-                <div className={styles.loading}>{t('mediaDetail.loading', '加载中...')}</div>
+                <div className={styles.loading}>{t('common.loading')}</div>
               )}
-              {imageError && (
-                <div className={styles.loading}>{t('mediaDetail.loadFailed', '加载失败')}</div>
-              )}
+              {imageError && <div className={styles.loading}>{t('common.loadFailed')}</div>}
               <img
                 src={imageUrl}
                 alt={filename}
@@ -239,7 +218,7 @@ const MediaDetail = memo(function MediaDetail({
             <>
               {videoError ? (
                 <div className={styles.videoPlaceholder}>
-                  <p>{t('mediaDetail.videoUnsupported', '该视频格式暂不支持')}</p>
+                  <p>{t('mediaDetail.videoUnsupported')}</p>
                 </div>
               ) : (
                 <video
@@ -264,31 +243,31 @@ const MediaDetail = memo(function MediaDetail({
 
         <div className={styles.metadata}>
           <div className={styles.metadataHeader}>
-            <div className={styles.metadataTitle}>{t('mediaDetail.fileInfo', '文件信息')}</div>
+            <div className={styles.metadataTitle}>{t('mediaDetail.fileInfo')}</div>
             <button
               type="button"
               className={styles.detailsToggle}
               aria-expanded={detailsOpen}
               onClick={() => setDetailsOpen((open) => !open)}
             >
-              {detailsOpen ? '收起' : '详情'}
+              {detailsOpen ? t('mediaDetail.detailsHide') : t('mediaDetail.detailsShow')}
             </button>
           </div>
           <div className={styles.metadataRow}>
-            <span>{t('mediaDetail.type', '类型')}</span>
+            <span>{t('mediaDetail.type')}</span>
             <span>{item.mimeType}</span>
           </div>
           <div className={styles.metadataRow}>
-            <span>{t('mediaDetail.size', '大小')}</span>
-            <span>{formatSize(item.size)}</span>
+            <span>{t('mediaDetail.size')}</span>
+            <span>{item.size ? format.bytes(item.size) : '-'}</span>
           </div>
           <div className={styles.metadataRow}>
-            <span>{t('mediaDetail.capturedAt', '捕获时间')}</span>
-            <span>{item.capturedAt ? new Date(item.capturedAt).toLocaleString() : '-'}</span>
+            <span>{t('mediaDetail.capturedAt')}</span>
+            <span>{item.capturedAt ? format.dateTime(item.capturedAt) : '-'}</span>
           </div>
           {tags.length > 0 && (
             <div className={styles.metadataRow}>
-              <span>{t('mediaDetail.tags', '标签')}</span>
+              <span>{t('mediaDetail.tags')}</span>
               <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {tags.map((tag) => (
                   <span key={tag}>#{tag.replace(/^system:/, '')}</span>
@@ -300,18 +279,18 @@ const MediaDetail = memo(function MediaDetail({
           {detailsOpen && (
             <>
               <div className={styles.metadataRow}>
-                <span>{t('mediaDetail.hash', 'Hash')}</span>
+                <span>{t('mediaDetail.hash')}</span>
                 <span className={styles.metadataMono}>{item.hash}</span>
               </div>
               {item.deletedAt && (
                 <div className={styles.metadataRow}>
-                  <span>{t('mediaDetail.deletedAt', '删除时间')}</span>
-                  <span>{new Date(item.deletedAt).toLocaleString()}</span>
+                  <span>{t('mediaDetail.deletedAt')}</span>
+                  <span>{format.dateTime(item.deletedAt)}</span>
                 </div>
               )}
               {item.sourceUrl && (
                 <div className={styles.metadataRow}>
-                  <span>{t('mediaDetail.source', '来源')}</span>
+                  <span>{t('mediaDetail.source')}</span>
                   <a
                     className={styles.metadataLink}
                     href={item.sourceUrl}
@@ -325,13 +304,13 @@ const MediaDetail = memo(function MediaDetail({
               )}
               {item.model_used && (
                 <div className={styles.metadataRow}>
-                  <span>{t('mediaDetail.modelUsed', '模型')}</span>
+                  <span>{t('mediaDetail.model')}</span>
                   <span>{item.model_used}</span>
                 </div>
               )}
               {typeof item.confidence === 'number' && item.confidence > 0 && (
                 <div className={styles.metadataRow}>
-                  <span>{t('mediaDetail.confidence', '置信度')}</span>
+                  <span>{t('mediaDetail.confidence')}</span>
                   <span>{Math.round(item.confidence * 100)}%</span>
                 </div>
               )}
@@ -345,8 +324,8 @@ const MediaDetail = memo(function MediaDetail({
               <button
                 type="button"
                 className={styles.refreshButton}
-                title={t('mediaDetail.previous', '上一张')}
-                aria-label={t('mediaDetail.previous', '上一张')}
+                title={t('mediaDetail.previous')}
+                aria-label={t('mediaDetail.previous')}
                 disabled={!hasPrev}
                 onClick={() => onNavigate('prev')}
               >
@@ -355,8 +334,8 @@ const MediaDetail = memo(function MediaDetail({
               <button
                 type="button"
                 className={styles.refreshButton}
-                title={t('mediaDetail.next', '下一张')}
-                aria-label={t('mediaDetail.next', '下一张')}
+                title={t('mediaDetail.next')}
+                aria-label={t('mediaDetail.next')}
                 disabled={!hasNext}
                 onClick={() => onNavigate('next')}
               >
@@ -368,8 +347,8 @@ const MediaDetail = memo(function MediaDetail({
             <button
               type="button"
               className={styles.refreshButton}
-              title={item.isStarred ? '取消收藏' : '收藏'}
-              aria-label={item.isStarred ? '取消收藏' : '收藏'}
+              title={item.isStarred ? t('mediaDetail.unstar') : t('mediaDetail.star')}
+              aria-label={item.isStarred ? t('mediaDetail.unstar') : t('mediaDetail.star')}
               onClick={() => onToggleStar(item.hash, !item.isStarred)}
             >
               {item.isStarred ? (
@@ -383,8 +362,8 @@ const MediaDetail = memo(function MediaDetail({
             <button
               type="button"
               className={styles.refreshButton}
-              title={t('mediaDetail.download', '下载原图')}
-              aria-label={t('mediaDetail.download', '下载原图')}
+              title={t('mediaDetail.download')}
+              aria-label={t('mediaDetail.download')}
               onClick={handleDownload}
             >
               <DownloadOutlined aria-hidden="true" />
@@ -401,8 +380,8 @@ const MediaDetail = memo(function MediaDetail({
               <button
                 type="button"
                 className={styles.refreshButton}
-                title="更多操作"
-                aria-label="更多操作"
+                title={t('mediaDetail.more')}
+                aria-label={t('mediaDetail.more')}
               >
                 <MoreOutlined aria-hidden="true" />
               </button>
@@ -412,8 +391,8 @@ const MediaDetail = memo(function MediaDetail({
             <button
               type="button"
               className={styles.deleteButton}
-              title={mode === 'trash' ? t('trash.purge', '永久删除') : t('delete.title')}
-              aria-label={mode === 'trash' ? t('trash.purge', '永久删除') : t('delete.title')}
+              title={mode === 'trash' ? t('trash.purge') : t('common.delete')}
+              aria-label={mode === 'trash' ? t('trash.purge') : t('common.delete')}
               onClick={handleDelete}
             >
               <DeleteOutlined aria-hidden="true" />
@@ -422,8 +401,8 @@ const MediaDetail = memo(function MediaDetail({
           <button
             type="button"
             className={styles.closeButton}
-            title={t('mediaDetail.close', '关闭')}
-            aria-label={t('mediaDetail.close', '关闭')}
+            title={t('common.close')}
+            aria-label={t('common.close')}
             onClick={onClose}
           >
             <CloseOutlined aria-hidden="true" />
