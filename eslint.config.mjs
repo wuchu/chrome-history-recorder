@@ -82,6 +82,7 @@ export default tseslint.config(
       ],
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-var-requires': 'off',
+      'no-empty': ['error', { allowEmptyCatch: false }],
     },
   }
 );

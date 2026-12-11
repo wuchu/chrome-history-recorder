@@ -577,8 +577,9 @@ export function createMediaTools(options: MediaToolOptions): MediaToolSet {
           skipped: result.skipped,
           failed: result.failed,
         });
-      } catch {
+      } catch (counterError) {
         // Run counters are best-effort; the saved media is authoritative.
+        console.warn('[media-tools] onSaved counter callback threw', counterError);
       }
 
       const summary =

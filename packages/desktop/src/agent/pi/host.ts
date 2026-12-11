@@ -544,8 +544,9 @@ export class PiAgentHost {
       if (error instanceof AgentTerminalError) {
         try {
           this.manager.fail(conn.runId, messageText);
-        } catch {
+        } catch (failError) {
           // The run may already be terminal.
+          console.warn('[agent:pi] fail transition ignored', failError);
         }
         this.closeConnection(conn);
       }
@@ -684,16 +685,18 @@ export class PiAgentHost {
 
     try {
       conn.transport.kill();
-    } catch {
+    } catch (killError) {
       // The process may already be gone.
+      console.warn('[agent:pi] transport kill failed', killError);
     }
   }
 
   private report(error: unknown, context: string): void {
     try {
       this.onError(error, context);
-    } catch {
+    } catch (reportError) {
       // An error reporter must not take down the host.
+      console.warn('[agent:pi] error reporter threw', reportError);
     }
   }
 }

@@ -33,8 +33,9 @@ export class FallbackAgentDriver implements AgentRunDriver {
       if (chatOnly) throw error;
       try {
         this.onFallback?.(error, run);
-      } catch {
+      } catch (notifyError) {
         // Logging must not block the fallback.
+        console.warn('[agent:fallback] onFallback notifier threw', notifyError);
       }
       this.active.set(run.id, this.fallback);
       await this.fallback.start(run);
@@ -53,8 +54,9 @@ export class FallbackAgentDriver implements AgentRunDriver {
       if (driver !== this.primary || run.metadata?.origin === 'copilot') throw error;
       try {
         this.onFallback?.(error, run);
-      } catch {
+      } catch (notifyError) {
         // Logging must not block the fallback.
+        console.warn('[agent:fallback] onFallback notifier threw', notifyError);
       }
       this.active.set(run.id, this.fallback);
       await this.fallback.resume(run);
