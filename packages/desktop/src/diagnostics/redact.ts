@@ -3,7 +3,7 @@ const SENSITIVE_KEY =
 
 const HEADER_PATTERN = /\b((?:set-)?cookie|authorization|proxy-authorization)\s*:\s*[^\r\n]+/gi;
 const KEY_VALUE_PATTERN =
-  /\b(password|passwd|secret|token|sessionid|sessionid_ss|passport_csrf_token)\s*=\s*([^\s&,;]+)/gi;
+  /\b(password|passwd|secret|api[-_]?key|token|sessionid|sessionid_ss|passport_csrf_token)\s*=\s*([^\s&,;]+)/gi;
 const QUERY_PATTERN =
   /([?&](?:token|sig|signature|key|auth|session|sessionid|sessionid_ss|cookie|password|passwd|secret|x-signature|mstoken|a_bogus|dy_q|l|expires|expire)=)[^&#\s]*/gi;
 

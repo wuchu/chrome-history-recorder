@@ -44,6 +44,7 @@ import {
   type BackendInfo,
   type BackendRequestResult,
   type BackendState,
+  type DiagnosticsReport,
   type FindResultState,
   type GlassState,
   type LibraryToolbarCommand,
@@ -103,6 +104,9 @@ export const api = {
       result?: BackendRequestResult;
     }>,
   backendRestart: () => ipcRenderer.invoke(IPC.backendRestart),
+  getDiagnostics: () => ipcRenderer.invoke(IPC.diagnosticsGet) as Promise<DiagnosticsReport | null>,
+  openLogsDir: () =>
+    ipcRenderer.invoke(IPC.diagnosticsOpenLogs) as Promise<{ ok: boolean; error?: string }>,
   openLibrary: () => ipcRenderer.invoke(IPC.openLibrary),
   download: (url: string, filename?: string) => ipcRenderer.invoke(IPC.download, { url, filename }),
   viewSwitch: (view: 'page' | 'agent') => ipcRenderer.invoke(IPC.viewSwitch, view),

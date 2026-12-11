@@ -27,6 +27,13 @@ describe('redactText', () => {
     expect(result).not.toContain('hunter2');
     expect(result).not.toContain('zzz');
   });
+
+  it('redacts api_key style credentials in free text', () => {
+    const result = redactText('failed with api_key=sk-abcdef and APIKEY=zzz2');
+    expect(result).toContain('api_key=[redacted]');
+    expect(result).not.toContain('sk-abcdef');
+    expect(result).not.toContain('zzz2');
+  });
 });
 
 describe('redactUrl', () => {

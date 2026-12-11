@@ -3,8 +3,10 @@ import type { UtilityProcess } from 'electron';
 import path from 'node:path';
 import type { DataProfile } from 'vfs';
 import { redactEvent, redactText } from '../diagnostics/redact';
+import { recordCrash } from '../diagnostics/crash-runtime';
 import { verifyBackendProfile } from '../profile';
 import { BackendClient } from './backend-client';
+import { parseBackendCrashMessage } from './crash-message';
 import { buildBackendSpawnEnv } from './env';
 import type { BackendClientState, BackendEvent, BackendInfo, BackendState } from './types';
 
@@ -32,6 +34,7 @@ export class BackendManager {
   private readonly onEvent?: (event: BackendEvent) => void;
 
   private child: UtilityProcess | null = null;
+  private crashReportedForChild = false;
   private state: BackendState;
   private stopped = true;
   private restartAttempts = 0;
@@ -152,19 +155,52 @@ export class BackendManager {
       });
 
       this.child = child;
+      this.crashReportedForChild = false;
       child.stdout?.on('data', (chunk: Buffer) => this.log('out', chunk));
       child.stderr?.on('data', (chunk: Buffer) => this.log('err', chunk));
-      child.once('exit', (code) => this.handleExit(code));
+      child.on('message', (message: unknown) => this.handleChildMessage(message));
+      child.once('exit', (code) => this.handleExit(child, code));
     } catch (error) {
       this.updateState({ status: 'unavailable', error: String(error) });
       this.scheduleRestart();
     }
   }
 
-  private handleExit(code: number): void {
+  private handleChildMessage(message: unknown): void {
+    const record = parseBackendCrashMessage(message);
+    if (!record) return;
+    this.crashReportedForChild = true;
+    recordCrash({
+      processRole: 'backend',
+      kind: 'backend-crash-report',
+      errorName: record.errorName,
+      message: record.message,
+      stack: record.stack,
+    });
+    this.onEvent?.(
+      redactEvent({
+        event: 'backend:crash',
+        data: record,
+        timestamp: new Date(record.ts).toISOString(),
+      })
+    );
+  }
+
+  private handleExit(child: UtilityProcess, code: number): void {
+    // An exit from a child we already replaced (manual restart) is not a crash.
+    if (this.child !== child) return;
     this.child = null;
     this.flushLogs();
     if (this.stopped) return;
+    if (!this.crashReportedForChild) {
+      recordCrash({
+        processRole: 'backend',
+        kind: 'backend-exit-without-report',
+        exitCode: code,
+        message: `backend exited (${code})`,
+      });
+    }
+    this.crashReportedForChild = false;
     this.updateState({
       status: 'unavailable',
       pid: undefined,

@@ -13,6 +13,7 @@ import {
   protocol,
   screen,
   session,
+  shell,
   Tray,
 } from 'electron';
 import type {
@@ -204,6 +205,14 @@ import { createWebContentsMediaPage } from './agent/tools/web-contents-media-pag
 import { createWebContentsSignInPage } from './agent/tools/web-contents-signin-page';
 import type { MediaCandidate, VideoMode } from './capture/types';
 import { redactText } from './diagnostics/redact';
+import { createMainCrashGuard } from './diagnostics/crash-guard';
+import {
+  getCrashLogsDir,
+  initCrashLogger,
+  recentCrashRecords,
+  recordCrash,
+} from './diagnostics/crash-runtime';
+import { buildDiagnosticsReport } from './diagnostics/diagnostics-report';
 import {
   contentWebPreferences,
   hardenChromeView,
@@ -226,6 +235,12 @@ process.env.BMR_ALLOW_REAL_DATA = '1';
 prepareDesktopUserData(DESKTOP_PROFILE);
 app.setName(DESKTOP_PROFILE.appName);
 app.setPath('userData', DESKTOP_PROFILE.paths.userDataPath);
+
+initCrashLogger(DESKTOP_PROFILE.paths.userDataPath);
+const crashGuard = createMainCrashGuard();
+process.on('uncaughtException', (error) => crashGuard.handle('uncaughtException', error));
+process.on('unhandledRejection', (reason) => crashGuard.handle('unhandledRejection', reason));
+app.on('before-quit', () => crashGuard.setPhase('quitting'));
 
 const APP_DISPLAY_NAME = DESKTOP_PROFILE.appName;
 
@@ -2526,7 +2541,7 @@ function wireContentEvents(tab: TabRuntime): void {
         })()`,
         false
       )
-      .catch(() => undefined);
+      .catch((error) => console.warn('[copilot] input probe injection failed', error));
   });
 
   contents.on('before-input-event', (_event, input) => {
@@ -2562,9 +2577,36 @@ function wireContentEvents(tab: TabRuntime): void {
   contents.on('render-process-gone', (_event, details) => {
     if (tab.view.webContents !== contents) return;
     if (details.reason === 'clean-exit') return;
+    recordCrash({
+      processRole: 'renderer',
+      kind: 'render-process-gone',
+      reason: details.reason,
+      exitCode: details.exitCode,
+      viewId: tab.id,
+    });
+    if (!allowRendererRecovery(tab.id)) {
+      console.warn(`[tabs] renderer crash loop on ${tab.id}; recovery disabled`);
+      void showError(tab, tab.lastUrl, `renderer-crashed-loop: ${details.reason}`);
+      return;
+    }
     console.warn(`[tabs] renderer gone (${details.reason}); recovering ${tab.id}`);
     void recoverTab(tab, details.reason);
   });
+}
+
+const RENDERER_CRASH_WINDOW_MS = 30_000;
+const RENDERER_CRASH_AUTO_RECOVERIES = 2;
+const rendererCrashTimes = new Map<string, number[]>();
+
+function allowRendererRecovery(tabId: string): boolean {
+  const now = Date.now();
+  const times = (rendererCrashTimes.get(tabId) ?? []).filter(
+    (at) => now - at < RENDERER_CRASH_WINDOW_MS
+  );
+  rendererCrashTimes.set(tabId, times);
+  if (times.length >= RENDERER_CRASH_AUTO_RECOVERIES) return false;
+  times.push(now);
+  return true;
 }
 
 function configureContentView(tab: TabRuntime): void {
@@ -2618,13 +2660,21 @@ async function recoverTab(tab: TabRuntime, reason: string): Promise<void> {
       loading: true,
       error: null,
     });
-    if (fallbackTarget) void next.webContents.loadURL(fallbackTarget).catch(() => undefined);
+    if (fallbackTarget) {
+      void next.webContents
+        .loadURL(fallbackTarget)
+        .catch((error) => console.warn('[tabs] active fallback load failed', error));
+    }
   } else {
     layout();
     publishTabs();
     const fallbackTarget = target || uiPageUrl(START_PAGE);
     tab.lastUrl = fallbackTarget;
-    if (fallbackTarget) void next.webContents.loadURL(fallbackTarget).catch(() => undefined);
+    if (fallbackTarget) {
+      void next.webContents
+        .loadURL(fallbackTarget)
+        .catch((error) => console.warn('[tabs] inactive fallback load failed', error));
+    }
   }
 
   setTimeout(() => {
@@ -3224,6 +3274,35 @@ function registerIpc(): void {
     if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
     await backendManager?.restart();
     return { ok: true, state: backendManager?.getState() ?? null };
+  });
+
+  ipcMain.handle(IPC.diagnosticsGet, (event) => {
+    if (!isTrusted(event)) return null;
+    return buildDiagnosticsReport({
+      runtime: {
+        appVersion: app.getVersion(),
+        electron: process.versions.electron ?? '',
+        node: process.versions.node ?? '',
+        chrome: process.versions.chrome ?? '',
+        arch: process.arch,
+        profile: DESKTOP_PROFILE.profile,
+      },
+      dataHomePath: DESKTOP_PROFILE.dataHomePath,
+      userDataPath: DESKTOP_PROFILE.paths.userDataPath,
+      logsDir: getCrashLogsDir(),
+      workspacePath: backendManager?.getInfo().workspacePath,
+      backendState: backendManager?.getState() ?? null,
+      recentCrashes: recentCrashRecords(20),
+    });
+  });
+
+  ipcMain.handle(IPC.diagnosticsOpenLogs, async (event) => {
+    if (!isTrusted(event)) return { ok: false, error: 'untrusted' };
+    const logsDir = getCrashLogsDir();
+    if (!logsDir) return { ok: false, error: 'logs-unavailable' };
+    await fs.promises.mkdir(logsDir, { recursive: true, mode: 0o700 }).catch(() => undefined);
+    const failure = await shell.openPath(logsDir);
+    return failure ? { ok: false, error: failure } : { ok: true };
   });
 
   ipcMain.handle(IPC.openLibrary, (event) => {
@@ -4385,7 +4464,9 @@ async function createWindow(): Promise<void> {
     for (const url of restoredUrls.slice(1)) {
       const tab = createTabRuntime(SHARED_PARTITION, true);
       restoredPages.push(tab);
-      void tab.view.webContents.loadURL(url).catch(() => undefined);
+      void tab.view.webContents
+        .loadURL(url)
+        .catch((error) => console.warn('[session] restore tab load failed', url, error));
     }
   }
   const restoredActivePage =
@@ -5066,6 +5147,7 @@ if (!app.requestSingleInstanceLock()) {
     registerMediaProtocol(session.fromPartition(SHARED_PARTITION).protocol, mediaWorkspace);
 
     await createWindow();
+    crashGuard.setPhase('ready');
     setupTray();
     setupAutoUpdates();
   });
@@ -5078,6 +5160,38 @@ app.on('activate', () => {
 
 app.on('window-all-closed', () => {
   app.quit();
+});
+
+const GPU_CRASH_COOLDOWN_MS = 60_000;
+let lastGpuCrashAt = 0;
+let gpuRelaunchAlertOpen = false;
+
+app.on('child-process-gone', (_event, details) => {
+  if (details.type !== 'GPU') return;
+  recordCrash({
+    processRole: 'gpu',
+    kind: 'child-process-gone',
+    reason: details.reason,
+    exitCode: details.exitCode,
+  });
+  const now = Date.now();
+  if (now - lastGpuCrashAt > GPU_CRASH_COOLDOWN_MS) {
+    lastGpuCrashAt = now;
+    return;
+  }
+  if (gpuRelaunchAlertOpen) return;
+  gpuRelaunchAlertOpen = true;
+  lastGpuCrashAt = now;
+  void dialog
+    .showMessageBox({
+      type: 'warning',
+      message: nt('diagnostics.gpuCrash.message'),
+      detail: nt('diagnostics.gpuCrash.detail'),
+      buttons: [nt('diagnostics.gpuCrash.ok')],
+    })
+    .finally(() => {
+      gpuRelaunchAlertOpen = false;
+    });
 });
 
 app.on('will-quit', () => {

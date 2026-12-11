@@ -61,6 +61,9 @@ export class BackendClient {
     if (socket) {
       try {
         socket.removeAllListeners();
+        // ws emits an async 'error' when close() runs during CONNECTING;
+        // with listeners removed that would surface as an uncaughtException.
+        socket.on('error', () => undefined);
         socket.close();
       } catch {
         // Ignore close failures.
@@ -249,8 +252,9 @@ export class BackendClient {
       this.handleMessage(typeof data === 'string' ? data : data.toString());
     });
 
-    socket.on('error', () => {
-      // The close event handles state and reconnection.
+    socket.on('error', (error: unknown) => {
+      // The close event handles state and reconnection; keep the failure on record.
+      console.warn('[backend] websocket error', error);
     });
 
     socket.on('close', () => {

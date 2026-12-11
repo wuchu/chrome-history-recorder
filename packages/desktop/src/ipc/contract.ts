@@ -6,6 +6,7 @@ import type {
   VideoMode,
 } from '../capture/types';
 import type { AgentProfile } from '../session/profiles';
+import type { BackendState } from '../backend/types';
 import type { AgentRun, AgentRunEvent, AgentRunEventRecord, AgentStep } from '../agent/types';
 import type { ChatDock, SectionId } from '../window/layout';
 import type { ChatSnapshot, ChatThread } from '../copilot/types';
@@ -70,6 +71,8 @@ export const IPC = {
   backendGetInfo: 'desktop:backend-get-info',
   backendRequest: 'desktop:backend-request',
   backendRestart: 'desktop:backend-restart',
+  diagnosticsGet: 'desktop:diagnostics-get',
+  diagnosticsOpenLogs: 'desktop:diagnostics-open-logs',
   openLibrary: 'desktop:open-library',
   download: 'desktop:download',
   viewSwitch: 'desktop:view-switch',
@@ -189,6 +192,33 @@ export const EVENTS = {
   tools: 'desktop:tools',
   skills: 'desktop:skills',
 } as const;
+
+export interface CrashRecordView {
+  ts: string;
+  processRole: string;
+  kind: string;
+  errorName?: string;
+  message?: string;
+  stack?: string;
+  reason?: string;
+  exitCode?: number;
+  viewId?: string;
+}
+
+export interface DiagnosticsReport {
+  appVersion: string;
+  electron: string;
+  node: string;
+  chrome: string;
+  arch: string;
+  profile: string;
+  dataHomePath: string;
+  userDataPath: string;
+  logsDir: string;
+  workspacePath?: string;
+  backendState: BackendState | null;
+  recentCrashes: CrashRecordView[];
+}
 
 export interface NavigationState {
   url: string;
