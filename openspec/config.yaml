@@ -1,20 +1,25 @@
 schema: spec-driven
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+context: |
+  Product: Trove — local-first macOS desktop media library (Electron).
+  Monorepo: pnpm workspace, TypeScript strict, React + Ant Design renderer in
+  packages/ui, Electron host in packages/desktop (main + preload bridges, no UI sources),
+  long-running backend composed as an Electron utilityProcess in packages/app,
+  storage/transport library in packages/vfs (SQLite + WebSocket/HTTP servers).
+  Conventions: Conventional Commits; Prettier (2-space, single quotes, 100-col);
+  ESLint with typescript-eslint recommended + eslint-config-prettier;
+  Vitest suites in packages/<pkg>/test/*.test.ts (Node env).
+  Data safety: profile-scoped homes (BMR_PROFILE/BMR_HOME); development/test only in
+  normal work; production data requires explicit double opt-in; diagnostics must never
+  contain credentials, tokens, cookies, or user file contents.
+  IPC: channel names are centrally defined; preload exposes minimal typed APIs via
+  contextBridge; renderer never touches ipcRenderer directly.
+  i18n: UI strings go through the localization system (i18n-baseline.json); new user
+  visible text needs translated keys.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  specs:
+    - Each requirement carries at least one verifiable WHEN/THEN scenario.
+    - Requirements describe durable behavior, not implementation tasks.
+  tasks:
+    - Every task line states its verification method (command, test name, or observable behavior).
