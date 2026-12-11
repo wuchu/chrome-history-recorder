@@ -19,6 +19,7 @@ import {
 } from 'vfs';
 import { VisionClient } from './vision/client';
 import { ConfigStore } from './config-store';
+import { createBackendCrashReporter, parentPort } from './crash-reporter';
 import { EventBus } from './event-bus';
 import { createAppExternalHandler } from './handlers';
 import { formatStartupBanner } from './startup-banner';
@@ -35,6 +36,16 @@ import {
 const MAX_UPLOAD_SIZE = process.env.VFS_MAX_UPLOAD_SIZE
   ? parseInt(process.env.VFS_MAX_UPLOAD_SIZE, 10)
   : undefined;
+
+// Installed before anything else can throw so startup failures also reach
+// the desktop supervisor as structured records.
+const backendParentPort = parentPort();
+const crashReporter = createBackendCrashReporter({
+  postMessage: backendParentPort ? (message) => backendParentPort.postMessage(message) : undefined,
+  writeStderr: (line) => process.stderr.write(line),
+  exit: (code) => process.exit(code),
+});
+crashReporter.install();
 
 function sourceDomainOf(sourceUrl: string | null | undefined): string | null {
   if (!sourceUrl) return null;
@@ -228,5 +239,5 @@ async function main(): Promise<void> {
 
 main().catch((error) => {
   console.error(`Fatal error: ${error instanceof Error ? error.message : String(error)}`);
-  process.exit(1);
+  crashReporter.report('uncaughtException', error);
 });
