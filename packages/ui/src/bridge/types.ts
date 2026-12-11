@@ -88,6 +88,8 @@ import type {
   SkillsEventPayload,
   ZoomState,
   BrowserTabState,
+  DiagnosticsReport,
+  CrashRecordView,
   WindowChromeState,
 } from 'desktop/ipc/contract';
 
@@ -137,6 +139,8 @@ export type {
   CopilotModelOption,
   CopilotModelsResult,
   CopilotState,
+  CrashRecordView,
+  DiagnosticsReport,
   FindResultState,
   GlassState,
   LibraryToolbarCommand,
@@ -276,6 +280,8 @@ export interface DesktopApi {
   backendGetInfo(): Promise<BackendInfo | null>;
   backendRequest(method: string, params?: Record<string, unknown>): Promise<BackendRequestResponse>;
   backendRestart(): Promise<BackendRestartResult>;
+  getDiagnostics(): Promise<DiagnosticsReport | null>;
+  openLogsDir(): Promise<{ ok: boolean; error?: string }>;
 
   openLibrary(): Promise<unknown>;
   download(url: string, filename?: string): Promise<unknown>;

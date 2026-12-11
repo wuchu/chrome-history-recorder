@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Badge,
   Button,
   Card,
   Col,
+  Descriptions,
   Form,
   Input,
   InputNumber,
@@ -20,7 +21,13 @@ import {
   message,
 } from 'antd';
 import { useDesktopEvent } from '../../bridge/hooks';
-import type { BackendState, SearchEngineId, SessionInfo } from '../../bridge/types';
+import type {
+  BackendState,
+  CrashRecordView,
+  DiagnosticsReport,
+  SearchEngineId,
+  SessionInfo,
+} from '../../bridge/types';
 import { ConsolePage } from '../../console/ConsolePage';
 import { useConsoleData } from '../../console/hooks/useConsoleData';
 import { useI18n, I18N_COVERAGE_COMPLETE } from '../../i18n';
@@ -712,6 +719,7 @@ function SettingsSurface() {
                   </Col>
                 </Row>
               </Card>
+              <DiagnosticsCard />
             </>
           }
         />
@@ -939,6 +947,175 @@ function DesktopSettingsCard({ notify }: DesktopSettingsCardProps) {
           </Button>
         </div>
       </Space>
+    </Card>
+  );
+}
+
+const DIAGNOSTICS_CRASH_PREVIEW = 5;
+
+function crashSummary(crash: CrashRecordView): string {
+  const head = `${crash.ts} · ${crash.processRole}/${crash.kind}`;
+  if (crash.errorName && crash.message) return `${head} · ${crash.errorName}: ${crash.message}`;
+  if (crash.message) return `${head} · ${crash.message}`;
+  if (crash.reason) {
+    return `${head} · ${crash.reason}${crash.exitCode != null ? ` (exit ${crash.exitCode})` : ''}`;
+  }
+  return head;
+}
+
+function buildDiagnosticsClipboardText(report: DiagnosticsReport, t: Translator): string {
+  const lines: string[] = [
+    `${t('settings.diagnostics.appVersion')}: ${report.appVersion}`,
+    `${t('settings.diagnostics.runtime')}: electron ${report.electron} · node ${report.node} · chrome ${report.chrome}`,
+    `${t('settings.diagnostics.arch')}: ${report.arch}`,
+    `${t('settings.diagnostics.profile')}: ${report.profile}`,
+    `${t('settings.diagnostics.dataHome')}: ${report.dataHomePath}`,
+    `${t('settings.diagnostics.workspace')}: ${report.workspacePath ?? '—'}`,
+    `${t('settings.diagnostics.logsDir')}: ${report.logsDir}`,
+    `${t('settings.serviceStatus')}: ${formatBackendState(report.backendState, t)}`,
+    '',
+    `${t('settings.diagnostics.recentErrors')}:`,
+  ];
+  if (report.recentCrashes.length === 0) {
+    lines.push(`  ${t('settings.diagnostics.recentErrorsEmpty')}`);
+  } else {
+    for (const crash of report.recentCrashes) {
+      lines.push(`  ${crashSummary(crash)}`);
+      if (crash.stack) lines.push(`    ${crash.stack.replace(/\n/gm, '\n    ')}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function DiagnosticsCard() {
+  const { t } = useI18n();
+  const [messageApi, contextHolder] = message.useMessage();
+  const [report, setReport] = useState<DiagnosticsReport | null>(null);
+  const [expanded, setExpanded] = useState(false);
+
+  const refresh = useCallback(() => {
+    void api
+      .getDiagnostics()
+      .then(setReport)
+      .catch(() => setReport(null));
+  }, []);
+
+  useEffect(refresh, [refresh]);
+
+  const copyReport = async () => {
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(buildDiagnosticsClipboardText(report, t));
+      messageApi.success(t('settings.diagnostics.copied'));
+    } catch {
+      messageApi.error(t('settings.copyFailed'));
+    }
+  };
+
+  const openLogs = async () => {
+    const result = await api.openLogsDir();
+    if (!result.ok) {
+      messageApi.error(result.error ?? t('settings.copyFailed'));
+    }
+  };
+
+  const crashes = report?.recentCrashes ?? [];
+  const shownCrashes = expanded ? crashes : crashes.slice(0, DIAGNOSTICS_CRASH_PREVIEW);
+
+  return (
+    <Card
+      className="options-card"
+      title={t('settings.tab.diagnostics')}
+      extra={
+        <Space>
+          <Button size="small" onClick={refresh}>
+            {t('settings.refreshAll')}
+          </Button>
+          <Button size="small" onClick={() => void openLogs()} disabled={!report}>
+            {t('settings.diagnostics.openLogs')}
+          </Button>
+          <Button size="small" type="primary" onClick={() => void copyReport()} disabled={!report}>
+            {t('settings.diagnostics.copyReport')}
+          </Button>
+        </Space>
+      }
+    >
+      {contextHolder}
+      <Descriptions
+        size="small"
+        column={1}
+        colon={false}
+        labelStyle={{ width: 140 }}
+        items={[
+          {
+            key: 'appVersion',
+            label: t('settings.diagnostics.appVersion'),
+            children: report?.appVersion ?? '—',
+          },
+          {
+            key: 'runtime',
+            label: t('settings.diagnostics.runtime'),
+            children: report
+              ? `electron ${report.electron} · node ${report.node} · chrome ${report.chrome}`
+              : '—',
+          },
+          {
+            key: 'arch',
+            label: t('settings.diagnostics.arch'),
+            children: report?.arch ?? '—',
+          },
+          {
+            key: 'profile',
+            label: t('settings.diagnostics.profile'),
+            children: report?.profile ?? '—',
+          },
+          {
+            key: 'dataHome',
+            label: t('settings.diagnostics.dataHome'),
+            children: report?.dataHomePath ?? '—',
+          },
+          {
+            key: 'workspace',
+            label: t('settings.diagnostics.workspace'),
+            children: report?.workspacePath ?? '—',
+          },
+          {
+            key: 'logsDir',
+            label: t('settings.diagnostics.logsDir'),
+            children: report?.logsDir ?? '—',
+          },
+        ]}
+      />
+      <div style={{ marginTop: 12 }}>
+        <Text strong>{t('settings.diagnostics.recentErrors')}</Text>
+        {crashes.length === 0 ? (
+          <div>
+            <Text type="secondary">{t('settings.diagnostics.recentErrorsEmpty')}</Text>
+          </div>
+        ) : (
+          <Space direction="vertical" size={4} style={{ width: '100%', marginTop: 4 }}>
+            {shownCrashes.map((crash, index) => (
+              <Paragraph
+                key={`${crash.ts}-${index}`}
+                type="secondary"
+                style={{ marginBottom: 0, whiteSpace: 'pre-wrap', fontSize: 12 }}
+              >
+                {crashSummary(crash)}
+              </Paragraph>
+            ))}
+            {crashes.length > DIAGNOSTICS_CRASH_PREVIEW && (
+              <Button
+                size="small"
+                type="link"
+                style={{ paddingInline: 0 }}
+                onClick={() => setExpanded((value) => !value)}
+              >
+                {expanded ? t('settings.diagnostics.showLess') : t('settings.diagnostics.showMore')}
+              </Button>
+            )}
+          </Space>
+        )}
+      </div>
     </Card>
   );
 }

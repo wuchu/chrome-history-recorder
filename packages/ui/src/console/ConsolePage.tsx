@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { MessageKey } from 'i18n';
 import { AppProviders, DocumentTitle } from '../i18n';
+import { BackendCrashBanner } from './BackendCrashBanner';
 import '../styles/console.css';
 
 interface ConsolePageProps {
@@ -18,7 +19,10 @@ export function ConsolePage({ children, className, titleKey }: ConsolePageProps)
   return (
     <AppProviders>
       {titleKey ? <DocumentTitle titleKey={titleKey} /> : null}
-      <div className={className ? `console-page ${className}` : 'console-page'}>{children}</div>
+      <div className={className ? `console-page ${className}` : 'console-page'}>
+        <BackendCrashBanner />
+        {children}
+      </div>
     </AppProviders>
   );
 }

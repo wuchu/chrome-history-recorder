@@ -95,7 +95,9 @@ export function DesktopLocaleProvider({ children }: { children: ReactNode }) {
   // Mirror the interface locale into the native layer (menus, tray, dialogs).
   useEffect(() => {
     try {
-      void window.desktop?.appSetLanguage?.(locale)?.catch(() => undefined);
+      void window.desktop
+        ?.appSetLanguage?.(locale)
+        ?.catch((error) => console.warn('[i18n] native language sync failed', error));
     } catch {
       // Bridge unavailable (tests, standalone dev:ui).
     }
