@@ -4,8 +4,6 @@ node_modules/
 # Build outputs
 packages/*/dist/
 packages/desktop/out/
-packages/desktop/fixtures/*.mp4
-packages/desktop/fixtures/*.m4a
 packages/desktop/native/**/build/
 
 # IDE
