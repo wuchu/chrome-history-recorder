@@ -19,38 +19,6 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'pnpm'
-
-      - run: pnpm install --frozen-lockfile
-
-      - run: pnpm build:app
-
-      - run: pnpm test -- --pool=forks --reporter=verbose
-
-      - name: Diagnostics (always)
-        if: always()
-        run: |
-          node -v || true
-          pnpm -v || true
-          uname -a || true
-          node --input-type=module -e "await import('sharp').then(()=>console.log('diag: sharp ok')).catch((e)=>{console.error('diag: sharp fail',e);process.exit(1)})" || true
-          node --input-type=module -e "await import('ffmpeg-static').then(()=>console.log('diag: ffmpeg-static ok')).catch((e)=>{console.error('diag: ffmpeg-static fail',e);process.exit(1)})" || true
-          pnpm vitest run packages/app/test/dev-tooling.test.ts --pool=forks --reporter=verbose || true
-          pnpm vitest run packages/app/test/dev-tooling.test.ts --pool=threads --reporter=verbose || true
-
-  test-node24:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - uses: actions/setup-node@v4
-        with:
           node-version: '24'
           cache: 'pnpm'
 
@@ -58,4 +26,4 @@ jobs:
 
       - run: pnpm build:app
 
-      - run: pnpm test -- --pool=forks --reporter=verbose
+      - run: pnpm test -- --pool=forks
